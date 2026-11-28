@@ -192,7 +192,10 @@ read the files.
 - **Write the test command in the instruction file.** Ship mode's
   Tests gate runs your repo's qa skill if it has one. Otherwise it runs
   the command your instruction file names, and only falls back to the
-  package scripts when the file names none.
+  package scripts when the file names none. A nested `AGENTS.md` (a
+  nested `CLAUDE.md` in a Claude project) can name its own folder's
+  command: the gate runs it as well as the root one whenever the branch
+  changes a file in that folder or below it.
 - **Add qa and verify skills** in `.claude/skills/` for the Tests and
   Runtime verification gates. See [Migrating from v2](#migrating-from-v2)
   for an example.

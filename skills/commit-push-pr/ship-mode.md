@@ -74,8 +74,12 @@ report instead) and must not edit files — fixes happen in Step 3.
    commands documented in the repo's instruction files: `AGENTS.md` and
    `.agents/rules/` in a repo with an `AGENTS.md`, or `CLAUDE.md`,
    `.claude/CLAUDE.md` and `.claude/rules/` in a Claude project (no
-   `AGENTS.md`). When they name no test command, use the package
-   scripts. If none of these exists, record `NOT RUN`.
+   `AGENTS.md`). Besides the root file, read every nested `AGENTS.md`
+   (in a Claude project, nested `CLAUDE.md`) that sits in the folder of
+   a file the branch diff changes or in a folder above it, and run every
+   test command these files name: a nested command adds to the root
+   one, never replaces it. When they name no test command, use the
+   package scripts. If none of these exists, record `NOT RUN`.
 2. **Runtime verification** — If the repo defines a verify skill or agent
    in its `.claude/` directory, run that. Otherwise record `NOT RUN`.
    Besides the verdict, keep the output it produced: the requests or
