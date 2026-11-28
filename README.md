@@ -513,8 +513,8 @@ This plugin is built on three principles observed across staff-level engineers:
 - **More PRs get the `needs-human-review` label.** Ship mode's Needs
   human review line now names every harness file a PR changes
   (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, anything under `.agents/`,
-  `.claude/`, `.gemini/` or `.cursor/`, the Copilot, Windsurf and Cline
-  rule files, and lint config), so any PR that touches one gets the
+  `.claude/`, `.gemini/` or `.cursor/`, `.cursorrules`, the Copilot,
+  Windsurf and Cline rule files, and lint config), so any PR that touches one gets the
   label, even when every gate passes.
 - **The fix loop can correct facts in instruction files.** In gate
   mode, `doc-sync` reports instruction-file claims that no longer match
