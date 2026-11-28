@@ -293,8 +293,8 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
 <section>
   <span class="eyebrow">Fix loop · fix-loop.md</span>
   <h2>Bounded so it converges</h2>
-  <p class="prose">Unbounded fix rounds did not converge: every fix raised new minor findings. So the loop has a hard ceiling, and the ceiling never lets a serious finding through.</p>
-  <div class="figure" role="img" aria-label="Fix loop: gate results go to triage, then up to two fix rounds, a cleanup pass for LOW findings, a closing review that can only revert, then the PR opens. Hard stops branch off from triage, after round two, and from the closing review.">
+  <p class="prose">Unbounded fix rounds did not converge: every fix raised new minor findings. So the loop has a hard ceiling, and the ceiling never lets a serious finding through. A round runs while an introduced finding marked must fix (or a single contained MEDIUM) is open, or while a test the branch broke is failing; that test is fixed in the code, never in the test.</p>
+  <div class="figure" role="img" aria-label="Fix loop: gate results go to triage, then up to two fix rounds, a cleanup pass for LOW findings, a closing review that can only revert, then the PR opens. Hard stops branch off from triage, after round two, and from the closing review; a CRITICAL or HIGH that needs a design change stops a round at once.">
     <svg viewBox="0 0 960 380" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
@@ -390,7 +390,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
     <div>
       <h3>What a fix may change</h3>
       <ul class="tight">
-        <li>The smallest change that resolves the finding, with no design or contract change; one that needs it goes to the author</li>
+        <li>The smallest change that resolves the finding, with no design or contract change; one that needs it goes to the author, and for a CRITICAL or HIGH that is a hard stop at once</li>
         <li>Never a test deleted, skipped or loosened to pass a gate</li>
         <li>In a harness file (<code>AGENTS.md</code>, rules, lint config), only a factual claim, never a rule or decision, and the file is named on the Needs human review line</li>
       </ul>
@@ -419,8 +419,8 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <ul class="tight">
         <li><span class="pill pass">LOW</span> two-way door and every gate ran clean</li>
         <li><span class="pill med">MEDIUM</span> a minor gap (docs, perf, runtime, one of two review rows) or only listed LOWs</li>
-        <li><span class="pill high">HIGH</span> one-way door, tests or <code>security-auditor</code> not run, or unresolved MEDIUM/HIGH, labeled <em>unverified</em>, <em>findings</em> or both</li>
-        <li><span class="pill crit">CRITICAL</span> one-way door with gaps or findings, an introduced CRITICAL, or failing tests</li>
+        <li><span class="pill high">HIGH</span> one-way door, tests or <code>security-auditor</code> not run, neither code-review gate run, or unresolved MEDIUM/HIGH, labeled <em>unverified</em>, <em>findings</em> or both</li>
+        <li><span class="pill crit">CRITICAL</span> one-way door with gaps or findings, an introduced CRITICAL, a serious performance regression, failing tests, or gates skipped at the author's request</li>
       </ul>
     </div>
     <div>
@@ -524,7 +524,7 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
   <div class="two">
     <div>
       <h3>"Promote dev to main"</h3>
-      <p class="caption">Lists the PRs merged since the last release, maps each to its task folder, runs the gates over the release diff, and opens the release PR with the feature list, each feature's release steps and a <code>Closes #N</code> per issue. An introduced CRITICAL or HIGH stops the release at once: there are no fix rounds here.</p>
+      <p class="caption">Lists the PRs merged since the last release, maps each to its task folder, runs the gates over the release diff, and opens the release PR with the feature list, each feature's release steps and a <code>Closes #N</code> per issue. An introduced CRITICAL or HIGH, or any failing test on the integration branch, stops the release at once: there are no fix rounds here.</p>
     </div>
     <div>
       <h3>"The release PR merged"</h3>
