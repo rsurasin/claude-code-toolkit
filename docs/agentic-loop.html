@@ -464,7 +464,7 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
 <section>
   <span class="eyebrow">Instruction files</span>
   <h2>Who may touch AGENTS.md</h2>
-  <p class="prose"><code>AGENTS.md</code> and <code>.agents/rules/</code> are the source of truth, read by nearly every harness; <code>.claude/rules</code> is a link back to <code>../.agents/rules</code> so Claude Code reads the same rules. A <code>CLAUDE.md</code> is kept only as a link to <code>AGENTS.md</code> or an <code>@AGENTS.md</code> import with Claude Code-only lines, because any other <code>CLAUDE.md</code> makes Claude Code ignore <code>AGENTS.md</code>. Three components can change these files, each within a strict lane, and doc-sync feeds the fix loop the facts to correct.</p>
+  <p class="prose"><code>AGENTS.md</code> and <code>.agents/rules/</code> are the source of truth, read by nearly every harness; <code>.claude/rules</code> is a link back to <code>../.agents/rules</code> so Claude Code reads the same rules. A <code>CLAUDE.md</code> is kept only as a link to <code>AGENTS.md</code> or an <code>@AGENTS.md</code> import with Claude Code-only lines (<code>@../AGENTS.md</code> from <code>.claude/CLAUDE.md</code>, since an import resolves relative to its own file), because any other <code>CLAUDE.md</code> makes Claude Code ignore <code>AGENTS.md</code>. Three components can change these files, each within a strict lane, and doc-sync feeds the fix loop the facts to correct.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Component</th><th>When</th><th>What it may change</th></tr></thead>

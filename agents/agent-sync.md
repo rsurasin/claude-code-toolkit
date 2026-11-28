@@ -75,9 +75,14 @@ valid setup, not a problem to report.
 Claude Code 2.1.277 and later reads `AGENTS.md` when no `CLAUDE.md`
 exists, so a missing `CLAUDE.md` in an `AGENTS.md` repo is the intended
 setup. Never report a missing `CLAUDE.md` or suggest adding one. A
-`CLAUDE.md` that is a link to `AGENTS.md`, or that imports it with
-`@AGENTS.md` and adds only Claude Code-only instructions (such as when
-to run `/code-review` or `/security-review`), is also valid.
+`CLAUDE.md` that is a link to `AGENTS.md`, or that imports the root
+`AGENTS.md` and adds only Claude Code-only instructions (such as when
+to run `/code-review` or `/security-review`), is also valid. An import
+resolves relative to the file that holds it, so it reaches the root
+`AGENTS.md` only as `@AGENTS.md` in a root `CLAUDE.md` or
+`CLAUDE.local.md`, or as `@../AGENTS.md` in `.claude/CLAUDE.md`. Any
+other import, such as `@AGENTS.md` in `.claude/CLAUDE.md` (which points
+at `.claude/AGENTS.md`), doesn't count.
 
 Read follows links, so find them with Bash, using exactly these
 commands: `git ls-files -s | grep '^120000'` for the links git records,
@@ -96,23 +101,25 @@ Report under Harness Setup:
   any of these exists: `CLAUDE.md`, `.claude/CLAUDE.md` or
   `CLAUDE.local.md` in the repo, or `CLAUDE.md` in a folder above it.
   Report each one found, unless it is a link to `AGENTS.md` or imports
-  it with `@AGENTS.md` and adds only Claude Code-only lines. For one
-  git skips (see Files You Audit), report only that it exists and
-  hides `AGENTS.md` for whoever has it, unless `ls -l` shows a link to
-  `AGENTS.md`; an import can't be checked without its content, so say
-  so. How to
-  merge them is the developer's call. In an importing `CLAUDE.md`,
+  the root `AGENTS.md` (as above) and adds only Claude Code-only lines.
+  For one git skips (see Files You Audit), report only that it exists
+  and hides `AGENTS.md` for whoever has it, unless `ls -l` shows a link
+  to `AGENTS.md`; an import can't be checked without its content, so
+  say so. How to merge them is the developer's call. In an importing `CLAUDE.md`,
   report any line other harnesses also need (a test or build command,
   a project convention) as belonging in `AGENTS.md`, since only Claude
   Code reads `CLAUDE.md`.
 - **A `.claude/AGENTS.md`.** No harness but Claude Code reads
   `.claude/`, and Claude Code loads this file only while no
-  `CLAUDE.md`-family file exists. A `CLAUDE.md` that imports
-  `@AGENTS.md` pulls in the root `AGENTS.md`, not this file.
+  `CLAUDE.md`-family file exists. An import of the root `AGENTS.md`
+  pulls in that file, not this one.
   - With no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`,
     report each instruction in it as reaching only Claude Code.
   - With one, even a link to `AGENTS.md` or one that imports it,
-    report the file as read by no harness.
+    report the file as read by no harness. The exception is a
+    `.claude/CLAUDE.md` holding `@AGENTS.md`: that import points at
+    this file, not the root one, so report the `.claude/CLAUDE.md` as
+    hiding the root `AGENTS.md`.
 
   Either way, a shared instruction belongs in `AGENTS.md`, and a
   Claude Code-only one in a `CLAUDE.md` that imports `AGENTS.md`.

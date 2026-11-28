@@ -163,7 +163,8 @@ drift easily.
   instead. In an `AGENTS.md` repo:
   - there is no `CLAUDE.md`, since Claude Code 2.1.277+ reads `AGENTS.md`
     when none exists, or `CLAUDE.md` is either a link to `AGENTS.md` or
-    a file that imports it (`@AGENTS.md`) and adds only Claude Code-only
+    a file that imports it (`@AGENTS.md` from the root, `@../AGENTS.md`
+    from `.claude/`) and adds only Claude Code-only
     instructions, such as when to run `/code-review` or
     `/security-review`. Anything every harness needs, such as the test
     command, stays in `AGENTS.md`;
@@ -175,8 +176,11 @@ drift easily.
 
   A `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`, or a
   `CLAUDE.md` in a parent folder, makes Claude Code ignore `AGENTS.md`,
-  unless that file is a link to `AGENTS.md` or imports it with
-  `@AGENTS.md`.
+  unless that file is a link to `AGENTS.md` or imports it. An import
+  resolves relative to the file that holds it: `@AGENTS.md` in a root
+  `CLAUDE.md` or `CLAUDE.local.md`, `@../AGENTS.md` in
+  `.claude/CLAUDE.md` (where `@AGENTS.md` would point at
+  `.claude/AGENTS.md`).
   Agents edit the real path, never through a link: Claude Code's Edit
   tool refuses links, and a tool that saves by replacing the file turns
   a link into a copy that drifts. `agent-sync` reports a setup that
