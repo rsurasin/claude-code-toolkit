@@ -42,8 +42,8 @@ checkouts and third-party code, not this project's instructions.
   instructions, read by nearly every harness
 - `.agents/rules/*.md` — rule files (Antigravity reads them directly,
   Claude Code through a `.claude/rules` link)
-- `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` — Claude Code's own
-  instruction files
+- `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/AGENTS.md`
+  — Claude Code's own instruction files
 - `.claude/rules/*.md` — Claude Code rules; `.claude/docs/*.md` —
   reference documentation
 - Other harnesses: `GEMINI.md` and `.gemini/settings.json` (its
@@ -86,6 +86,11 @@ Report under Harness Setup:
   report any line other harnesses also need (a test or build command,
   a project convention) as belonging in `AGENTS.md`, since only Claude
   Code reads `CLAUDE.md`.
+- **A `.claude/AGENTS.md`.** Claude Code loads it alongside the root
+  `AGENTS.md` (it doesn't hide it, and a `CLAUDE.md` hides both), but
+  no other harness reads `.claude/`. Report each instruction in it as
+  reaching only Claude Code: a shared one belongs in `AGENTS.md`, a
+  Claude Code-only one in a `CLAUDE.md` that imports `AGENTS.md`.
 - **A rules folder that isn't linked.** In an `AGENTS.md` repo, a
   `.claude/rules` that is a real folder, not a link to
   `../.agents/rules`: other harnesses don't read the rules in it, and

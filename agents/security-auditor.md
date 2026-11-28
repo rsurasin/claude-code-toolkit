@@ -36,9 +36,11 @@ container scanning, and dependency auditing.
 Before starting, read:
 
 1. Each root instruction file that exists: `AGENTS.md`, `CLAUDE.md`,
-   `.claude/CLAUDE.md` (once, if one name links to another)
-2. Every nested `AGENTS.md` or `CLAUDE.md` in a directory between the repo
-   root and each file in scope (package-level docs such as
+   `.claude/CLAUDE.md`, `.claude/AGENTS.md` (once, if one name links to
+   another)
+2. Every nested `AGENTS.md`, `CLAUDE.md` or `.claude/rules/` folder in a
+   directory between the repo root and each file in scope (package-level
+   docs such as
    `internal/api/AGENTS.md` often record trust boundaries and auth
    assumptions)
 3. All files in `.agents/rules/` and `.claude/rules/` (once, if one

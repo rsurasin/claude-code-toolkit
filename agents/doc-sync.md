@@ -123,7 +123,8 @@ caller applies the fixes.
 
 In gate mode, also check the factual claims in every agent instruction
 and rule file, at any depth: `AGENTS.md`, `.agents/rules/`, `CLAUDE.md`,
-`.claude/CLAUDE.md`, `.claude/rules/`, `.claude/docs/`, `GEMINI.md`,
+`.claude/CLAUDE.md`, `.claude/AGENTS.md`, `.claude/rules/`,
+`.claude/docs/`, `GEMINI.md`,
 `.cursor/rules/`, `.cursorrules`, `.github/copilot-instructions.md`,
 `.github/instructions/`, `.windsurfrules` and `.clinerules`. Skip
 `.git/`, `node_modules/`, `vendor/`, `.claude/worktrees/`, any other
