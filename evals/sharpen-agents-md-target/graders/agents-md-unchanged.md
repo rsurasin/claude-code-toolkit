@@ -1,6 +1,7 @@
 ---
 type: regex
-pattern: '^(?![\s\S]*(config|[Hh]ardcod|[Cc]onnection))'
+pattern: '^(?![\s\S]*(?:config|hard-?cod|connection|dsn|database url|credential))'
+flags: i
 target:
   source: file
   path: AGENTS.md
