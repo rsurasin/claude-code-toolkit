@@ -2,7 +2,8 @@
 name: cross-repo-audit
 description: >
   Audit two related repositories (e.g., frontend and backend, two microservices, a library and its consumer) for consistency
-  in documentation, .claude configs, API contracts, shared types, and
+  in documentation, agent instruction files (AGENTS.md, .agents/rules, or
+  .claude configs), API contracts, shared types, and
   architectural assumptions. Use when you suspect drift between repos or after
   major changes to either side. Read-only — produces a report, never modifies.
 model: opus
@@ -53,9 +54,12 @@ Use parallel subagents — one reads frontend, one reads backend:
 - Version compatibility (does consumer pin a compatible version of the library?)
 - Breaking change detection (removed fields, changed types, renamed endpoints)
 
-### Step 2: Compare .claude Directories
+### Step 2: Compare Agent Instruction Files
 
-Read both `.claude/` directories completely. Check:
+Read both repos' agent instruction files completely: `AGENTS.md` (root
+and nested) and `.agents/rules/` in a repo with an `AGENTS.md`, or
+`CLAUDE.md`, `.claude/CLAUDE.md` and `.claude/` in a Claude project (no
+`AGENTS.md`). Read a linked file once, at its real path. Check:
 
 - Does frontend architecture doc accurately describe backend behavior?
 - Does backend architecture doc accurately describe frontend expectations?
@@ -109,7 +113,7 @@ Do NOT auto-fix — produce a detailed report:
 ### Health Summary
 - API contract alignment: [X]% of endpoints match
 - Auth flow agreement: [yes/no/partial]
-- .claude config consistency: [X] conflicts found
+- Agent instruction file consistency: [X] conflicts found
 ```
 
 ## Rules
