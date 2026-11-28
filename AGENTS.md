@@ -160,7 +160,11 @@ drift easily.
   is a Claude project, and they use its `CLAUDE.md` and `.claude/rules/`
   instead. In an `AGENTS.md` repo:
   - there is no `CLAUDE.md`, since Claude Code 2.1.277+ reads `AGENTS.md`
-    when none exists;
+    when none exists, or `CLAUDE.md` is either a link to `AGENTS.md` or
+    a file that imports it (`@AGENTS.md`) and adds only Claude Code-only
+    instructions, such as when to run `/code-review` or
+    `/security-review`. Anything every harness needs, such as the test
+    command, stays in `AGENTS.md`;
   - `.claude/rules` is a link to `../.agents/rules`, since Claude Code
     reads no `.agents/` path;
   - each rule file carries a `trigger:` header, without which

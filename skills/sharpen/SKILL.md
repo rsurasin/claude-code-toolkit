@@ -110,11 +110,16 @@ Determine which artifact will prevent recurrence:
   say so in the proposal and offer the link
   (`ln -s ../.agents/rules .claude/rules`, after moving any rules
   already in a real `.claude/rules` folder) as part of it.
+- A rule only Claude Code can follow (one that names its built-in
+  skills, such as `/code-review` or `/security-review`) goes in a
+  `CLAUDE.md` that imports `AGENTS.md` (`@AGENTS.md`), if the repo has
+  one. Without one, propose it in `AGENTS.md` and mention the import
+  as an option; never add a `CLAUDE.md` without saying it is new.
 - If a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`, or a
-  `CLAUDE.md` in a parent folder, sits beside `AGENTS.md` (not a link
-  to it, nor only an `@AGENTS.md` import), Claude Code ignores
-  `AGENTS.md`. Say so in the proposal and let the user choose the
-  target.
+  `CLAUDE.md` in a parent folder, sits beside `AGENTS.md` and is
+  neither a link to it nor an `@AGENTS.md` import (plus Claude
+  Code-only lines), Claude Code ignores `AGENTS.md`. Say so in the
+  proposal and let the user choose the target.
 - Never put a team rule in `CLAUDE.local.md`: it is personal and not
   committed.
 

@@ -134,11 +134,26 @@ src/api/AGENTS.md         # optional: one part of the code (Claude Code, Codex; 
 .claude/rules -> ../.agents/rules   # link, so Claude Code reads the rules
 ```
 
-- **No `CLAUDE.md`.** Claude Code 2.1.277 and later reads `AGENTS.md`,
-  but only while there is no `CLAUDE.md`, `.claude/CLAUDE.md` or
-  `CLAUDE.local.md` in the repo and no `CLAUDE.md` in a folder above
-  it. If you need a `CLAUDE.md` anyway, make it a link:
-  `ln -s AGENTS.md CLAUDE.md`.
+- **No `CLAUDE.md`, or one that points to `AGENTS.md`.** Claude Code
+  2.1.277 and later reads `AGENTS.md`, but only while there is no
+  `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the repo and
+  no `CLAUDE.md` in a folder above it. If you need a `CLAUDE.md`, use
+  one of these:
+  - a link, for older Claude Code or a tool that reads only
+    `CLAUDE.md`: `ln -s AGENTS.md CLAUDE.md`;
+  - an import, for instructions only Claude Code can use, such as its
+    built-in skills:
+
+    ```markdown
+    @AGENTS.md
+
+    ## Claude Code only
+    - Before opening a PR, run `/code-review` and `/security-review`.
+    ```
+
+  Keep everything every agent needs, including the test command, in
+  `AGENTS.md`: the toolkit reads the test command from `AGENTS.md` and
+  `.agents/rules/`, and other agents never see `CLAUDE.md`.
 - **Give every rule file a `trigger:` header.** Antigravity silently
   drops a rule without one. Claude Code scopes a rule to files only by
   `paths:`, so a rule for one part of the code carries both:

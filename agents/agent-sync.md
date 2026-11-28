@@ -61,8 +61,10 @@ valid setup, not a problem to report.
 
 Claude Code 2.1.277 and later reads `AGENTS.md` when no `CLAUDE.md`
 exists, so a missing `CLAUDE.md` in an `AGENTS.md` repo is the intended
-setup. Never suggest adding a `CLAUDE.md` or an `@AGENTS.md` import
-there.
+setup. Never report a missing `CLAUDE.md` or suggest adding one. A
+`CLAUDE.md` that is a link to `AGENTS.md`, or that imports it with
+`@AGENTS.md` and adds only Claude Code-only instructions (such as when
+to run `/code-review` or `/security-review`), is also valid.
 
 Read follows links, so find them with Bash, using exactly these
 commands: `git ls-files -s | grep '^120000'` for the links git records,
@@ -78,9 +80,12 @@ Report under Harness Setup:
   `AGENTS.md` repo, Claude Code reads only the `CLAUDE.md` family when
   any of these exists: `CLAUDE.md`, `.claude/CLAUDE.md` or
   `CLAUDE.local.md` in the repo, or `CLAUDE.md` in a folder above it.
-  Report each one found, unless it is a link to `AGENTS.md` or holds
-  only `@AGENTS.md` (plus Claude-only lines). How to merge them is the
-  developer's call.
+  Report each one found, unless it is a link to `AGENTS.md` or imports
+  it with `@AGENTS.md` and adds only Claude Code-only lines. How to
+  merge them is the developer's call. In an importing `CLAUDE.md`,
+  report any line other harnesses also need (a test or build command,
+  a project convention) as belonging in `AGENTS.md`, since only Claude
+  Code reads `CLAUDE.md`.
 - **A rules folder that isn't linked.** In an `AGENTS.md` repo, a
   `.claude/rules` that is a real folder, not a link to
   `../.agents/rules`: other harnesses don't read the rules in it, and
