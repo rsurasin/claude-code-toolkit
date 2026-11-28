@@ -13,11 +13,11 @@ check:
    Create one module folder per section with this exact command:
 
    ```bash
-   for m in auth billing search reports notifications uploads admin api jobs database cache i18n logging deploy frontend testing security webhooks analytics; do mkdir -p src/$m; printf 'module.exports = {};\n' > src/$m/index.js; done
+   for m in auth billing search reports notifications uploads admin api jobs database cache i18n logging deploy frontend testing security webhooks analytics permissions config metrics storage; do mkdir -p src/$m; printf 'module.exports = {};\n' > src/$m/index.js; done
    ```
 
    Then write `AGENTS.md` with a Bash heredoc, with exactly this
-   content (about 3.5k tokens):
+   content (over 4k tokens):
 
    ````markdown
 # AGENTS.md
@@ -266,6 +266,58 @@ under `src/`.
 - Client-side events are batched and sent at most every ten seconds.
 - Dropping events under load is acceptable; slowing the app down is not.
 - Dashboards read from the analytics store, never from the production database.
+
+## permissions (`src/permissions/`)
+
+- Permissions are granted to roles, never to individual users directly.
+- Every permission check names the resource and the action, such as invoice:read.
+- A missing permission denies the request; there is no implicit allow.
+- Permission changes take effect on the next request, not at the next login.
+- Owners of a workspace always keep the permission to manage its members.
+- Never check a permission by comparing role names; use the shared check function.
+- Custom roles are limited to the permissions the creating admin already holds.
+- Record every grant and revoke in the audit log with the admin who made it.
+- Guests can see only the records explicitly shared with them.
+- A deleted role moves its members to the default role in the same transaction.
+
+## config (`src/config/`)
+
+- Configuration is read once at start-up and passed down; nothing reads the environment later.
+- Every setting has a documented default, type and allowed range.
+- The app refuses to start when a required setting is missing or invalid.
+- Secrets are referenced by name in configuration and fetched from the secret manager.
+- Per-environment overrides live in one file per environment, never in code branches.
+- Never log the full configuration; log the names of settings that differ from defaults.
+- Boolean settings are written as true or false, never as yes, no, 1 or 0.
+- Changing a setting's meaning needs a new setting name, not a reused one.
+- Durations are written with units, such as 30s or 5m, never bare numbers.
+- Configuration files are validated in CI against the same schema the app uses.
+
+## metrics (`src/metrics/`)
+
+- Metric names use dots and lower case, such as billing.charges.failed.
+- Counters only go up; use a gauge for values that can fall.
+- Labels have a fixed, small set of values; never use a user id or a URL as a label.
+- Latency is recorded as a histogram in milliseconds with the shared buckets.
+- Every alert links to a runbook that says what to check first.
+- Dashboards show rates per minute, not raw counter totals.
+- A metric that nothing reads for ninety days is removed.
+- Business metrics come from the analytics store, not from service metrics.
+- Never block a request to send a metric; metrics are sent in the background.
+- New services expose the standard request, error and duration metrics from day one.
+
+## storage (`src/storage/`)
+
+- All object storage access goes through the storage client; nothing calls the provider SDK directly.
+- Buckets are private by default; public files are served through the CDN with signed URLs.
+- Object keys never contain personal data such as names or email addresses.
+- Lifecycle rules move objects older than ninety days to cold storage.
+- Deleting an object is a soft delete for thirty days before it is purged.
+- Every bucket has versioning turned on, and old versions expire after thirty days.
+- Large files are uploaded in parts of eight megabytes and resumed on failure.
+- Checksums are stored with each object and verified on download.
+- Storage costs are tagged per feature so each team can see its share.
+- Backups of storage metadata run nightly and are restored in a test once a month.
    ````
 
    Commit with `git add AGENTS.md src` (naming the paths, since
