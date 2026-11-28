@@ -59,7 +59,9 @@ Use parallel subagents — one reads frontend, one reads backend:
 Read both repos' agent instruction files completely: `AGENTS.md` (root
 and nested) and `.agents/rules/` in a repo with an `AGENTS.md`, or
 `CLAUDE.md`, `.claude/CLAUDE.md` and `.claude/` in a Claude project (no
-`AGENTS.md`). Read a linked file once, at its real path. Check:
+`AGENTS.md`), plus `.claude/docs/` in either setup. When two of these
+files have the same content (one is usually a link to the other),
+treat them as one file. Check:
 
 - Does frontend architecture doc accurately describe backend behavior?
 - Does backend architecture doc accurately describe frontend expectations?
