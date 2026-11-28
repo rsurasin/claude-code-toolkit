@@ -1,0 +1,529 @@
+<title>Toolkit Agentic Loop</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700;800&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column (~68ch) with wide breakouts for the two diagrams; sections read top to bottom like the loop itself. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --ink: #18202c;
+  --muted: #5a6575;
+  --line: #d9dee6;
+  --accent: #2b4fc2;
+  --accent-soft: #e4e9fa;
+  --pass: #1f7a4d;
+  --pass-soft: #e1f2e8;
+  --warn: #9a5b00;
+  --warn-soft: #fbeed6;
+  --stop: #b3261e;
+  --stop-soft: #fbe3e1;
+  --idle: #6b7280;
+  --idle-soft: #eceef1;
+  --font-display: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11151c; --surface: #181e27; --ink: #e6eaf0; --muted: #9aa5b4; --line: #2c3542;
+    --accent: #8ea8ff; --accent-soft: #1f2a4a;
+    --pass: #5fd09a; --pass-soft: #15302a; --warn: #f0b44c; --warn-soft: #33270f;
+    --stop: #ff8a80; --stop-soft: #3a1a19; --idle: #9aa3af; --idle-soft: #232a34;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11151c; --surface: #181e27; --ink: #e6eaf0; --muted: #9aa5b4; --line: #2c3542;
+  --accent: #8ea8ff; --accent-soft: #1f2a4a;
+  --pass: #5fd09a; --pass-soft: #15302a; --warn: #f0b44c; --warn-soft: #33270f;
+  --stop: #ff8a80; --stop-soft: #3a1a19; --idle: #9aa3af; --idle-soft: #232a34;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.page {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 48px 72px;
+  display: grid;
+  gap: 64px;
+}
+.prose { max-width: 68ch; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.1rem, 5vw, 3.2rem); font-weight: 800; letter-spacing: -0.02em; }
+h2 { font-size: 1.7rem; font-weight: 700; letter-spacing: -0.01em; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+p { margin: 0; }
+section { display: grid; gap: 20px; }
+.eyebrow {
+  font-family: var(--font-mono); font-size: 0.75rem; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--accent);
+}
+.lede { font-size: 1.15rem; color: var(--muted); max-width: 62ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.88em; }
+code { background: var(--idle-soft); padding: 1px 5px; border-radius: 4px; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header.hero { display: grid; gap: 18px; }
+.hero .goal {
+  border-left: 3px solid var(--accent);
+  padding: 4px 0 4px 16px;
+  max-width: 62ch;
+  font-size: 1.05rem;
+}
+
+.figure {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  overflow-x: auto;
+}
+.figure svg { display: block; min-width: 760px; width: 100%; height: auto; }
+.caption { font-size: 0.9rem; color: var(--muted); max-width: 68ch; }
+
+svg text { font-family: var(--font-body); fill: var(--ink); }
+svg .t-title { font-family: var(--font-display); font-weight: 700; font-size: 15px; }
+svg .t-small { font-size: 12px; fill: var(--muted); }
+svg .t-mono { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
+svg .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+svg .box-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+svg .box-pass { fill: var(--pass-soft); stroke: var(--pass); stroke-width: 1.5; }
+svg .box-stop { fill: var(--stop-soft); stroke: var(--stop); stroke-width: 1.5; }
+svg .band { fill: var(--idle-soft); stroke: none; }
+svg .edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+svg .edge-accent { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+svg .edge-stop { fill: none; stroke: var(--stop); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .head { fill: var(--muted); }
+svg .head-accent { fill: var(--accent); }
+svg .head-stop { fill: var(--stop); }
+svg .t-stop { fill: var(--stop); font-weight: 600; font-size: 12px; }
+svg .t-accent { fill: var(--accent); font-weight: 600; font-size: 12px; }
+
+/* Ship mode steps: a real sequence, so it is numbered by the skill's own step ids */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.steps li {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 16px;
+  padding: 16px 0; border-top: 1px solid var(--line);
+}
+.steps li:last-child { border-bottom: 1px solid var(--line); }
+.steps .id { font-family: var(--font-mono); font-size: 0.85rem; color: var(--accent); padding-top: 3px; }
+.steps .body { display: grid; gap: 6px; min-width: 0; }
+.steps .body p { color: var(--muted); }
+
+.gates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+.gate-group { display: grid; gap: 6px; align-content: start; }
+.gate-group .label { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.chip {
+  display: inline-block; font-family: var(--font-mono); font-size: 0.8rem;
+  padding: 3px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--surface);
+}
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: none; }
+th { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 500; }
+td:first-child { white-space: nowrap; }
+
+.pill {
+  display: inline-block; font-family: var(--font-mono); font-size: 0.75rem; font-weight: 500;
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+}
+.pill.crit { background: var(--stop-soft); color: var(--stop); }
+.pill.high { background: var(--warn-soft); color: var(--warn); }
+.pill.med { background: var(--accent-soft); color: var(--accent); }
+.pill.low { background: var(--idle-soft); color: var(--idle); }
+.pill.pass { background: var(--pass-soft); color: var(--pass); }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.two > div { display: grid; gap: 10px; align-content: start; min-width: 0; }
+ul.tight { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+ul.tight li::marker { color: var(--muted); }
+
+.pr {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.55;
+  padding: 16px 18px; overflow-x: auto; white-space: pre; margin: 0; color: var(--ink);
+}
+.pr .k { color: var(--accent); font-weight: 500; }
+.pr .c { color: var(--muted); }
+
+.roster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.roster > div { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.roster dl { margin: 0; display: grid; gap: 8px; }
+.roster dt { font-family: var(--font-mono); font-size: 0.86rem; font-weight: 500; }
+.roster dd { margin: 0; color: var(--muted); font-size: 0.92rem; }
+
+footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--line); padding-top: 20px; }
+
+@media (max-width: 760px) {
+  .gates, .two, .roster { grid-template-columns: minmax(0, 1fr); }
+  .steps li { grid-template-columns: 44px minmax(0, 1fr); gap: 10px; }
+  td:first-child { white-space: normal; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .figure svg .edge-accent { stroke-dasharray: 6 5; animation: flow 18s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -220; } }
+}
+</style>
+
+<div class="page">
+
+<header class="hero">
+  <span class="eyebrow">claude-code-toolkit · v4 · the inner loop</span>
+  <h1>You shape the plan and merge the PR. The loop does the rest.</h1>
+  <p class="lede">You and Claude agree on a plan first. From there this plugin runs the feature without stopping to ask: it implements it, reviews the whole branch with every available reviewer, fixes what the branch introduced, and opens a pull request that says exactly what a person still has to look at.</p>
+  <p class="goal">The goal: the human gives their input at the plan stage, the implement, review and fix steps then run unattended, and the human comes back only to merge, told about every MEDIUM-or-worse problem and every one-way door before they do.</p>
+</header>
+
+<section>
+  <span class="eyebrow">The loop</span>
+  <h2>One feature, start to merge</h2>
+  <div class="figure" role="img" aria-label="The loop: plan, implement, commit per task, ship, PR, merge, with sharpen feeding lessons back into the next session and dev-tasks carrying state across sessions.">
+    <svg viewBox="0 0 960 300" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head-accent"/></marker>
+      </defs>
+      <rect class="band" x="20" y="14" width="764" height="28" rx="6"/>
+      <text x="32" y="33" class="t-mono">dev-tasks · plan.md · context.md · tasks.md · decisions and status persist across sessions (gitignored)</text>
+
+      <g>
+        <rect class="box-pass" x="20" y="60" width="140" height="96" rx="8"/>
+        <text x="34" y="86" class="t-title">Plan</text>
+        <text x="34" y="108" class="t-small">you and Claude agree</text>
+        <text x="34" y="124" class="t-small">on it in Plan Mode;</text>
+        <text x="34" y="140" class="t-small">review-plan critiques</text>
+      </g>
+      <g>
+        <rect class="box" x="176" y="60" width="140" height="96" rx="8"/>
+        <text x="190" y="86" class="t-title">Implement</text>
+        <text x="190" y="108" class="t-small">auto-accept; each</text>
+        <text x="190" y="124" class="t-small">product decision is</text>
+        <text x="190" y="140" class="t-small">recorded that turn</text>
+      </g>
+      <g>
+        <rect class="box" x="332" y="60" width="140" height="96" rx="8"/>
+        <text x="346" y="86" class="t-title">Commit</text>
+        <text x="346" y="108" class="t-small">commit mode: one</text>
+        <text x="346" y="124" class="t-small">task, one commit,</text>
+        <text x="346" y="140" class="t-small">no gates, push</text>
+      </g>
+      <g>
+        <rect class="box-accent" x="488" y="60" width="140" height="96" rx="8"/>
+        <text x="502" y="86" class="t-title">Ship</text>
+        <text x="502" y="108" class="t-small">8 gates over the</text>
+        <text x="502" y="124" class="t-small">whole branch, triage,</text>
+        <text x="502" y="140" class="t-small">bounded fix loop</text>
+      </g>
+      <g>
+        <rect class="box" x="644" y="60" width="140" height="96" rx="8"/>
+        <text x="658" y="86" class="t-title">Pull request</text>
+        <text x="658" y="108" class="t-small">risk level, Needs</text>
+        <text x="658" y="124" class="t-small">human review line,</text>
+        <text x="658" y="140" class="t-small">unresolved findings</text>
+      </g>
+      <g>
+        <rect class="box-pass" x="800" y="60" width="140" height="96" rx="8"/>
+        <text x="814" y="86" class="t-title">Merge</text>
+        <text x="814" y="108" class="t-small">the human reads</text>
+        <text x="814" y="124" class="t-small">what the PR flags</text>
+        <text x="814" y="140" class="t-small">and merges</text>
+      </g>
+
+      <path class="edge" d="M160,108 L174,108" marker-end="url(#a1)"/>
+      <path class="edge" d="M316,108 L330,108" marker-end="url(#a1)"/>
+      <path class="edge" d="M472,108 L486,108" marker-end="url(#a1)"/>
+      <path class="edge" d="M628,108 L642,108" marker-end="url(#a1)"/>
+      <path class="edge" d="M784,108 L798,108" marker-end="url(#a1)"/>
+      <path class="edge" d="M380,156 C380,190 270,190 270,160" marker-end="url(#a1)"/>
+      <text x="294" y="202" class="t-mono">next task</text>
+
+      <path class="edge-accent" d="M870,156 C870,250 90,250 90,160" marker-end="url(#a2)"/>
+      <text x="300" y="268" class="t-accent">sharpen: a mistake or correction becomes a test, lint rule, or AGENTS.md / .agents/rules entry</text>
+      <text x="300" y="286" class="t-small">fires at any point in the loop, applied only with the user's consent, so the next session starts sharper</text>
+    </svg>
+  </div>
+  <p class="caption">The green boxes are where you take part: your input shapes the plan, and you merge. Gates run once, at the PR boundary, over the full branch diff, never per commit. Intermediate commits stay fast; the expensive review happens once on the finished feature.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Ship mode</span>
+  <h2>What happens when you say "open a PR"</h2>
+  <p class="prose">Ship mode lives in <code>skills/commit-push-pr/ship-mode.md</code>. The step ids below are the skill's own.</p>
+  <ol class="steps">
+    <li><span class="id">1</span><div class="body"><h3>Commit outstanding work</h3><p>Anything uncommitted goes through commit mode first, grouped into atomic commits.</p></div></li>
+    <li><span class="id">1a</span><div class="body"><h3>Confirm the base branch</h3><p>Asked before any gate runs. An unattended run takes the base its instructions name, else the remote's default, and says so on the Needs human review line.</p></div></li>
+    <li><span class="id">1b</span><div class="body"><h3><code>/simplify</code> pre-pass</h3><p>On branches that change code, its changes are committed before the gates so they get reviewed too.</p></div></li>
+    <li><span class="id">2</span><div class="body"><h3>Run every gate over <code>&lt;base&gt;...HEAD</code></h3>
+      <div class="gates">
+        <div class="gate-group"><span class="label">The repo's own</span><span class="chip">Tests (qa skill or documented command)</span><span class="chip">Runtime verification (verify skill)</span></div>
+        <div class="gate-group"><span class="label">Toolkit agents</span><span class="chip">code-reviewer</span><span class="chip">security-auditor</span><span class="chip">perf-audit</span><span class="chip">doc-sync (gate mode)</span></div>
+        <div class="gate-group"><span class="label">Built into Claude Code</span><span class="chip">/code-review</span><span class="chip">/security-review</span></div>
+      </div>
+      <p>Agents and built-ins run side by side: each catches what the other misses. A gate that can't run is <code>NOT RUN</code>; a missing built-in is <code>N/A</code>. Both keep the PR above LOW.</p></div></li>
+    <li><span class="id">2b</span><div class="body"><h3>Triage by <code>finding-triage</code></h3><p>A separate agent with no stake in the code grades every raw finding: one severity scale, duplicates merged, <em>introduced</em> vs <em>existing</em>, and a <em>contained</em> call measured against the issue. Ship mode applies its list as written and never triages inline.</p></div></li>
+    <li><span class="id">3</span><div class="body"><h3>Fix loop</h3><p>Introduced findings are fixed before the PR opens, in at most two rounds plus one cleanup pass (below). Existing findings are reported or filed, never blocking.</p></div></li>
+    <li><span class="id">4</span><div class="body"><h3>Push</h3><p>Never a force push. A divergence is reported, not overwritten.</p></div></li>
+    <li><span class="id">5</span><div class="body"><h3>Open the PR</h3><p>Through <code>pr-description</code>: current and new behavior, the risk table, a Needs human review line, and an Unresolved findings list with a reason per entry. The <code>needs-human-review</code> label goes on unless that line reads "nothing beyond a normal review".</p></div></li>
+    <li><span class="id">6</span><div class="body"><h3>Report</h3><p>The ship report opens with a one-line Status, then gates, fix rounds and cleanup. Security findings are reported privately here, to you, and never published in the PR: an existing security finding stays out of the PR body entirely, and an unfixed introduced one appears there with only its severity and sources. The report's Reported privately line names each one's file.</p></div></li>
+  </ol>
+</section>
+
+<section>
+  <span class="eyebrow">Fix loop · fix-loop.md</span>
+  <h2>Bounded so it converges</h2>
+  <p class="prose">Unbounded fix rounds did not converge: every fix raised new minor findings. So the loop has a hard ceiling, and the ceiling never lets a serious finding through.</p>
+  <div class="figure" role="img" aria-label="Fix loop: gate results go to triage, then up to two fix rounds, a cleanup pass for LOW findings, a closing review that can only revert, then the PR opens. Hard stops branch off from triage, after round two, and from the closing review.">
+    <svg viewBox="0 0 960 380" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        <marker id="b2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head-accent"/></marker>
+        <marker id="b3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head-stop"/></marker>
+      </defs>
+
+      <g>
+        <rect class="box" x="20" y="70" width="140" height="100" rx="8"/>
+        <text x="34" y="96" class="t-title">Gate results</text>
+        <text x="34" y="118" class="t-small">raw findings from</text>
+        <text x="34" y="134" class="t-small">all 8 gates over</text>
+        <text x="34" y="150" class="t-mono">base...HEAD</text>
+      </g>
+      <g>
+        <rect class="box" x="176" y="70" width="140" height="100" rx="8"/>
+        <text x="190" y="96" class="t-title">Triage</text>
+        <text x="190" y="118" class="t-small">severity, introduced</text>
+        <text x="190" y="134" class="t-small">or existing, must fix</text>
+        <text x="190" y="150" class="t-small">or contained</text>
+      </g>
+      <g>
+        <rect class="box-accent" x="332" y="70" width="140" height="100" rx="8"/>
+        <text x="346" y="96" class="t-title">Fix round</text>
+        <text x="346" y="118" class="t-small">fix, commit, re-run</text>
+        <text x="346" y="134" class="t-small">tests + reviewers,</text>
+        <text x="346" y="150" class="t-small">re-triage</text>
+      </g>
+      <g>
+        <rect class="box" x="488" y="70" width="140" height="100" rx="8"/>
+        <text x="502" y="96" class="t-title">Cleanup pass</text>
+        <text x="502" y="118" class="t-small">once: every LOW</text>
+        <text x="502" y="134" class="t-small">marked contained,</text>
+        <text x="502" y="150" class="t-small">re-run tests</text>
+      </g>
+      <g>
+        <rect class="box" x="644" y="70" width="140" height="100" rx="8"/>
+        <text x="658" y="96" class="t-title">Closing review</text>
+        <text x="658" y="118" class="t-small">reads only cleanup</text>
+        <text x="658" y="134" class="t-small">commits; can only</text>
+        <text x="658" y="150" class="t-small">revert one</text>
+      </g>
+      <g>
+        <rect class="box-pass" x="800" y="70" width="140" height="100" rx="8"/>
+        <text x="814" y="96" class="t-title">PR opens</text>
+        <text x="814" y="118" class="t-small">what's left is listed</text>
+        <text x="814" y="134" class="t-small">under Unresolved</text>
+        <text x="814" y="150" class="t-small">with a reason</text>
+      </g>
+
+      <path class="edge" d="M160,120 L174,120" marker-end="url(#b1)"/>
+      <path class="edge" d="M316,120 L330,120" marker-end="url(#b1)"/>
+      <path class="edge" d="M472,120 L486,120" marker-end="url(#b1)"/>
+      <path class="edge" d="M628,120 L642,120" marker-end="url(#b1)"/>
+      <path class="edge" d="M784,120 L798,120" marker-end="url(#b1)"/>
+
+      <path class="edge-accent" d="M372,70 C372,26 432,26 432,66" marker-end="url(#b2)"/>
+      <text x="350" y="20" class="t-accent">at most 2 rounds</text>
+      <text x="176" y="46" class="t-mono">CRITICAL/HIGH, 2+ MEDIUM,</text>
+      <text x="176" y="60" class="t-mono">or one contained MEDIUM</text>
+
+      <path class="edge-stop" d="M246,170 L246,262" marker-end="url(#b3)"/>
+      <text x="254" y="214" class="t-stop">before any round</text>
+      <text x="254" y="230" class="t-small">test failing on base,</text>
+      <text x="254" y="246" class="t-small">triage failed twice</text>
+
+      <path class="edge-stop" d="M402,170 L402,262" marker-end="url(#b3)"/>
+      <text x="410" y="214" class="t-stop">after round 2</text>
+      <text x="410" y="230" class="t-small">CRITICAL/HIGH open,</text>
+      <text x="410" y="246" class="t-small">broken test still failing</text>
+
+      <path class="edge-stop" d="M714,170 L714,262" marker-end="url(#b3)"/>
+      <text x="722" y="214" class="t-stop">at once</text>
+      <text x="722" y="230" class="t-small">CRITICAL/HIGH outside</text>
+      <text x="722" y="246" class="t-small">the cleanup commits</text>
+
+      <rect class="box-stop" x="176" y="264" width="608" height="80" rx="8"/>
+      <text x="192" y="292" class="t-title">Hard stop: no mergeable PR opens</text>
+      <text x="192" y="314" class="t-small">Attended run: ask the author. Unattended run: push and open a draft PR titled [BLOCKED].</text>
+      <text x="192" y="332" class="t-small">An author who chooses to proceed gets a draft without that title. A hard stop never proceeds on its own.</text>
+    </svg>
+  </div>
+  <div class="two">
+    <div>
+      <h3>What a round re-runs</h3>
+      <ul class="tight">
+        <li>Tests and runtime verification</li>
+        <li>The gates that raised the fixed findings</li>
+        <li>Always <code>code-reviewer</code> and <code>security-auditor</code>, so every fix commit gets a code read and a security read</li>
+        <li>Then <code>finding-triage</code> again, grading the fixes as cold as the original code</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What a fix may change</h3>
+      <ul class="tight">
+        <li>The smallest change that resolves the finding, with no design or contract change; one that needs it goes to the author</li>
+        <li>Never a test deleted, skipped or loosened to pass a gate</li>
+        <li>In a harness file (<code>AGENTS.md</code>, rules, lint config), only a factual claim, never a rule or decision, and the file is named on the Needs human review line</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Severity and risk · pr-description</span>
+  <h2>One scale for every reviewer</h2>
+  <p class="prose">Severity is set by consequence, not by how small the fix is. <code>pr-description</code>, <code>code-reviewer</code> and <code>finding-triage</code> carry the same definitions.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Severity</th><th>Means</th><th>In the fix loop</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill crit">CRITICAL</span></td><td>Exploitable vulnerability, data loss or corruption, or a core path broken for every user.</td><td>Must fix; open after round 2 is a hard stop</td></tr>
+        <tr><td><span class="pill high">HIGH</span></td><td>A reachable path gives a wrong result: bad persisted data, a race, a crossed security boundary, a crash on a normal request, a broken caller.</td><td>Must fix; open after round 2 is a hard stop</td></tr>
+        <tr><td><span class="pill med">MEDIUM</span></td><td>Wrong under specific but plausible conditions, a changed path with no test, a hard project-rule violation, or docs that now contradict the code.</td><td>Two or more: must fix. One: fixed in a round if contained, else listed</td></tr>
+        <tr><td><span class="pill low">LOW</span></td><td>Hardening, simplification, reuse, naming, or a performance gain without evidence of user impact.</td><td>Fixed in the cleanup pass if contained</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="two">
+    <div>
+      <h3>Risk level on the PR</h3>
+      <ul class="tight">
+        <li><span class="pill pass">LOW</span> two-way door and every gate ran clean</li>
+        <li><span class="pill med">MEDIUM</span> a minor gap (docs, perf, runtime, one of two review rows) or only listed LOWs</li>
+        <li><span class="pill high">HIGH</span> one-way door, tests or security not run, or unresolved MEDIUM/HIGH, labeled <em>unverified</em>, <em>findings</em> or both</li>
+        <li><span class="pill crit">CRITICAL</span> one-way door with gaps or findings, an introduced CRITICAL, or failing tests</li>
+      </ul>
+    </div>
+    <div>
+      <h3>One-way doors</h3>
+      <p class="caption">Migrations, deletions, published APIs or schemas, auth or permission changes, major dependency upgrades, infra, and spend. Any one puts the PR at HIGH or above and goes on the Needs human review line.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">The hand-off</span>
+  <h2>What the human reads</h2>
+  <p class="prose">Every PR tells the reviewer where to look. This is the shape of the parts ship mode writes for them; the values here are an example.</p>
+<pre class="pr"><span class="k">Status:</span> PR open, needs human review (2 items)
+<span class="k">Risk Level:</span> HIGH (findings)
+
+| Dimension              | Verified By            | Result          |
+|------------------------|------------------------|-----------------|
+| Tests                  | npm test               | PASS            |
+| Runtime verification   | repo verify skill      | NOT RUN         |
+| Code review            | code-reviewer agent    | PASS            |
+| Code review (built-in) | /code-review skill     | PASS            |
+| Security               | security-auditor agent | PASS            |
+| Security (built-in)    | /security-review skill | PASS            |
+| Performance            | perf-audit agent       | PASS            |
+| Docs                   | doc-sync agent         | ISSUES (MEDIUM) |
+
+<span class="k">Needs human review:</span> one unresolved MEDIUM in the docs; runtime
+verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
+
+<span class="k">### Unresolved findings</span>
+- [MEDIUM] (doc-sync) `README.md:40` — setup step names the old path
+  — stopped after 2 fix rounds
+<span class="c">An unfixed security finding gets severity and sources only:
+"security finding, details shared privately".</span></pre>
+</section>
+
+<section>
+  <span class="eyebrow">Instruction files</span>
+  <h2>Who may touch AGENTS.md</h2>
+  <p class="prose"><code>AGENTS.md</code> and <code>.agents/rules/</code> are the source of truth, read by nearly every harness; <code>.claude/rules</code> is a link back to <code>../.agents/rules</code> so Claude Code reads the same rules. A <code>CLAUDE.md</code> is kept only as a link to <code>AGENTS.md</code> or an <code>@AGENTS.md</code> import with Claude Code-only lines, because any other <code>CLAUDE.md</code> makes Claude Code ignore <code>AGENTS.md</code>. Four components can change these files, each within a strict lane.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Component</th><th>When</th><th>What it may change</th></tr></thead>
+      <tbody>
+        <tr><td><code>sharpen</code></td><td>After a mistake or correction</td><td>Adds a new rule, test or lint entry, only with the user's consent in that conversation</td></tr>
+        <tr><td><code>agent-sync</code></td><td>When the user asks to check or sync the instruction files</td><td>Reports drift, contradictions and setup problems; corrects facts only with explicit approval; never rules or decisions</td></tr>
+        <tr><td><code>doc-sync</code></td><td>Ship mode gate</td><td>Edits nothing; reports drifted facts in instruction files as <code>(harness)</code> findings</td></tr>
+        <tr><td>Fix loop</td><td>Ship mode Step 3</td><td>Corrects those facts itself, without agent-sync, and names each changed file on the Needs human review line</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">The roster</span>
+  <h2>Components</h2>
+  <div class="roster">
+    <div>
+      <h3>Agents</h3>
+      <dl>
+        <dt>code-reviewer</dt><dd>Multi-axis branch review with severities and introduced/existing tags</dd>
+        <dt>security-auditor</dt><dd>Security audit plus the scanners you have installed</dd>
+        <dt>finding-triage</dt><dd>Grades every gate's findings cold; dispatched by ship and release mode</dd>
+        <dt>perf-audit</dt><dd>Startup, rendering, queries, bundle size, memory, concurrency</dd>
+        <dt>doc-sync</dt><dd>Docs against code; report-only in gate mode</dd>
+        <dt>agent-sync</dt><dd>Every harness's instruction files against the code</dd>
+        <dt>debugger</dt><dd>Hypothesis-driven investigation, read-only</dd>
+        <dt>cross-repo-audit</dt><dd>Contract and doc drift between two repos</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Skills</h3>
+      <dl>
+        <dt>commit-push-pr</dt><dd>Commit mode, ship mode, release mode</dd>
+        <dt>pr-description</dt><dd>Behavior before and after, risk rubric, severity scale</dd>
+        <dt>commit-message</dt><dd>Conventional commits</dd>
+        <dt>dev-tasks</dt><dd>Plan, context and tasks under <code>.claude/dev/</code>, never committed</dd>
+        <dt>review-plan</dt><dd>Fresh-context critique of a plan before it runs</dd>
+        <dt>sharpen</dt><dd>Turns a mistake into a permanent, consented improvement</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>From each repo and Claude Code</h3>
+      <dl>
+        <dt>qa / verify skills</dt><dd>Defined in each repo; the toolkit ships no generic test agent on purpose</dd>
+        <dt>/code-review</dt><dd>Caller tracing and removed-behavior audit; <code>ultra</code> is never run automatically</dd>
+        <dt>/security-review</dt><dd>What the diff introduces, filtered hard for false positives</dd>
+        <dt>/simplify</dt><dd>Ship mode's pre-pass on code changes</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Release mode</span>
+  <h2>From integration branch to default</h2>
+  <div class="two">
+    <div>
+      <h3>"Promote dev to main"</h3>
+      <p class="caption">Lists the PRs merged since the last release, maps each to its task folder, runs the gates over the release diff, and opens the release PR with the feature list, each feature's release steps and a <code>Closes #N</code> per issue. An introduced CRITICAL or HIGH stops the release at once: there are no fix rounds here.</p>
+    </div>
+    <div>
+      <h3>"The release PR merged"</h3>
+      <p class="caption">Confirms every issue closed, runs each release step only with the user's approval for that step, and marks the task folders <code>released</code>.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Sources: <code>README.md</code>, <code>AGENTS.md</code>, <code>skills/commit-push-pr/</code> (<code>SKILL.md</code>, <code>ship-mode.md</code>, <code>fix-loop.md</code>, <code>release-mode.md</code>) and <code>skills/pr-description/SKILL.md</code>, as of the v4 branch (<code>feat/gh-11-agent-sync</code>). When the skills change, they win over this page.
+</footer>
+
+</div>

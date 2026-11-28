@@ -325,6 +325,9 @@ each repo's `.claude/` directory — see [Migrating from v2](#migrating-from-v2)
 
 ## Recommended Workflow
 
+For a visual overview of this loop, from plan to merge, see
+[`docs/agentic-loop.html`](docs/agentic-loop.html).
+
 ### Daily Development
 1. Start session: `dev-tasks` (if picking up where you left off); it also
    lists task folders still `merged to <base> (<sha>), not released`
@@ -426,6 +429,8 @@ claude-code-toolkit/
 │   │   └── SKILL.md                 # Mistake → harness improvement loop (consent-gated)
 │   └── review-plan/
 │       └── SKILL.md                 # Fresh-context plan critique with risk rubric
+├── docs/
+│   └── agentic-loop.html            # Visual overview of the workflow and ship mode's fix loop
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)
 ├── .gitignore
 ├── AGENTS.md                        # Guidance for coding agents working on this repo (Claude Code 2.1.277+ reads it when no CLAUDE.md exists)
