@@ -41,6 +41,13 @@ Glob for every one of these that exists, at the root and nested. Skip
 git worktree or nested repo, and every path git ignores: those are other
 checkouts and third-party code, not this project's instructions.
 
+The one exception is a `CLAUDE.local.md` that git doesn't track (it
+isn't in `git ls-files`, usually because `.gitignore` lists it). It is
+a developer's private file, so never read, quote or audit its content.
+But Claude Code still loads it, so check whether it exists, with
+`ls -l` on that path at the repo root, for the Harness Setup check
+below. A tracked `CLAUDE.local.md` is audited like any other file.
+
 - `AGENTS.md`, `AGENTS.override.md`, `.agents/AGENTS.md` — the main
   instructions, read by nearly every harness
 - `.agents/rules/*.md` — rule files (Antigravity reads them directly,
@@ -84,7 +91,10 @@ Report under Harness Setup:
   any of these exists: `CLAUDE.md`, `.claude/CLAUDE.md` or
   `CLAUDE.local.md` in the repo, or `CLAUDE.md` in a folder above it.
   Report each one found, unless it is a link to `AGENTS.md` or imports
-  it with `@AGENTS.md` and adds only Claude Code-only lines. How to
+  it with `@AGENTS.md` and adds only Claude Code-only lines. For an
+  untracked `CLAUDE.local.md`, report only that it exists and hides
+  `AGENTS.md` for whoever has it, without its content (see Files You
+  Audit). How to
   merge them is the developer's call. In an importing `CLAUDE.md`,
   report any line other harnesses also need (a test or build command,
   a project convention) as belonging in `AGENTS.md`, since only Claude
@@ -220,7 +230,8 @@ Present a complete report BEFORE making any changes:
 ## Agent Sync Report — [repo name]
 
 ### Files Audited
-- [each file; note which are one file through a symlink or import]
+- [each file; note which are one file through a symlink or import, and
+  an untracked `CLAUDE.local.md` as checked for existence only]
 
 ### Harness Setup (for you to address)
 - [each problem from "The Project's Setup", with the path and what it
