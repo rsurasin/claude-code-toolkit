@@ -473,7 +473,7 @@ PR can't be opened and the description is only drafted:
      `.github/instructions/`), everything under `.agents/`, `.claude/`,
      `.gemini/` and `.cursor/` (rules, skills, agents, commands,
      settings), and lint config. What the fix loop may change in one
-     is set in `fix-loop.md` step 3.
+     is set in `fix-loop.md`, Fix rounds, item 3.
      An existing CRITICAL security finding is written as Step 3's
      neutral sentence, nothing more. After a failed triage (Step 2b)
      the line starts "triage failed twice, nothing graded the <n> raw

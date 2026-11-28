@@ -7,7 +7,7 @@ description: >
   files there are: never audit or edit them inline. Adding a new rule is
   sharpen's job, not this one, and this doesn't cover commit-push-pr's
   fix loop, which corrects a stale fact in an instruction file itself
-  (fix-loop.md step 3). It finds every harness's instruction
+  (fix-loop.md, Fix rounds, item 3). It finds every harness's instruction
   files, reports factual drift from the code and contradictions between
   files without picking a winner, checks the AGENTS.md / .agents/rules
   setup (files that make Claude Code ignore AGENTS.md, an unlinked
