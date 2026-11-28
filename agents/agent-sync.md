@@ -99,10 +99,16 @@ Report under Harness Setup:
   report any line other harnesses also need (a test or build command,
   a project convention) as belonging in `AGENTS.md`, since only Claude
   Code reads `CLAUDE.md`.
-- **A `.claude/AGENTS.md`.** Claude Code loads it alongside the root
-  `AGENTS.md` (it doesn't hide it, and a `CLAUDE.md` hides both), but
-  no other harness reads `.claude/`. Report each instruction in it as
-  reaching only Claude Code: a shared one belongs in `AGENTS.md`, a
+- **A `.claude/AGENTS.md`.** No harness but Claude Code reads
+  `.claude/`, and Claude Code loads this file only while no
+  `CLAUDE.md`-family file exists. A `CLAUDE.md` that imports
+  `@AGENTS.md` pulls in the root `AGENTS.md`, not this file.
+  - With no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`,
+    report each instruction in it as reaching only Claude Code.
+  - With one, even a link to `AGENTS.md` or one that imports it,
+    report the file as read by no harness.
+
+  Either way, a shared instruction belongs in `AGENTS.md`, and a
   Claude Code-only one in a `CLAUDE.md` that imports `AGENTS.md`.
 - **A rules folder that isn't linked.** In an `AGENTS.md` repo, a
   `.claude/rules` that is a real folder, not a link to
