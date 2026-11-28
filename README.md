@@ -46,7 +46,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 | `/code-review` | Correctness review of the diff or branch with caller tracing and a removed-behavior audit — ship mode runs it as a gate alongside `code-reviewer`; `/code-review ultra` runs a multi-agent cloud review (user-triggered, billed — never run automatically) |
 | `/security-review` | Security review of what the current branch introduces, each finding confirmed by a false-positive check — ship mode runs it as a gate alongside `security-auditor`, which adds tools and existing-code coverage |
 | `/run` | Launch and drive the project's app to confirm a change works — build repo-local verify skills on top of it |
-| `/init` | Generate a CLAUDE.md for a repo. In a repo with an `AGENTS.md`, merge the result into `AGENTS.md` instead of keeping it: while a `CLAUDE.md` exists, Claude Code ignores `AGENTS.md` |
+| `/init` | Generate a CLAUDE.md for a repo. In a repo with an `AGENTS.md`, merge the result into `AGENTS.md` instead of keeping it: a `CLAUDE.md` that doesn't link to or import `AGENTS.md` makes Claude Code ignore `AGENTS.md`. Keep a `CLAUDE.md` only as a link or an `@AGENTS.md` import with Claude Code-only lines |
 | Auto-memory / `/remember` | Personal, user-level lessons and preferences (not committed, invisible to teammates) — vs `sharpen` (repo-shared rules) and `dev-tasks` (repo-shared task state) |
 
 > Availability varies by Claude Code version and surface. Where a
@@ -497,8 +497,9 @@ This plugin is built on three principles observed across staff-level engineers:
     then `git add .claude/rules`.
 
   Claude Code ignores `AGENTS.md` while a `CLAUDE.md`,
-  `.claude/CLAUDE.md` or `CLAUDE.local.md` exists; `agent-sync`
-  reports it. [Setting Up a Project](#setting-up-a-project) has the
+  `.claude/CLAUDE.md` or `CLAUDE.local.md` exists, unless that file is
+  a link to `AGENTS.md` or imports it with `@AGENTS.md`; `agent-sync`
+  reports any other one. [Setting Up a Project](#setting-up-a-project) has the
   full setup.
 - **More PRs get the `needs-human-review` label.** Ship mode's Needs
   human review line now names every harness file a PR changes

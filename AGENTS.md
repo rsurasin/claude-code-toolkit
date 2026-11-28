@@ -172,7 +172,9 @@ drift easily.
     path-scoped.
 
   A `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`, or a
-  `CLAUDE.md` in a parent folder, makes Claude Code ignore `AGENTS.md`.
+  `CLAUDE.md` in a parent folder, makes Claude Code ignore `AGENTS.md`,
+  unless that file is a link to `AGENTS.md` or imports it with
+  `@AGENTS.md`.
   Agents edit the real path, never through a link: Claude Code's Edit
   tool refuses links, and a tool that saves by replacing the file turns
   a link into a copy that drifts. `agent-sync` reports a setup that
