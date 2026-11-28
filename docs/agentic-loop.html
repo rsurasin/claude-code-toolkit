@@ -192,7 +192,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
 <header class="hero">
   <span class="eyebrow">claude-code-toolkit · v4 · the inner loop</span>
   <h1>You shape the plan and merge the PR. The loop does the rest.</h1>
-  <p class="lede">You and Claude agree on a plan first. From there this plugin runs the feature without stopping to ask: it implements it, reviews the whole branch with every available reviewer, fixes what the branch introduced, and opens a pull request that says exactly what a person still has to look at.</p>
+  <p class="lede">You and Claude agree on a plan first. From there this plugin implements the feature, reviews the whole branch with every available reviewer, fixes what the branch introduced, and opens a pull request that says exactly what a person still has to look at. It stops only for questions it can't settle itself, such as the PR's base branch or a hard stop, and not even for those when it runs headless or you tell it up front not to stop.</p>
   <p class="goal">The goal: the human gives their input at the plan stage, the implement, review and fix steps then run unattended, and the human comes back only to merge, told about every MEDIUM-or-worse problem and every one-way door before they do.</p>
 </header>
 
@@ -286,7 +286,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
     <li><span class="id">3</span><div class="body"><h3>Fix loop</h3><p>Introduced findings are fixed before the PR opens, in at most two rounds plus one cleanup pass (below). Existing findings are reported or filed, never blocking.</p></div></li>
     <li><span class="id">4</span><div class="body"><h3>Push</h3><p>Never a force push. A divergence is reported, not overwritten.</p></div></li>
     <li><span class="id">5</span><div class="body"><h3>Open the PR</h3><p>Through <code>pr-description</code>: current and new behavior, the risk table, a Needs human review line, and an Unresolved findings list with a reason per entry. The <code>needs-human-review</code> label goes on unless that line reads "nothing beyond a normal review".</p></div></li>
-    <li><span class="id">6</span><div class="body"><h3>Report</h3><p>The ship report opens with a one-line Status, then gates, fix rounds and cleanup. Security findings are reported privately here, to you, and never published in the PR: an existing security finding stays out of the PR body entirely, and an unfixed introduced one appears there with only its severity and sources. The report's Reported privately line names each one's file.</p></div></li>
+    <li><span class="id">6</span><div class="body"><h3>Report</h3><p>The ship report opens with a one-line Status, then gates, fix rounds and cleanup. Security findings are reported privately here, to you. Nothing published names or locates one: an existing CRITICAL security finding shows on the PR only as the neutral line "an existing issue needs your attention, details in the ship report", which also brings the <code>needs-human-review</code> label, and an unfixed introduced one only with its severity, its sources and "security finding, details shared privately". The report's Reported privately line names each one's file.</p></div></li>
   </ol>
 </section>
 
@@ -409,7 +409,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
         <tr><td><span class="pill crit">CRITICAL</span></td><td>Exploitable vulnerability, data loss or corruption, or a core path broken for every user.</td><td>Must fix; open after round 2 is a hard stop</td></tr>
         <tr><td><span class="pill high">HIGH</span></td><td>A reachable path gives a wrong result: bad persisted data, a race, a crossed security boundary, a crash on a normal request, a broken caller.</td><td>Must fix; open after round 2 is a hard stop</td></tr>
         <tr><td><span class="pill med">MEDIUM</span></td><td>Wrong under specific but plausible conditions, a changed path with no test, a hard project-rule violation, or docs that now contradict the code.</td><td>Two or more: must fix. One: fixed in a round if contained, else listed</td></tr>
-        <tr><td><span class="pill low">LOW</span></td><td>Hardening, simplification, reuse, naming, or a performance gain without evidence of user impact.</td><td>Fixed in the cleanup pass if contained</td></tr>
+        <tr><td><span class="pill low">LOW</span></td><td>Hardening, simplification, reuse, naming, or a performance gain without evidence of user impact.</td><td>If contained: fixed in a round when one runs, else in the cleanup pass</td></tr>
       </tbody>
     </table>
   </div>
@@ -419,7 +419,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <ul class="tight">
         <li><span class="pill pass">LOW</span> two-way door and every gate ran clean</li>
         <li><span class="pill med">MEDIUM</span> a minor gap (docs, perf, runtime, one of two review rows) or only listed LOWs</li>
-        <li><span class="pill high">HIGH</span> one-way door, tests or security not run, or unresolved MEDIUM/HIGH, labeled <em>unverified</em>, <em>findings</em> or both</li>
+        <li><span class="pill high">HIGH</span> one-way door, tests or <code>security-auditor</code> not run, or unresolved MEDIUM/HIGH, labeled <em>unverified</em>, <em>findings</em> or both</li>
         <li><span class="pill crit">CRITICAL</span> one-way door with gaps or findings, an introduced CRITICAL, or failing tests</li>
       </ul>
     </div>
@@ -433,8 +433,11 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
 <section>
   <span class="eyebrow">The hand-off</span>
   <h2>What the human reads</h2>
-  <p class="prose">Every PR tells the reviewer where to look. This is the shape of the parts ship mode writes for them; the values here are an example.</p>
-<pre class="pr"><span class="k">Status:</span> PR open, needs human review (2 items)
+  <p class="prose">The ship report tells you how the run ended, and every PR tells the reviewer where to look. This is the shape of what ship mode writes in each; the values here are an example.</p>
+<pre class="pr"><span class="c">Ship report, first line</span>
+<span class="k">Status:</span> PR open, needs human review (3 items): &lt;PR url&gt;
+
+<span class="c">PR description</span>
 <span class="k">Risk Level:</span> HIGH (findings)
 
 | Dimension              | Verified By            | Result          |
@@ -461,7 +464,7 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
 <section>
   <span class="eyebrow">Instruction files</span>
   <h2>Who may touch AGENTS.md</h2>
-  <p class="prose"><code>AGENTS.md</code> and <code>.agents/rules/</code> are the source of truth, read by nearly every harness; <code>.claude/rules</code> is a link back to <code>../.agents/rules</code> so Claude Code reads the same rules. A <code>CLAUDE.md</code> is kept only as a link to <code>AGENTS.md</code> or an <code>@AGENTS.md</code> import with Claude Code-only lines, because any other <code>CLAUDE.md</code> makes Claude Code ignore <code>AGENTS.md</code>. Four components can change these files, each within a strict lane.</p>
+  <p class="prose"><code>AGENTS.md</code> and <code>.agents/rules/</code> are the source of truth, read by nearly every harness; <code>.claude/rules</code> is a link back to <code>../.agents/rules</code> so Claude Code reads the same rules. A <code>CLAUDE.md</code> is kept only as a link to <code>AGENTS.md</code> or an <code>@AGENTS.md</code> import with Claude Code-only lines, because any other <code>CLAUDE.md</code> makes Claude Code ignore <code>AGENTS.md</code>. Three components can change these files, each within a strict lane, and doc-sync feeds the fix loop the facts to correct.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Component</th><th>When</th><th>What it may change</th></tr></thead>

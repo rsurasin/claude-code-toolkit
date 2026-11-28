@@ -325,8 +325,9 @@ each repo's `.claude/` directory — see [Migrating from v2](#migrating-from-v2)
 
 ## Recommended Workflow
 
-For a visual overview of this loop, from plan to merge, see
-[`docs/agentic-loop.html`](docs/agentic-loop.html).
+For a visual overview of this loop, from plan to merge, open
+[`docs/agentic-loop.html`](docs/agentic-loop.html) in a browser (GitHub
+shows its source, not the page).
 
 ### Daily Development
 1. Start session: `dev-tasks` (if picking up where you left off); it also

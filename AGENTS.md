@@ -36,14 +36,16 @@ a `/simplify` pre-pass on code changes); `pr-description`'s risk rubric is
 consumed by `commit-push-pr` ship mode, whose `finding-triage` agent
 assigns severities to every gate's findings using `pr-description`'s
 Severity Scale — which `code-reviewer` and `finding-triage` both copy,
-so change all three together. `doc-sync` leaves `.claude/` and every
+so change all three together. `docs/agentic-loop.html` restates the
+scale, the risk levels, the fix-loop bounds and the hard stops, so
+update it with them. `doc-sync` leaves `.claude/` and every
 agent instruction file to `agent-sync`, except that in gate mode it
 reports factual drift in them, which ship mode fixes and flags for
 human review.
 `commit-push-pr` release mode also uses the `dev-tasks` skill's release
 closeout to map merged PRs to task folders and mark them released. When renaming or
 changing a component's behavior, grep for its name across `skills/`,
-`agents/`, and `README.md` and update every reference — the README's
+`agents/`, `README.md` and `docs/` and update every reference — the README's
 tables, workflow section, and directory tree mirror the components and
 drift easily.
 
