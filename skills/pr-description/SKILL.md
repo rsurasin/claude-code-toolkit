@@ -157,7 +157,7 @@ follow-up work.]
 - [ ] Breaking changes noted (if any)
 ```
 
-Extend this checklist with project-specific items in your `.github/PULL_REQUEST_TEMPLATE.md` or `.agents/rules/`.
+Extend this checklist with project-specific items in your `.github/PULL_REQUEST_TEMPLATE.md` or your rules folder (`.agents/rules/`, or `.claude/rules/` in a Claude project).
 
 ## Behavior Before / After
 

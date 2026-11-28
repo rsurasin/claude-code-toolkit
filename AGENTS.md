@@ -140,7 +140,8 @@ drift easily.
   existing, so the pr-description rubric gets one verdict. Side-by-side
   runs on a real PR showed each side catches what the other misses: the
   agents bring installed tooling, existing-code coverage, performance, docs, test
-  coverage, and `.claude/rules/`; `/code-review` traces callers and
+  coverage, and the rules folders (`.agents/rules/` and `.claude/rules/`);
+  `/code-review` traces callers and
   audits removed behavior; `/security-review` filters false positives
   hard. Don't drop either side as redundant. A built-in skill missing
   from the running Claude Code version is `N/A`, which raises the risk

@@ -54,7 +54,8 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > `code-reviewer`, `/security-review` ↔ `security-auditor`), ship mode
 > runs **both** as gates — each catches what the other misses. The
 > agents bring installed tooling, existing-code coverage, performance,
-> docs, test coverage, and `.claude/rules/`; `/code-review` traces
+> docs, test coverage, and the rules folders (`.agents/rules/` and
+> `.claude/rules/`); `/code-review` traces
 > callers and audits removed behavior; `/security-review` filters false
 > positives hard but reports only what the diff introduces. The
 > `finding-triage` agent, not the session that wrote the code, assigns
@@ -452,7 +453,8 @@ This plugin is built on three principles observed across staff-level engineers:
 
 3. **Vanilla over complex.** The agents handle post-implementation analysis
    (review, test, debug, audit). They don't try to control how Claude
-   implements features — that's what CLAUDE.md and Plan Mode are for.
+   implements features — that's what `AGENTS.md` (or `CLAUDE.md` in a
+   Claude project) and Plan Mode are for.
 
 ---
 
@@ -483,6 +485,17 @@ This plugin is built on three principles observed across staff-level engineers:
   `.claude/CLAUDE.md` or `CLAUDE.local.md` exists; `agent-sync`
   reports it. [Setting Up a Project](#setting-up-a-project) has the
   full setup.
+- **More PRs get the `needs-human-review` label.** Ship mode's Needs
+  human review line now names every harness file a PR changes
+  (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, anything under `.agents/`,
+  `.claude/`, `.gemini/` or `.cursor/`, the Copilot, Windsurf and Cline
+  rule files, and lint config), so any PR that touches one gets the
+  label, even when every gate passes.
+- **The fix loop can correct facts in instruction files.** In gate
+  mode, `doc-sync` reports instruction-file claims that no longer match
+  the code, and the fix loop may correct them: facts only (a command, a
+  path, a version), never a rule, decision or workflow. Each such edit
+  is marked `(fix loop)` on the Needs human review line.
 
 ## Upgrading to v3.1
 
