@@ -188,7 +188,11 @@ For each factual claim, check it against the codebase:
   and types still exist with those names?
 - **Code examples**: Do import paths resolve? Do function signatures match?
   Do the patterns shown reflect the actual current code?
-- **Directory structures**: Do the trees shown match actual `find` output?
+- **Directory structures**: Do the trees shown match the repo? Check
+  the files with Glob (narrow the pattern when a result says it was
+  cut off), and a folder's subfolders, empty ones included, with
+  `ls -l` on a folder from those results: Glob lists files, never
+  folders.
 
 ### Step 3: Compare Files
 
