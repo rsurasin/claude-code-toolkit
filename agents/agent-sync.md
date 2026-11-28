@@ -79,8 +79,10 @@ to run `/code-review` or `/security-review`), is also valid.
 Read follows links, so find them with Bash, using exactly these
 commands: `git ls-files -s | grep '^120000'` for the links git records,
 and
-`find . \( -name .git -o -name node_modules -o -name vendor -o -path ./.claude/worktrees \) -prune -o -type l -exec ls -l {} +`
-for links on disk. Audit
+`find . \( -name node_modules -o -name vendor -o -path ./.claude/worktrees \) -prune -o -name .git -prune -print -o -type l -exec ls -l {} +`
+for links on disk. That command also prints every `.git` it passes:
+each one other than `./.git` marks a nested repo, submodule or
+worktree, so drop every link under that `.git`'s folder. Audit
 a linked or `@`-imported file once, at its real path, and never report a
 file as contradicting itself through a link or an import.
 
