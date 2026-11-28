@@ -118,8 +118,12 @@ Output Guidance" below.]
 most serious first: unresolved MEDIUM or higher findings, pending
 decisions, one-way doors, gates that are NOT RUN or N/A, any fix
 that changed behavior beyond the request, and every harness file the
-diff changes (instruction files such as AGENTS.md or CLAUDE.md,
-anything under `.agents/` or `.claude/`, lint config), marked
+diff changes (agent instruction files at any depth: `AGENTS.md`,
+`CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`,
+`.clinerules`, `.github/copilot-instructions.md`,
+`.github/instructions/`; everything under `.agents/`, `.claude/`,
+`.gemini/` and `.cursor/`; and lint config; the same list as
+`commit-push-pr` ship mode Step 5), marked
 "(fix loop)" when a fix made the change. An existing CRITICAL
 security finding is written only as "an existing issue needs your
 attention, details in the ship report". If triage
