@@ -1,17 +1,18 @@
 ---
 name: agent-sync
 description: >
-  Audit every agent harness's instruction files (AGENTS.md, .agents/rules,
-  CLAUDE.md, .claude/ rules and docs, GEMINI.md, Cursor and Copilot
-  rules) for factual drift from the current codebase, report
-  contradictions between them, and check the AGENTS.md / .agents/rules
+  Use whenever the user asks to check, sync, update or fix the agent
+  instruction files (AGENTS.md, CLAUDE.md, .agents/rules, .claude/rules,
+  GEMINI.md, Cursor or Copilot rules) against the code, however few
+  files there are: never audit or edit them inline. Adding a new rule is
+  sharpen's job, not this one. It finds every harness's instruction
+  files, reports factual drift from the code and contradictions between
+  files without picking a winner, checks the AGENTS.md / .agents/rules
   setup (files that make Claude Code ignore AGENTS.md, an unlinked
-  .claude/rules, rules Antigravity drops). Produces a report and applies
-  corrections only with
-  explicit human approval. Never modifies commands, skills, agents,
-  architectural decisions, or workflow rules. Use when asked to update the
-  Claude config or agent instructions, after significant refactors,
-  dependency changes, or new features. Run weekly.
+  .claude/rules, rules Antigravity drops), and applies corrections only
+  with explicit approval. Never modifies commands, skills, agents,
+  architectural decisions or workflow rules. Also worth running after
+  significant refactors, dependency changes or new features.
 model: opus
 tools:
   - Read
