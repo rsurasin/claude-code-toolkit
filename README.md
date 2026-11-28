@@ -168,7 +168,8 @@ src/api/AGENTS.md         # optional: one part of the code (Claude Code, Codex; 
   ```
 
   A rule for the whole repo needs only `trigger: always_on`.
-- **Link `.claude/rules` back:** `ln -s ../.agents/rules .claude/rules`,
+- **Link `.claude/rules` back:**
+  `mkdir -p .claude && ln -s ../.agents/rules .claude/rules`,
   then commit the link. Claude Code never reads `.agents/` directly.
 - **Gemini CLI** reads `AGENTS.md` only when `.gemini/settings.json`
   lists it: `{"context": {"fileName": ["AGENTS.md"]}}`.
@@ -499,7 +500,8 @@ This plugin is built on three principles observed across staff-level engineers:
     the empty `.claude/rules` folder instead);
   - add a `trigger:` header to each rule (`always_on`, or `glob` with
     `globs:`) for Antigravity;
-  - link the old folder back: `ln -s ../.agents/rules .claude/rules`,
+  - link the old folder back:
+    `mkdir -p .claude && ln -s ../.agents/rules .claude/rules`,
     then `git add .claude/rules`.
 
   Claude Code ignores `AGENTS.md` while a `CLAUDE.md`,

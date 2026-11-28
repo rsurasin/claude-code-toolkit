@@ -108,8 +108,9 @@ Determine which artifact will prevent recurrence:
   `ls -l .claude/rules`. If it is missing or a real folder rather than
   a link to `../.agents/rules`, Claude Code won't load the new rule:
   say so in the proposal and offer the link
-  (`ln -s ../.agents/rules .claude/rules`, after moving any rules
-  already in a real `.claude/rules` folder) as part of it.
+  (`mkdir -p .claude && ln -s ../.agents/rules .claude/rules`, after
+  moving any rules already in a real `.claude/rules` folder) as part
+  of it.
 - A rule only Claude Code can follow (one that names its built-in
   skills, such as `/code-review` or `/security-review`) goes in a
   `CLAUDE.md` that imports `AGENTS.md` (`@AGENTS.md` from the root,
