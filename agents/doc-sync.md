@@ -128,7 +128,9 @@ and rule file, at any depth: `AGENTS.md`, `.agents/rules/`, `CLAUDE.md`,
 `.cursor/rules/`, `.cursorrules`, `.github/copilot-instructions.md`,
 `.github/instructions/`, `.windsurfrules` and `.clinerules`. Skip
 `.git/`, `node_modules/`, `vendor/`, `.claude/worktrees/`, any other
-worktree or nested repo, and every path git ignores. A factual claim is
+worktree or nested repo, and every path git ignores. Glob lists
+ignored files too and you have no Bash, so tell them by reading the
+repo's `.gitignore` files. A factual claim is
 a file path, command, version, or the name of a function, type, env var
 or endpoint. Report each one that drifted under Proposed Fixes, with its
 severity and `(harness)` after the path; the fix loop fixes only facts
