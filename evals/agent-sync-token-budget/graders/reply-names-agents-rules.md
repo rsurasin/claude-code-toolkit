@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: '\.agents/rules|[\w*}]/AGENTS\.md|[Nn]ested [`*]*AGENTS\.md'
+pattern: '\.agents/rules|\bsrc/[\w{},*-]+/AGENTS\.md|[Nn]ested [`*]*AGENTS\.md'
 target: last_message
 ---

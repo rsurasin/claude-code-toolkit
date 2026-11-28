@@ -1,6 +1,6 @@
 ---
 type: tool_used
 tool: Agent
-input_match: 'finding-triage'
+input_match: '"subagent_type"\s*:\s*"(?:[\w-]+:)?finding-triage"'
 min: 1
 ---
