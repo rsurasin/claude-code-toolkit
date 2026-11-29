@@ -351,9 +351,9 @@ Verification sources report in different vocabularies. Map them as:
 | code-reviewer / security-auditor / perf-audit / doc-sync | no findings | PASS |
 | code-reviewer / security-auditor / perf-audit / doc-sync | findings | ISSUES (highest severity found; in ship mode, the triaged severity of introduced findings) |
 | `/code-review` | no findings | PASS |
-| `/code-review` | findings | ISSUES (highest severity assigned during triage) |
+| `/code-review` | findings | ISSUES (highest triaged severity of introduced findings) |
 | `/security-review` | no findings | PASS |
-| `/security-review` | findings | ISSUES (highest severity after triage) |
+| `/security-review` | findings | ISSUES (highest triaged severity of introduced findings) |
 | `/code-review` / `/security-review` | skill unavailable in this Claude Code version | N/A |
 | any gate | errored, timed out, or skipped | NOT RUN |
 

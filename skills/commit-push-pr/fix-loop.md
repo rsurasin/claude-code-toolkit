@@ -164,7 +164,8 @@ round ran:
 - `awaiting author decision` — you asked and have no answer yet
 - `author chose to proceed` — only when the user said so in this
   conversation; the PR then opens as a draft
-- `stopped after 2 fix rounds` — a finding the rounds didn't resolve
+- `stopped after 2 fix rounds` — a finding the rounds didn't resolve,
+  including one the last round's fix commits introduced
 - `not attempted: run stopped at <hard stop>` — the run hit a hard
   stop before the loop could work on the finding (a test already
   failing on the base)
