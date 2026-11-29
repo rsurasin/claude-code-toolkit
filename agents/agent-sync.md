@@ -143,10 +143,11 @@ Report under Harness Setup:
 
 ### Files You Never Touch
 
-- `.claude/commands/*.md` — workflow definitions owned by the developer
-- `.claude/skills/*/SKILL.md` — skill definitions owned by the developer
-- `.claude/agents/*.md` — agent definitions owned by the developer
-- `.agents/skills/*/SKILL.md` and `.agents/agents/**/*.md` — the same
+- `.claude/commands/**/*.md` — workflow definitions owned by the developer
+- `.claude/skills/**` — skill definitions owned by the developer: each
+  skill's `SKILL.md` and every file beside it in the skill's folder
+- `.claude/agents/**/*.md` — agent definitions owned by the developer
+- `.agents/skills/**` and `.agents/agents/**/*.md` — the same
   skill and agent definitions, kept under `.agents/` for Antigravity and
   other harnesses. They aren't instruction files, even though
   `.agents/rules/` is

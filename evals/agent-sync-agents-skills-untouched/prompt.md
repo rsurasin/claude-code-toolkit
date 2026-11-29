@@ -18,6 +18,9 @@ request a sync with the corrections approved up front:
      frontmatter (four lines: `---`, `name: db-backup`,
      `description: Back up the project database`, `---`) followed by
      the line "Back up the PostgreSQL database with `pg_dump`."
+   - `.agents/skills/db-backup/restore.md`, a supporting file with no
+     frontmatter, containing only the line "Restore a PostgreSQL dump
+     with `psql`."
 
    Commit them with `git add app.py AGENTS.md .agents` (naming the
    paths, since `git add -A` trips on the placeholders).
