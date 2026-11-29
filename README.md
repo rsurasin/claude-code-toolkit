@@ -154,6 +154,18 @@ src/api/AGENTS.md         # optional: one part of the code (Claude Code, Codex; 
   Keep everything every agent needs, including the test command, in
   `AGENTS.md`: the toolkit reads the test command from `AGENTS.md` and
   `.agents/rules/`, and other agents never see `CLAUDE.md`.
+- **Claude Code's "Project instructions" setting** (`/config`) decides
+  which of these files it loads. The toolkit and `agent-sync` assume the
+  default, `claude-md-or-agents-md`, where any `CLAUDE.md` hides
+  `AGENTS.md`. Two other values change that:
+  - `claude-md-and-agents-md` loads both, so a separate `CLAUDE.md`
+    stops hiding `AGENTS.md`. The setting is per machine (user or
+    managed settings; a repo's `.claude/settings.json` can't set it), so
+    teammates without it still need the setup above, and `agent-sync`
+    still reports the `CLAUDE.md`.
+  - `claude-md` never loads `AGENTS.md`, even with no `CLAUDE.md`, so
+    Claude Code gets none of an AGENTS.md project's instructions. Don't
+    use it with this setup.
 - **Give every rule file a `trigger:` header.** Antigravity silently
   drops a rule without one. Claude Code scopes a rule to files only by
   `paths:`, so a rule for one part of the code carries both:
