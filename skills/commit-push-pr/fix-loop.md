@@ -157,7 +157,10 @@ round ran:
   citing the issue, never a dev-tasks file (e.g. "not contained: scope —
   #31 covers reset by email link, not MFA"). Offer to file it as an
   issue with that reason as the draft (`gh issue create` once the user
-  approves)
+  approves), unless it is a security finding (marked `[security]` or
+  with a security source): that one goes under the Step 6 report's
+  Reported privately line with a security advisory recommended, and
+  never into an issue draft
 - `awaiting author decision` — you asked and have no answer yet
 - `author chose to proceed` — only when the user said so in this
   conversation; the PR then opens as a draft

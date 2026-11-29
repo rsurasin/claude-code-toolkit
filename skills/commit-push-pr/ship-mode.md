@@ -639,7 +639,8 @@ What each line holds:
 - **Fixed** — how many findings the rounds and the cleanup pass
   resolved, in total.
 - **Unfixed introduced** — the count of entries under Unresolved
-  findings in the PR; offer an issue for each not-contained one.
+  findings in the PR; offer an issue for each not-contained one that
+  is not a security finding.
   After a failed triage, `not triaged (<n> raw findings)` instead of
   a count.
 - **Reported privately** — existing security findings and unfixed
