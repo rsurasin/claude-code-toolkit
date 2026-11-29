@@ -211,14 +211,17 @@ worsens the defect. When unsure, choose introduced.
 ### 5. Decide the fix loop
 
 The fix loop is **REQUIRED** when the introduced findings include any
-CRITICAL or HIGH, or two or more MEDIUM. Every introduced CRITICAL and
-HIGH, and every introduced MEDIUM when there are two or more, is
-**must fix**.
+CRITICAL or HIGH, or two or more MEDIUM in scope. Every introduced
+CRITICAL and HIGH, and every introduced MEDIUM in scope when there are
+two or more, is **must fix**. A MEDIUM is in scope unless it fails step
+6's Scope test because it asks for behavior the work never captured;
+that one is `not contained: scope` whatever the count, and doesn't
+count toward the two. CRITICAL and HIGH are must fix even out of scope.
 
 ### 6. Call contained / not contained
 
-For every other introduced finding (any LOW; a single MEDIUM), decide
-whether the fix is **contained**. All three tests must pass:
+For every other introduced finding (any LOW; a MEDIUM that isn't must
+fix), decide whether the fix is **contained**. All three tests must pass:
 
 - **Scope** — the fix is needed for the branch to deliver what its work
   asked for, measured against the issue, the task plan, and the

@@ -20,7 +20,7 @@ proceed, the PR opens as a draft; an unattended run opens a
 ## Fix rounds (MEDIUM and above)
 
 A round runs while an introduced finding of MEDIUM or higher is open
-and fixable: one marked **must fix**, or a single MEDIUM marked
+and fixable: one marked **must fix**, or a MEDIUM marked
 **contained**. A round also runs while a test this branch broke is
 failing (Step 3 tells those from tests already failing on the base):
 treat it like a must-fix finding and fix the code, never the test. In

@@ -541,6 +541,12 @@ This plugin is built on three principles observed across staff-level engineers:
   scope creep, unplanned work and out-of-scope review findings go under
   a new `## Plan Changes` section there. `finding-triage` reads the
   decision records made before ship mode's review started as scope.
+- **Out-of-scope MEDIUM findings are no longer fixed automatically.**
+  With two or more introduced MEDIUMs, `finding-triage` used to mark
+  them all must fix. A MEDIUM that asks for behavior the issue never
+  captured is now `not contained: scope`, listed in the PR for you to
+  decide, and doesn't count toward the two. CRITICAL and HIGH findings
+  are still fixed regardless.
 
 ## Upgrading to v3.1
 

@@ -66,7 +66,11 @@ drift easily.
   cleanup commits and can only revert one, never start more fixing, so
   no commit ships unreviewed and the loop still ends. Unbounded rounds
   did not converge: every fix raised new minor findings. LOW findings
-  are still fixed, not just listed. The hard stops come at two points.
+  are still fixed, not just listed. A MEDIUM that asks for behavior
+  the work never captured is never fixed automatically, however many
+  MEDIUMs there are: it ships as `not contained: scope` for the human
+  to decide (CRITICAL and HIGH are fixed regardless). The hard stops
+  come at two points.
   A test already failing on the base, or triage that failed twice
   (nothing graded the findings), stops the run before any fix
   round. A test the branch broke, or an introduced CRITICAL or HIGH,
