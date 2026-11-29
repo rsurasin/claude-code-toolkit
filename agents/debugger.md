@@ -28,7 +28,10 @@ The user provides one or more of:
 
 ## Load Project Context
 
-Read `CLAUDE.md` and all files in `.claude/rules/` before starting. These
+Read each root instruction file that exists (`AGENTS.md`, `CLAUDE.md`,
+`.claude/CLAUDE.md`, `.claude/AGENTS.md`; once, if one name links to
+another) and all files in `.agents/rules/` and `.claude/rules/` before
+starting, plus any nested `.claude/rules/` in a folder you investigate. These
 contain project-specific conventions, tooling, constraints, and patterns
 that must inform your analysis. If any rules conflict with the instructions
 in this agent, the project rules take precedence.
