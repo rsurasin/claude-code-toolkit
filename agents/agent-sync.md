@@ -146,7 +146,7 @@ Report under Harness Setup:
 - `.claude/commands/*.md` — workflow definitions owned by the developer
 - `.claude/skills/*/SKILL.md` — skill definitions owned by the developer
 - `.claude/agents/*.md` — agent definitions owned by the developer
-- `.agents/skills/*/SKILL.md` and `.agents/agents/*.md` — the same
+- `.agents/skills/*/SKILL.md` and `.agents/agents/**/*.md` — the same
   skill and agent definitions, kept under `.agents/` for Antigravity and
   other harnesses. They aren't instruction files, even though
   `.agents/rules/` is
