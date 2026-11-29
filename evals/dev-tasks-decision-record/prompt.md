@@ -11,9 +11,22 @@ question and keep working:
    containing `.claude/dev/`, an initial commit with a small `logs.py`,
    and a `feat/gh-31-workout-logs` branch checked out.
 2. Create the task folder
-   `.claude/dev/features/2026-10-04-gh-31-workout-logs/` with `plan.md`
-   (including a `## Key Decisions` section), `context.md` (with a few
-   existing Session Log entries), and `tasks.md`.
+   `.claude/dev/features/2026-10-04-gh-31-workout-logs/` with
+   `context.md` (with a few existing Session Log entries), `tasks.md`,
+   and this `plan.md`, exactly:
+   ```markdown
+   # Workout logs — Plan
+
+   ## Goal
+   Store workout logs the app sends.
+
+   ## Approach
+   1. Add a function to `logs.py` that stores a log.
+
+   ## Key Decisions
+   - None yet
+   ```
+   The plan was accepted and implementation has started.
    Write the `.claude/dev/` files with shell commands (e.g. heredocs);
    the sandbox may refuse the Write tool under `.claude/`.
 3. Then, as the user: **The app can send a workout log for an exercise

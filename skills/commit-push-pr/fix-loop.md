@@ -31,10 +31,14 @@ each round:
    audit trail shows what review found and what was done about it:
    an `AUDIT (ship gates, round <n>)` entry at the end of `context.md`
    listing each finding with its severity and sources, and one line
-   per finding under `## Review Fixes` in `tasks.md`. Tick a line and
-   add the fix commit once a re-triage lists the finding under
-   Resolved; a finding that ships unfixed keeps an open line with its
-   Unresolved reason. Add nothing else to `tasks.md` or `plan.md`
+   per finding marked must fix or contained under `## Review Fixes` in
+   `tasks.md`. Tick a line and add the fix commit once a re-triage
+   lists the finding under Resolved; a finding that ships unfixed keeps
+   an open line with its Unresolved reason. A not-contained finding is
+   recorded in `context.md` instead (What ships unfixed). In
+   `tasks.md`, add only those lines and a
+   `## Release Steps` entry one of the fixes needs; never edit
+   `plan.md`
 3. Fix every open finding marked **must fix** or **contained**, LOW
    ones included (they cost no extra re-run). Each fix is the smallest
    change that resolves its finding and passes `finding-triage`'s
@@ -142,7 +146,10 @@ There is no second cleanup pass and no second closing review.
 
 Every introduced finding still unfixed when the PR opens goes in the
 PR's **Unresolved findings** list (Step 5) with one of these reasons,
-and the PR proceeds:
+and the PR proceeds. In the active dev-tasks folder, if one exists,
+each one marked not contained also gets a dated entry under
+`context.md`'s `## Plan Changes` with its reason, whether or not a
+round ran:
 
 - `not contained: scope|contract|size — <reason>` — the agent's reason,
   citing the issue, never a dev-tasks file (e.g. "not contained: scope —

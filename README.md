@@ -459,8 +459,8 @@ gitignored `.claude/dev/` tree, organized by category and date:
 
 ```
 .claude/dev/<category>/<YYYY-MM-DD>-[gh-<N>-]<slug>/   # e.g. refactors/2026-06-28-datetime-package/
-├── plan.md      # accepted implementation plan
-├── context.md   # append-only audit trail (decision records, constraints, gotchas)
+├── plan.md      # accepted implementation plan, fixed once accepted
+├── context.md   # append-only audit trail (decision records, plan changes, constraints, gotchas)
 └── tasks.md     # work checklist with action log, release steps, and a final status line
 ```
 
@@ -536,6 +536,11 @@ This plugin is built on three principles observed across staff-level engineers:
   the code, and the fix loop may correct them: facts only (a command, a
   path, a version), never a rule, decision or workflow. Each such edit
   is marked `(fix loop)` on the Needs human review line.
+- **`plan.md` no longer changes after planning.** `dev-tasks` records
+  later decisions in `context.md` only, with no Key Decisions link, and
+  scope creep, unplanned work and out-of-scope review findings go under
+  a new `## Plan Changes` section there. `finding-triage` reads the
+  decision records made before ship mode's review started as scope.
 
 ## Upgrading to v3.1
 

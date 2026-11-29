@@ -35,8 +35,10 @@ decision or a statement of intended app behavior is reached in
 conversation (the user picks between options, settles how a feature
 should behave, or a review or follow-up discussion changes either),
 write it to the active task folder's `context.md` as a
-[decision record](#decision-records), and link it from `plan.md` → Key
-Decisions, **in the same turn, before moving on to any other work**. A
+[decision record](#decision-records), **in the same turn, before moving
+on to any other work**. While planning, also link it from `plan.md` →
+Key Decisions; after that, `plan.md` is fixed (see [plan.md](#planmd))
+and the record in `context.md` is the whole entry. A
 decision is never left only in chat: months later
 the reasoning and the rejected options are what nobody remembers.
 
@@ -69,7 +71,7 @@ To create a task:
 
 ```
 .claude/dev/<category>/<YYYY-MM-DD>-[gh-<N>-]<slug>/
-├── plan.md       # The accepted implementation plan
+├── plan.md       # The accepted implementation plan, fixed once accepted
 ├── context.md    # Decisions, constraints, gotchas — append-only audit trail
 └── tasks.md      # Checklist of work items with status & log of actions performed under tasks as subbullets, then release steps and the status line
 ```
@@ -147,6 +149,13 @@ choice is predictable:
 - [anything unresolved that needs clarification]
 ```
 
+**`plan.md` is fixed once the plan is accepted.** Write and revise it
+only while planning; once implementation starts, never edit it. Record
+every later change in `context.md` instead: a product decision as a
+[decision record](#decision-records), and anything else under
+`## Plan Changes` (scope creep, unplanned work or problems, and items
+outside the task's scope that need attention).
+
 ### context.md
 
 **`context.md` is append-only.** It is the audit trail of what was accomplished
@@ -175,6 +184,9 @@ note), leaving the original in place. Timestamp entries in **UTC ISO 8601**
 
 ## Decisions
 [One decision record per product decision; format below]
+
+## Plan Changes
+- [YYYY-MM-DDThh:mm:ssZ]: [what changed or came up, why, and what happens with it]
 
 ## Session Log
 - [YYYY-MM-DDThh:mm:ssZ]: [what was accomplished, what's left]
@@ -216,8 +228,9 @@ Each product decision gets one record under `## Decisions` in
   promoted, append that to the record's "Where it lives" as a new line.
   The committed copy states the rule and never references `.claude/dev/`;
   the record keeps the full option comparison.
-- `plan.md` → Key Decisions links to records by title and timestamp
-  instead of holding one-line rationales.
+- `plan.md` → Key Decisions links the records made while planning, by
+  title and timestamp, instead of holding one-line rationales. Records
+  made after that live in `context.md` only.
 
 ### tasks.md
 
@@ -252,10 +265,13 @@ Status: in progress
 ```
 
 `## Review Fixes` is written by `commit-push-pr` ship mode: one line per
-finding its review gates raised, ticked with the fix commit or left open
-with the reason it shipped unfixed. It is an audit record, not planned
-work: leave it empty until ship mode runs, and never use it to widen
-what the task covers.
+finding that `finding-triage` marked must fix or contained, ticked with
+the fix commit or left open with the reason it shipped unfixed. It is an
+audit record, not planned work: leave it empty until ship mode runs, and
+never use it to widen what the task covers. A finding triage marked not
+contained goes under `context.md`'s `## Plan Changes` instead. While
+ship mode runs, those lines and a release step that one of the fixes
+needs are the only changes to `tasks.md`.
 
 The `## Release Steps` heading and the final `Status:` line are fixed: the
 release closeout finds them by that exact heading and prefix, so never
@@ -385,18 +401,22 @@ Before ending a session or switching tasks:
    release steps, and the status line
 2. Append any gotchas discovered to `context.md` (never overwrite)
 3. Append a session log entry to `context.md` with a UTC ISO 8601 timestamp and a summary
-4. If the plan changed during the session, update `plan.md`
+4. If the plan changed during the session, record the change under
+   `context.md`'s `## Plan Changes`; edit `plan.md` only while still
+   planning
 5. Decision check: go back over the session's conversation for product
    decisions and statements of intended behavior. Any without a
-   [decision record](#decision-records) gets one now, and `plan.md` → Key
-   Decisions links to it
+   [decision record](#decision-records) gets one now (linked from
+   `plan.md` → Key Decisions only while still planning)
 
 ## Rules
 
 - **Product decisions are recorded in the same turn they are reached**, as a
   [decision record](#decision-records) in `context.md`, never left only in chat
   (see [Top Priority](#top-priority-record-product-decisions-in-the-same-turn))
-- Dev task files are living documents — update them as you learn, not just at start
+- **`plan.md` is fixed once the plan is accepted**: later changes go in `context.md`
+  (see [plan.md](#planmd))
+- `context.md` and `tasks.md` are living documents — update them as you learn, not just at start
 - **`context.md` is append-only — never delete or overwrite its content.** It is the
   session audit trail; record corrections and new findings as new entries, preserving
   the original.

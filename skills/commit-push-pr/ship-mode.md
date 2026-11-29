@@ -155,6 +155,10 @@ the branch worsens is introduced), decides whether the fix loop is
 required, makes the contained / not-contained call for every
 below-threshold introduced finding, and returns each gate's verdict.
 
+On reaching this step, record the **review cutoff** once, the current
+UTC time (`date -u +%Y-%m-%dT%H:%M:%SZ`), and pass the same value on
+every `finding-triage` dispatch of this run.
+
 If every gate came back clean (no findings from any source), skip the
 agent: there is nothing to triage. Every reviewing gate that ran is
 PASS; a gate recorded `NOT RUN` or `N/A` stays as recorded.
@@ -173,18 +177,18 @@ yourself instead.
    - the work's scope: the GitHub issue number the branch resolves
      (from `gh-<N>` in the branch name or a `Closes #N` in its commits)
      and its text if you have it, the paths of the active dev-tasks
-     `plan.md` and `tasks.md` if any, and the PR title or the user's
-     request in their words.
+     `plan.md`, `tasks.md` and `context.md` if any, the review cutoff,
+     and the PR title or the user's request in their words.
 
    Pass no reasoning of your own about the findings — no severities,
    no "this one is minor", no summary of the conversation. The only
    facts of your own it ever gets are the two re-dispatch inputs: a
    mismatch or evidence from item 2, and a reverted contained fix's
-   needs (Step 3). From this dispatch until the final re-triage, don't
-   edit the dev-tasks `plan.md` or `tasks.md`, which are scope input,
-   except to add lines under `tasks.md`'s `## Review Fixes`
-   (`fix-loop.md`), which triage does not read as scope. It
-   runs unattended and read-only, like the gates.
+   needs (Step 3). Never edit the dev-tasks `plan.md`, which is fixed
+   once the plan is accepted. Until the final re-triage, change
+   `tasks.md` only as `fix-loop.md` item 2 says (`## Review Fixes`
+   lines, and a release step a fix needs), which triage does not read
+   as scope. It runs unattended and read-only, like the gates.
 2. **Check it, then apply it as written.** Check every list it returns,
    re-triages included, against the raw reports you hold:
    - every finding from a source other than `/code-review` appears (or

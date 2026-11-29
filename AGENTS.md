@@ -106,11 +106,18 @@ drift easily.
   length, wording preference) is not a finding unless a project rule or
   linter config requires it. The Severity Scale says so in all three
   copies.
+- **`plan.md` is fixed once the plan is accepted.** Every later
+  change goes in `context.md`: a product decision as a decision
+  record, and scope creep, unplanned work, and out-of-scope items that
+  need attention under `## Plan Changes`. `finding-triage` reads as
+  scope only the decision records made before ship mode's review
+  cutoff, so the author can't move scope mid-review.
 - **Review findings are tracked in the task files.** The fix loop
-  writes an AUDIT entry in `context.md` per round and one line per
-  finding under `## Review Fixes` in `tasks.md`. `finding-triage` does
-  not read those as scope, so recording a finding cannot make it in
-  scope; the rest of `plan.md` and `tasks.md` stays frozen during
+  writes an AUDIT entry in `context.md` per round, one line per
+  must-fix or contained finding under `## Review Fixes` in `tasks.md`,
+  and a `## Plan Changes` entry per not-contained one. `finding-triage`
+  does not read those as scope, so recording a finding cannot make it in
+  scope; the rest of `tasks.md` stays frozen during
   triage.
 - **Tests are never weakened to pass a gate.** No deleting, skipping,
   or loosening a test; a test believed wrong is a question for the

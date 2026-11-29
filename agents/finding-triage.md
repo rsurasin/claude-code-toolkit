@@ -66,8 +66,12 @@ The dispatching session gives you:
   A gate that errored or didn't run is listed as such.
 - **Scope** — what the work was asked to do: the GitHub issue the branch
   resolves (from `gh-<N>` in the branch name or a `Closes #N`), the
-  active dev-tasks `plan.md` and `tasks.md` if any, and the PR title or
-  the user's request.
+  active dev-tasks `plan.md` and `tasks.md` if any, the decision records
+  in its `context.md` (under `## Decisions`) timestamped before the
+  **review cutoff** you are given (none when no cutoff is given), and
+  the PR title or the user's request. A decision record from the cutoff
+  on is not scope: it was reached during review, so it can't put a
+  finding in scope.
 - **On a re-triage** (after a fix round or the cleanup pass): your
   previous list, the fix commits, the reports of the gates that re-ran, and any contained fix
   the author reverted, with the revert commit and what the fix needed.
@@ -83,10 +87,11 @@ the issue, the issue wins.
 
 If an issue number is given but its text isn't, read it with
 `gh issue view <N> --json title,body`. If that fails, say so under Gaps
-and judge scope from the other sources. The `## Review Fixes` section of `tasks.md` and the
-`AUDIT` entries in `context.md` record what earlier reviews found:
-they are not scope, so a finding is never in scope because it is
-listed there. Read dev-tasks files only to
+and judge scope from the other sources. The `## Review Fixes` and
+`## Release Steps` sections of `tasks.md`, and the `AUDIT` entries and
+`## Plan Changes` section of `context.md`, record what earlier reviews
+found and what the release needs: they are not scope, so a finding is
+never in scope because it is listed there. Read dev-tasks files only to
 judge scope: never write their paths, folder names, or task IDs into a
 reason. Reasons reach the PR, so cite the issue or the request instead.
 
