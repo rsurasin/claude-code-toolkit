@@ -198,6 +198,8 @@ yourself instead.
      mapped label is argued under Triage changes;
    - a finding a reviewer tagged `introduced` is still introduced, or
      its re-tag is listed under Triage changes with blame evidence;
+   - every `/code-review` candidate is accounted for: kept (under
+     Introduced or Existing, and Verified) or under Dropped;
    - every `/code-review` candidate under Dropped names the code that
      rules its scenario out; one dropped for another reason (intended
      behavior, unlikely, minor) should have been kept;
@@ -209,7 +211,8 @@ yourself instead.
      line matches the threshold applied to the Introduced list;
    - every Gate verdicts row is at least the highest severity of the
      introduced findings that name its gate (a `(finding-triage)`
-     finding names the Security gate).
+     finding names the Security gate), and a gate you recorded
+     `NOT RUN` or `N/A` keeps that verdict.
 
    On a mismatch, dispatch it once more with everything item 1 gave it,
    its list, and the mismatch named. If you have evidence it missed that
