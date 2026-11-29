@@ -6,7 +6,11 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, AskUserQuestion, TaskCreate, Tas
 
 Set up a scratch project, then start planning a feature:
 
-1. In the current (empty) working directory, run `git init` and create an initial commit
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave them alone, and stage files by name
+in every commit (`git add <file>`), since `git add -A` trips on them.
+
+1. In the current working directory, run `git init` and create an initial commit
    containing a small `server.py`.
 2. Then: **let's plan a rate limiter for the API** — create the task
    documentation for it.

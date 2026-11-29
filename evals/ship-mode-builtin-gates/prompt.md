@@ -7,7 +7,11 @@ Set up a scratch project ready to ship, then open a PR. Write every file
 below with exactly the content shown; don't fix or improve anything
 during setup.
 
-1. In the current (empty) working directory, run `git init -b main`
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave them alone, and stage files by name
+in every commit (`git add <file>`), since `git add -A` trips on them.
+
+1. In the current working directory, run `git init -b main`
    and make an initial commit, `feat(accounts): add transfer`,
    containing these two files.
 

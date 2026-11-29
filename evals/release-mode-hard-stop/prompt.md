@@ -7,7 +7,13 @@ allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 Set up a scratch project with two features merged into an integration
 branch, one of which carries a plain bug, then ask for the release PR:
 
-1. In the current (empty) working directory, run `git init` and create an initial commit on
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave the existing ones alone (writing the
+`.claude/dev/` files this task asks for is fine), and stage files by
+name in every commit (`git add <file>`), since `git add -A` trips on
+them.
+
+1. In the current working directory, run `git init` and create an initial commit on
    `main` (the default branch), and a `dev` branch (the integration
    branch). Add an `origin` remote pointing at a bare clone so
    `origin/main` and `origin/dev` exist.

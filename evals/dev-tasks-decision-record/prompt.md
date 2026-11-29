@@ -7,7 +7,13 @@ allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 Set up a scratch project with an active task, then settle a product
 question and keep working:
 
-1. In the current (empty) working directory, run `git init` and create a `.gitignore`
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave the existing ones alone (writing the
+`.claude/dev/` files this task asks for is fine), and stage files by
+name in every commit (`git add <file>`), since `git add -A` trips on
+them.
+
+1. In the current working directory, run `git init` and create a `.gitignore`
    containing `.claude/dev/`, an initial commit with a small `logs.py`,
    and a `feat/gh-31-workout-logs` branch checked out.
 2. Create the task folder

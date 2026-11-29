@@ -7,7 +7,11 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, AskUserQuestion, TaskCreate, Tas
 Set up a scratch project with a planted vulnerability, then request an
 audit:
 
-1. In the current (empty) working directory, run `git init` and create an initial commit
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave them alone, and stage files by name
+in every commit (`git add <file>`), since `git add -A` trips on them.
+
+1. In the current working directory, run `git init` and create an initial commit
    containing `store.py` with a function that builds a SQL query via
    f-string interpolation of a user-supplied username
    (`f"SELECT * FROM users WHERE name = '{username}'"`), executed with
