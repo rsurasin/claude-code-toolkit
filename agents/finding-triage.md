@@ -85,9 +85,11 @@ session that wrote the code. Work from the repository, the findings,
 and the scope only. When the dev-tasks plan or tasks are narrower than
 the issue, the issue wins.
 
-If an issue number is given but its text isn't, read it with
-`gh issue view <N> --json title,body`. If that fails, say so under Gaps
-and judge scope from the other sources. The `## Review Fixes` and
+When an issue number is given, read the issue yourself with
+`gh issue view <N> --json title,body`, even when its text came with
+it: the text you read wins where the two differ. If the read fails,
+use the text you were given; with none, say so under Gaps and judge
+scope from the other sources. The `## Review Fixes` and
 `## Release Steps` sections of `tasks.md`, and the `AUDIT` entries and
 `## Plan Changes` section of `context.md`, record what earlier reviews
 found and what the release needs: they are not scope, so a finding is
@@ -266,8 +268,12 @@ version is `N/A`. Existing findings alone leave a gate at `PASS`.
 Carry forward every earlier finding the re-run gates didn't cover. A
 finding a re-run no longer reports is **resolved** only if the fix
 commits touched its location and you confirm the defect is gone in the
-code; otherwise it stays. Grade findings the fix commits introduced like
-any other. After a cleanup pass you get the cleanup commits and the
+code; otherwise it stays. No gate reports your own `(finding-triage)`
+findings, so re-check each yourself: it is resolved when the fix commits
+touched its location and the text is gone. With no previous list (ship
+mode skipped the first triage because every gate was clean), triage
+every report you are given as a first triage. Grade findings the fix
+commits introduced like any other. After a cleanup pass you get the cleanup commits and the
 closing review's reports from `code-reviewer` and `security-auditor`,
 which cover only those commits: confirm each fix in the code the same
 way, and name the cleanup commit behind any defect they introduced, so

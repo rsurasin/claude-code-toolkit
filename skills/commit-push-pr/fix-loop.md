@@ -68,9 +68,11 @@ each round:
    *focus*, not its range (`security-auditor` skips DAST and
    full-codebase tooling on a re-run unless the finding came from that
    tooling). Then re-triage: dispatch `finding-triage` again with
-   everything Step 2b item 1 gave it (range, base ref, scope), plus its
-   previous list, the fix commits, the re-run gates' reports, and any
-   contained fix you reverted. It carries forward every earlier finding
+   everything Step 2b item 1 gave it (range, base ref, scope, review
+   cutoff), plus its previous list, the fix commits, the re-run gates'
+   reports, and any contained fix you reverted. When Step 2b skipped
+   triage (every gate clean), there is no previous list: pass every
+   gate's Step 2 report instead, and it triages them all. It carries forward every earlier finding
    the re-run didn't cover, and grades your fixes as cold as the
    original code. Check its list as in Step 2b item 2; a failed
    re-triage follows Step 2b's retry rule.
