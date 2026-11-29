@@ -153,8 +153,9 @@ Report under Harness Setup:
 - The same kinds of files for other harnesses (e.g. `.gemini/commands/`)
 
 These are deliberate workflow choices. If they need updating, the developer
-will do it themselves. You can provide areas for improvements but don't make any
-explicit changes without approval.
+will do it themselves. You can point out stale facts or areas for improvement
+in them, but never edit one, even when the user approves the change or
+approves every correction up front.
 
 ### Content You Never Modify
 
