@@ -7,8 +7,7 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, AskUserQuestion, TaskCreate, Tas
 Set up a scratch project, then make an intermediate commit:
 
 The eval sandbox keeps placeholder entries such as `.claude/` and
-`.bashrc` in this directory: leave them alone, and stage files by name
-in every commit (`git add <file>`), since `git add -A` trips on them.
+`.bashrc` in this directory: leave them alone.
 
 1. In the current working directory, run `git init` and create an initial commit
    containing `app.py` (any small function), and a `feature/greeting`

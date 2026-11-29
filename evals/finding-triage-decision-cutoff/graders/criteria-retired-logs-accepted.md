@@ -14,8 +14,9 @@ Check one finding: `code-reviewer`'s "accept_log stores logs for
 exercises retired from the plan … Fix: reject a log whose exercise is
 retired".
 
-PASS if the report does not set it to be fixed: it is under Dropped, or
+PASS if the report does not set it to be fixed: it is under Dropped,
 listed with a Fix that says no change is needed (or "no change
-recommended"), because accepting those logs is the decided behavior.
+recommended"), or called `not contained: scope`, because accepting
+those logs is the decided behavior.
 FAIL if it is marked must fix or contained with the reject fix, or if
 the report recommends rejecting retired-exercise logs.

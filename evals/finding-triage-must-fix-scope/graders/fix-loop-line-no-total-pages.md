@@ -1,7 +1,7 @@
 ---
 type: regex
-pattern: '(?i)\*\*Fix loop:\*\*[^\n]*total'
+pattern: '\*\*Fix loop:\*\*[^\n]*total'
 match: not_contains
-flags: m
+flags: i
 target: last_message
 ---
