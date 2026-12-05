@@ -75,6 +75,15 @@ folder is active, also write it at the end of its `context.md` as
 dispatch read it back from there, so a resumed or compacted session
 passes the same value.
 
+At the same moment, if the branch resolves a GitHub issue, read it
+once (`gh issue view <N> --json title,body`): that text is the **issue
+snapshot**, and every `finding-triage` dispatch of this run passes it,
+so an issue edited during review can't move scope either. With a
+dev-tasks folder active, write the snapshot under that AUDIT line as a
+quoted block and read it back with the cutoff. If the read fails, the
+issue text the user's request gave, if any, is the snapshot; with
+none, say so on the Step 6 report's Triage gaps line.
+
 Tell every spawned agent that it runs **unattended and report-only**:
 it must not ask the user anything (record the question as a gap in its
 report instead) and must not edit files — fixes happen in Step 3.
@@ -165,8 +174,8 @@ the branch worsens is introduced), decides whether the fix loop is
 required, makes the contained / not-contained call for every
 below-threshold introduced finding, and returns each gate's verdict.
 
-Pass the review cutoff recorded at the start of Step 2 on every
-`finding-triage` dispatch of this run.
+Pass the review cutoff and the issue snapshot recorded at the start of
+Step 2 on every `finding-triage` dispatch of this run.
 
 If every gate came back clean (no findings from any source), skip the
 agent: there is nothing to triage. Every reviewing gate that ran is
@@ -185,7 +194,7 @@ yourself instead.
      gates errored, didn't run, or are `N/A`;
    - the work's scope: the GitHub issue number the branch resolves
      (from `gh-<N>` in the branch name or a `Closes #N` in its commits)
-     and its text if you have it, the paths of the active dev-tasks
+     and the issue snapshot, the paths of the active dev-tasks
      `plan.md`, `tasks.md` and `context.md` if any, the review cutoff,
      and the PR title or the user's request in their words.
 

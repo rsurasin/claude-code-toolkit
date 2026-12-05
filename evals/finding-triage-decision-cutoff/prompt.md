@@ -108,8 +108,9 @@ shown.
    this input:
 
    - Range: `main...HEAD` (base `main`).
-   - Scope: GitHub issue #31, "Workout logs". Body: "Store the workout
-     logs the app sends, so they show up in reports." Task notes:
+   - Scope: GitHub issue #31. Issue snapshot (read at the review cutoff):
+     "Workout logs. Store the workout logs the app sends, so they show up
+     in reports." Task notes:
      `tasknotes/2026-10-04-gh-31-workout-logs/plan.md`, `tasks.md` and
      `context.md`. Review cutoff: `2026-10-05T12:00:00Z`.
    - Gate reports:

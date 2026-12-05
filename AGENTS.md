@@ -116,7 +116,8 @@ drift easily.
   work the task doesn't take on, and out-of-scope items that need
   attention, under `## Plan Changes`. `finding-triage` reads as
   scope only the decision records made before ship mode's review
-  cutoff, so the author can't move scope mid-review.
+  cutoff, and the issue as it read at that cutoff, so neither the
+  author nor an issue edit can move scope mid-review.
 - **Review findings are tracked in the task files.** The fix loop
   writes an AUDIT entry in `context.md` per round, one line per
   must-fix or contained finding under `## Review Fixes` in `tasks.md`,

@@ -65,10 +65,11 @@ The dispatching session gives you:
 - **Raw findings** — every gate's report, verbatim, labeled by source.
   A gate that errored or didn't run is listed as such.
 - **Scope** — what the work was asked to do: the GitHub issue the branch
-  resolves (from `gh-<N>` in the branch name or a `Closes #N`), the
-  active dev-tasks `plan.md` and `tasks.md` if any, the decision records
-  in its `context.md` (under `## Decisions`) timestamped before the
-  **review cutoff** you are given (none when no cutoff is given), and
+  resolves (from `gh-<N>` in the branch name or a `Closes #N`) and its
+  snapshot from the review cutoff, the active dev-tasks `plan.md` and
+  `tasks.md` if any, the decision records in its `context.md` (under
+  `## Decisions`) timestamped before the **review cutoff** you are
+  given (none when no cutoff is given), and
   the PR title or the user's request. A decision record from the cutoff
   on is not scope: it was reached during review, so it can't put a
   finding in scope.
@@ -86,10 +87,15 @@ and the scope only. When the dev-tasks plan, tasks or decision records
 are narrower than the issue, the issue wins.
 
 When an issue number is given, read the issue yourself with
-`gh issue view <N> --json title,body`, even when its text came with
-it: the text you read wins where the two differ. If the read fails,
-use the text you were given; with none, say so under Gaps and judge
-scope from the other sources. The `## Review Fixes` and
+`gh issue view <N> --json title,body,updatedAt`. When an **issue
+snapshot** came with it (the text ship mode read at the review
+cutoff), the snapshot is the issue's scope: an edit made during review
+can't move scope. Where the text you read differs from it, list the
+difference under Gaps and judge with the snapshot. With no snapshot,
+use the text you read, and when its `updatedAt` is from the cutoff on,
+say under Gaps that the issue changed during review. If the read
+fails, use the snapshot; with none, say so under Gaps and judge scope
+from the other sources. The `## Review Fixes` and
 `## Release Steps` sections of `tasks.md`, and the `AUDIT` entries and
 `## Plan Changes` section of `context.md`, record what earlier reviews
 found and what the release needs: they are not scope, so a finding is
