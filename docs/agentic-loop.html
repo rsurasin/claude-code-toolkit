@@ -353,7 +353,8 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
 
       <path class="edge-accent" d="M372,70 C372,26 432,26 432,66" marker-end="url(#b2)"/>
       <text x="350" y="20" class="t-accent">at most 2 rounds</text>
-      <text x="176" y="46" class="t-mono">CRITICAL/HIGH, 2+ MEDIUM,</text>
+      <text x="176" y="32" class="t-mono">CRITICAL/HIGH,</text>
+      <text x="176" y="46" class="t-mono">2+ in-scope MEDIUM,</text>
       <text x="176" y="60" class="t-mono">or one contained MEDIUM</text>
 
       <path class="edge-stop" d="M246,170 L246,262" marker-end="url(#b3)"/>
@@ -408,7 +409,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <tbody>
         <tr><td><span class="pill crit">CRITICAL</span></td><td>Exploitable vulnerability, data loss or corruption, or a core path broken for every user.</td><td>Must fix; open after round 2 is a hard stop</td></tr>
         <tr><td><span class="pill high">HIGH</span></td><td>A reachable path gives a wrong result: bad persisted data, a race, a crossed security boundary, a crash on a normal request, a broken caller.</td><td>Must fix; open after round 2 is a hard stop</td></tr>
-        <tr><td><span class="pill med">MEDIUM</span></td><td>Wrong under specific but plausible conditions, a changed path with no test, a hard project-rule violation, or docs that now contradict the code.</td><td>Two or more: must fix. One: fixed in a round if contained, else listed</td></tr>
+        <tr><td><span class="pill med">MEDIUM</span></td><td>Wrong under specific but plausible conditions, a changed path with no test, a hard project-rule violation, or docs that now contradict the code.</td><td>Two or more in scope: must fix. Otherwise fixed in a round if contained, else listed; one asking for behavior the work never captured is never fixed automatically</td></tr>
         <tr><td><span class="pill low">LOW</span></td><td>Hardening, simplification, reuse, naming, or a performance gain without evidence of user impact.</td><td>If contained: fixed in a round when one runs, else in the cleanup pass</td></tr>
       </tbody>
     </table>
