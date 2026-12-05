@@ -37,7 +37,37 @@ understand what changed, why, how risky it is, and how to verify it.
      report, so a stale or reused branch name never closes the wrong issue.
    - Closing keywords only fire when the PR merges into the default branch;
      for another base, `Closes #N` still documents intent but won't auto-close.
-6. Generate the description
+6. Generate the description, write it to a temp file (or the requested
+   output path), and verify it with the bundled script in this skill's
+   directory (`<skill-dir>` is the directory holding this `SKILL.md`):
+
+   ```bash
+   node <skill-dir>/scripts/check-pr-body.js --body-file <file> [--base <base>] [--outside-ship-mode]
+   ```
+
+   Pass `--outside-ship-mode` when invoked standalone (outside
+   `commit-push-pr` ship mode), `--base <base>` when checking changed
+   harness files on the `Needs human review` line, and
+   `--triage-failed` / `--skipped-gates` / `--existing-critical-security`
+   when those conditions apply. Fix every failure it reports and re-run
+   until it exits 0; delete any scratch temp file afterwards.
+
+## Bundled Scripts
+
+This skill ships two zero-dependency Node.js scripts under `scripts/`
+in this skill's directory (resolve relative to the directory holding this
+`SKILL.md` so they work from any plugin cache or harness):
+
+- [`scripts/check-pr-body.js`](scripts/check-pr-body.js) — scans a
+  drafted PR body file for `.env*` secret values (never printing them)
+  and secret patterns, checks zero `.claude/dev/` trace, verifies
+  required sections and the 8-row Risk Assessment table, verifies the
+  stated `**Risk Level:**` against the rubric, checks Risk table ↔
+  Unresolved findings agreement and security-finding privacy wording,
+  and checks changed harness files against `Needs human review`.
+- [`scripts/verify-risk-level.js`](scripts/verify-risk-level.js) —
+  computes or verifies the exact Risk Level and qualifier from either
+  `--body-file <file>` or explicit `--reversibility` + `--gate` flags.
 
 ## Template
 
@@ -264,14 +294,18 @@ edited out.
 - Use only throwaway or local test data (local servers, seeded
   fixtures, fake users). Never paste production records or real users'
   personal data.
-- Before finishing, scan the whole description for the values of
+- Before finishing, run the bundled checker on the drafted description
+  file:
+  `node <skill-dir>/scripts/check-pr-body.js --body-file <file>`
+  (pass `--repo <dir>` if cwd is not the repo root). It scans for
   secret-like keys (`*TOKEN*`, `*KEY*`, `*SECRET*`, `*PASS*`, `*AUTH*`,
-  `*DSN*`) in the repo's `.env*` files (skip `.env.example` /
-  `.env.sample`), and for common secret shapes (`sk-`, `sk_live_`,
-  `ghp_`, `github_pat_`, `glpat-`, `xox`, `AIza`, `AKIA`, `eyJ`,
-  `Bearer `, `-----BEGIN`, `://…:…@`). Compare with `grep -F -f` against
-  the description file so secret values are never printed or put on a
-  command line. Fix every hit.
+  `*DSN*`) from the repo's `.env*` files (skipping `.env.example` /
+  `.env.sample` / `.env.template`), and for common secret shapes (`sk-`,
+  `sk_live_`, `ghp_`, `github_pat_`, `glpat-`, `xox`, `AIza`, `AKIA`,
+  `eyJ`, `Bearer `, `-----BEGIN`, `://…:…@`, auth/cookie headers),
+  without ever printing secret values or putting them on a command line.
+  Fix every hit and re-run until it passes. (Only if `node` is
+  unavailable, fall back to `grep -F -f` against the description file.)
 - If the only output available can't be made safe, leave it out and
   write `Output withheld — contains <kind of data>` with the
   verification verdict. Withholding is fine; "N/A" is not.
@@ -280,7 +314,10 @@ edited out.
 
 The risk level is computed from two inputs: **reversibility** of the change
 and **verification evidence** from this session. Fill the evidence table from
-what actually ran — never from what should have run.
+what actually ran — never from what should have run. Use
+`node <skill-dir>/scripts/verify-risk-level.js` (or `check-pr-body.js`,
+which calls it) to compute and verify the exact level and qualifier
+rather than doing the floor arithmetic by hand.
 
 `NOT RUN` means the check exists but didn't run (no repo qa skill, a
 gate that errored or was skipped). `N/A` means a built-in skill isn't

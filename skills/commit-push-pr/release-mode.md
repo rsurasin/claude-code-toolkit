@@ -191,9 +191,10 @@ saying why.
 
    The body includes text from other people's PRs, so never interpolate
    it into a shell string. As in Ship Mode Step 5, write it to a
-   description file outside the repo (e.g. with the Write tool), run the
-   `pr-description` redaction scan against that file, and only then
-   send it, with a fixed title that contains no PR text:
+   description file outside the repo (e.g. with the Write tool), run
+   `pr-description`'s `scripts/check-pr-body.js --body-file <description-file>`
+   and this skill's `scripts/ship-context.js flags` against that file,
+   and only then send it, with a fixed title that contains no PR text:
 
    ```bash
    # [--draft] and [--label …] are optional flags, decided by the two

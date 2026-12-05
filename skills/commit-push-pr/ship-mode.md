@@ -31,16 +31,27 @@ line.
 
 ## Step 1b: `/simplify` pre-pass
 
+First run the bundled diff inspector in this skill's directory
+(`<skill-dir>` is the directory holding `SKILL.md` and `ship-mode.md`):
+
+```bash
+node <skill-dir>/scripts/ship-context.js diff-info --base <confirmed-base>
+```
+
+Keep its output for Steps 1b, 2, and 5: it deterministically tells you
+whether `/simplify` must run vs skip (with the skip reason), which root
+and nested `AGENTS.md`/`CLAUDE.md` files cover the changed paths for
+Step 2 Tests, and every changed harness file that Step 5's `Needs human
+review` line must name.
+
 Run the built-in `/simplify` before the gates, so cleanup (reuse,
 simplification, efficiency) lands before review rather than as review
 findings. Whether it runs is a rule, not a judgment call:
 
-- **Run it** whenever `git diff --name-only <base>...HEAD` lists any code
-  file: source or test code in any language, scripts, or build and CI
-  logic. Size doesn't matter — a one-line code change still runs it.
-- **Skip it** only when the diff changes no code: docs, markdown, images,
-  or other non-code files. Record `Skipped — <reason>`, e.g.
-  `Skipped — docs-only diff`.
+- **Run it** when `diff-info` reports `simplify: RUN` (any code, test,
+  script, build, or CI file changed, regardless of size).
+- **Skip it** only when `diff-info` reports `Skipped — <reason>` (no
+  code files changed: docs, markdown, images, or other non-code files).
 - **`N/A`** when the running Claude Code version has no `/simplify`.
   Record `N/A — /simplify not available`.
 
@@ -90,15 +101,14 @@ report instead) and must not edit files — fixes happen in Step 3.
 
 1. **Tests** — If the target repo defines a qa/test skill or agent in its
    `.claude/` directory, run that. Otherwise run the test suite using the
-   commands documented in the repo's instruction files: `AGENTS.md` and
-   `.agents/rules/` in a repo with an `AGENTS.md`, or `CLAUDE.md`,
-   `.claude/CLAUDE.md` and `.claude/rules/` in a Claude project (no
-   `AGENTS.md`). Besides the root file, read every nested `AGENTS.md`
-   (in a Claude project, nested `CLAUDE.md`) that sits in the folder of
-   a file the branch diff changes or in a folder above it, and run every
-   test command these files name: a nested command adds to the root
-   one, never replaces it. When they name no test command, use the
-   package scripts. If none of these exists, record `NOT RUN`.
+   commands documented in the repo's instruction files — Step 1b's
+   `ship-context.js diff-info` lists every root and nested `AGENTS.md`
+   (or `CLAUDE.md` / `.claude/CLAUDE.md` in a Claude project with no
+   `AGENTS.md`) covering the changed paths, plus check the rules folder
+   (`.agents/rules/` or `.claude/rules/`). Run every test command these
+   files name: a nested command adds to the root one, never replaces it.
+   When they name no test command, use the package scripts. If none of
+   these exists, record `NOT RUN`.
 2. **Runtime verification** — If the repo defines a verify skill or agent
    in its `.claude/` directory, run that. Otherwise record `NOT RUN`.
    Besides the verdict, keep the output it produced: the requests or
@@ -208,7 +218,30 @@ yourself instead.
    lines, and a release step a fix needs), which triage does not read
    as scope. It runs unattended and read-only, like the gates.
 2. **Check it, then apply it as written.** Check every list it returns,
-   re-triages included, against the raw reports you hold:
+   re-triages included:
+
+   First run the bundled triage validator in this skill's directory
+   (write the triage report to a temp file or pipe via `--triage-file -`,
+   passing every gate you recorded `NOT RUN` or `N/A`, the count of raw
+   `/code-review` candidates if any, and `--re-triage` on re-triages):
+
+   ```bash
+   node <skill-dir>/scripts/validate-triage.js --triage-file <triage-file> \
+     [--not-run "Security (built-in),Performance"] [--na "Code review (built-in)"] \
+     [--code-review-candidates <n>] [--re-triage]
+   ```
+
+   It deterministically verifies required headers/sections, `→` calls on
+   every introduced finding, `[security]` markers on every security
+   finding and every `Triage changes` entry touching one, exact `Dropped`
+   entry formats (`can't happen:` / `style (<source>): ... — no project
+   rule`), `Fix loop:` threshold consistency (excluding `not contained:
+   scope` MEDIUMs), `Gate verdicts` row floors (`(finding-triage)` →
+   Security) and `NOT RUN` / `N/A` preservation, `/code-review` candidate
+   accounting, and zero `.claude/dev/` trace in reasons.
+
+   Then verify the three judgment checks against the raw gate reports
+   you hold (which require comparing against raw text):
    - every finding from a source other than `/code-review` appears (or
      is under Dropped as style-only, with no project rule behind it), at
      no lower severity than its source gave after the agent's label
@@ -216,30 +249,13 @@ yourself instead.
      mapped label is argued under Triage changes;
    - a finding a reviewer tagged `introduced` is still introduced, or
      its re-tag is listed under Triage changes with blame evidence;
-   - every `/code-review` candidate is accounted for: kept (under
-     Introduced or Existing, and Verified), under Resolved (re-triage
-     only), or under Dropped;
-   - every `/code-review` candidate under Dropped names the code that
-     rules its scenario out, or is a style-only entry
-     (`style (<source>): <what> — no project rule`); one dropped for
-     another reason (intended behavior, unlikely, minor) should have
-     been kept;
-   - every finding with a security source carries `[security]`, and so
-     does every Triage changes entry that touches a security finding,
-     meaning a finding marked `[security]` or with a security source
-     (item 3), whether or not the entry itself carries the mark yet;
-   - every introduced finding ends in a → call, and the `Fix loop:`
-     line matches the threshold applied to the Introduced list (an
-     introduced MEDIUM marked `not contained: scope` doesn't count
-     toward the two);
-   - every Gate verdicts row is at least the highest severity of the
-     introduced findings that name its gate (a `(finding-triage)`
-     finding names the Security gate), and a gate you recorded `N/A`,
-     or `NOT RUN` because it never ran (not because triage failed),
-     keeps that verdict unless a fix round re-ran it.
+   - every `/code-review` candidate under Dropped actually cites code
+     that rules its scenario out (one dropped as intended behavior,
+     unlikely, or minor should have been kept).
 
-   On a mismatch, dispatch it once more with everything item 1 gave it,
-   its list, and the mismatch named. If you have evidence it missed that
+   On a mismatch (from `validate-triage.js` or the checks above),
+   dispatch it once more with everything item 1 gave it,
+   its list, and the exact mismatch named. If you have evidence it missed that
    a finding is more severe or introduced, dispatch it the same way with
    that evidence, so its fix-loop decision
    and calls cover the change. Never repair or edit its list yourself.
@@ -289,10 +305,12 @@ from their runs.
 
 ## Step 3: Evaluate — fix findings before the PR opens
 
-Using the normalized verdicts from Step 2b, compute the risk level from
-the `pr-description` rubric — apply its floors exactly (e.g. Tests
-`NOT RUN`, or Security (`security-auditor`) `NOT RUN`, ⇒ at best
-**HIGH (unverified)**), never an estimate like "probably MEDIUM".
+Using the normalized verdicts from Step 2b, compute the exact risk level
+from the `pr-description` rubric using its bundled script
+(`scripts/verify-risk-level.js` in the `pr-description` skill directory,
+or `scripts/check-pr-body.js` in Step 5) — apply its floors exactly
+(e.g. Tests `NOT RUN`, or Security (`security-auditor`) `NOT RUN`, ⇒ at
+best **HIGH (unverified)**), never an estimate like "probably MEDIUM".
 
 **Hard stops — don't push or open the PR; report and ask the user
 whether to fix first or proceed.** They come at two points.
@@ -550,17 +568,20 @@ If the user provided a title/description override, use it instead of
 generating one.
 
 ```bash
-# Write the description to a file first (e.g., with the Write tool), then
-# pass the file. Never put the body inside a double-quoted shell argument:
-# backticks in code fences and `$VAR` / `$(...)` in pasted commands or
-# output would be run or expanded, which can leak real secrets into the PR.
-# Write the file outside the repo (a temp path) and delete it afterwards.
-# Single-quote the title so backticked names in it aren't run; write
-# any ' inside it as '\''.
-# [--draft] and [--label …] are optional flags: the two rules below this
-# block say when each is passed. Don't type the square brackets.
-gh label create needs-human-review --description 'Has items a person must look at before merging' 2>/dev/null || true   # only when passing --label
-gh pr create [--draft] [--label needs-human-review] --title '<title>' --body-file <description-file> --base <confirmed-base>
+# Write the description to a file outside the repo (e.g., with the Write tool),
+# verify it with pr-description's check-pr-body.js (secret scan, risk level,
+# format, unresolved agreement, changed harness files), then derive the exact
+# gh flags with ship-context.js before calling gh pr create:
+node <skill-dir>/scripts/ship-context.js flags \
+  --body-file <description-file> \
+  --hard-stop <none|unattended-blocked|attended-proceed> \
+  [--triage-failed] --title '<title>'
+
+# Single-quote the title so backticked names aren't run; write ' as '\''.
+# Never pass the body as a double-quoted shell argument (backticks and $VAR
+# would expand). Delete <description-file> after gh succeeds.
+gh label create needs-human-review --description 'Has items a person must look at before merging' 2>/dev/null || true   # only when flags says needs_human_review_label: yes
+gh pr create [--draft] [--label needs-human-review] --title '<title-from-flags>' --body-file <description-file> --base <confirmed-base>
 
 # Or if gh isn't available, provide the URL
 echo "Create PR at: https://github.com/$(git remote get-url origin | sed 's/.*github.com[:/]//' | sed 's/.git$//')/compare/<confirmed-base>...<branch>"
@@ -570,15 +591,16 @@ Pass the description with `--body-file`, never inline as
 `--body "<description>"`: descriptions are markdown full of backticks, and
 diffs, gate findings, or runtime output can put `$(...)` or `$VAR` in them,
 which a double-quoted argument would execute or expand. A file (rather than
-a heredoc piped to `gh`) also lets the `pr-description` secret scan run
-against exactly what gets sent.
+a heredoc piped to `gh`) also lets `check-pr-body.js` scan exactly what
+gets sent.
 
-This is the only command that opens a PR; every case uses it, with
-these two flags decided as follows:
+This is the only command that opens a PR; `ship-context.js flags`
+computes the two optional flags and title prefix from these rules:
 
 - **`--draft`: on a hard stop only** (Step 3). Either the run is
-  unattended, and the title also starts with `[BLOCKED]`; or the user
-  chose to proceed, and the title is the normal one. Never pass it
+  unattended (`--hard-stop unattended-blocked`), and the title also starts
+  with `[BLOCKED]`; or the user chose to proceed (`--hard-stop
+  attended-proceed`), and the title is the normal one. Never pass it
   otherwise: an existing CRITICAL security finding is not a hard stop,
   so its PR is not a draft
 - **`--label needs-human-review`: unless the Needs human review line
@@ -587,18 +609,18 @@ these two flags decided as follows:
   a PR that needs a person stands out in the PR list. Create the label
   first, as shown
 
-When updating an existing PR, make the label match the current line:
-`gh pr edit <number> --add-label needs-human-review`, or
-`--remove-label needs-human-review` once the line reads "nothing
-beyond a normal review". The label carries no detail, so it is safe on
+When updating an existing PR, pass `--existing-pr` to `ship-context.js
+flags` to get `--add-label needs-human-review` or `--remove-label
+needs-human-review` matching the current line. The label carries no
+detail, so it is safe on
 any PR. If `gh pr create` fails because of the label (no permission to
 create it), open the PR without it and say so on the Step 6 report's
 PR line; a missing label never blocks the PR.
 
 If the branch already has an open PR, push without creating a new one and
 update the PR description's risk assessment and Screenshots / Output
-with the latest gate results and runtime output. Re-apply the
-`pr-description` redaction rule and scan to the updated body, then run
+with the latest gate results and runtime output. Re-run `pr-description`'s
+`check-pr-body.js` against the updated body file, then run
 `gh pr edit <number> --body-file <description-file>` (same rule).
 
 Task status: before `gh pr create`, make sure the active dev-tasks
