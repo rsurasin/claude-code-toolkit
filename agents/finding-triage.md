@@ -268,7 +268,9 @@ version is `N/A`. Existing findings alone leave a gate at `PASS`.
 
 ### On a re-triage
 
-Carry forward every earlier finding the re-run gates didn't cover. A
+Carry forward every earlier finding the re-run gates didn't cover, and
+your earlier Verified and Dropped entries, so the list accounts for
+every `/code-review` candidate of the run. A
 finding a re-run no longer reports is **resolved** only if the fix
 commits touched its location and you confirm the defect is gone in the
 code; otherwise it stays. No gate reports your own `(finding-triage)`

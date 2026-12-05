@@ -199,7 +199,8 @@ yourself instead.
    - a finding a reviewer tagged `introduced` is still introduced, or
      its re-tag is listed under Triage changes with blame evidence;
    - every `/code-review` candidate is accounted for: kept (under
-     Introduced or Existing, and Verified) or under Dropped;
+     Introduced or Existing, and Verified), under Resolved (re-triage
+     only), or under Dropped;
    - every `/code-review` candidate under Dropped names the code that
      rules its scenario out; one dropped for another reason (intended
      behavior, unlikely, minor) should have been kept;
