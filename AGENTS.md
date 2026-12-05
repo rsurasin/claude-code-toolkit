@@ -122,8 +122,8 @@ drift easily.
   must-fix or contained finding under `## Review Fixes` in `tasks.md`,
   and a `## Plan Changes` entry per not-contained one. `finding-triage`
   does not read those as scope, so recording a finding cannot make it in
-  scope; the rest of `tasks.md` stays frozen during
-  triage.
+  scope; the rest of `tasks.md` stays frozen during triage, except a
+  `## Release Steps` entry a fix needs.
 - **Tests are never weakened to pass a gate.** No deleting, skipping,
   or loosening a test; a test believed wrong is a question for the
   user.
