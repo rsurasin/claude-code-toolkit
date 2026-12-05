@@ -1,0 +1,141 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  parseStatusLine,
+  scanDevTasks,
+  mapPrsToFolders,
+  buildFolderPath,
+} = require('./dev-tasks');
+
+test('parseStatusLine: validates all 4 fixed status formats and rejects others', () => {
+  assert.equal(parseStatusLine('## Tasks\n\nStatus: in progress\n').state, 'in_progress');
+  const prOpen = parseStatusLine('Status: PR open (#41)');
+  assert.equal(prOpen.valid, true);
+  assert.equal(prOpen.prNumber, 41);
+
+  const merged = parseStatusLine('Status: merged to dev (a1b2c3d), not released');
+  assert.equal(merged.valid, true);
+  assert.equal(merged.baseBranch, 'dev');
+  assert.equal(merged.sha, 'a1b2c3d');
+
+  const released = parseStatusLine('Status: released (#50, 2026-11-03)');
+  assert.equal(released.valid, true);
+  assert.equal(released.releasePr, 50);
+  assert.equal(released.releaseDate, '2026-11-03');
+
+  assert.equal(parseStatusLine('Status: done').valid, false);
+  assert.equal(parseStatusLine('Status: merged to dev (short), not released').valid, false);
+});
+
+test('buildFolderPath: formats issue-numbered and plain paths deterministically', () => {
+  const withIssue = buildFolderPath({
+    category: 'features',
+    slug: 'password-reset',
+    issue: 31,
+    date: '2026-10-04',
+  });
+  assert.equal(withIssue.ok, true);
+  assert.equal(
+    withIssue.folderPath,
+    '.claude/dev/features/2026-10-04-gh-31-password-reset/'
+  );
+
+  const withoutIssue = buildFolderPath({
+    category: 'refactors',
+    slug: 'datetime-package',
+    date: '2026-06-28',
+  });
+  assert.equal(withoutIssue.ok, true);
+  assert.equal(
+    withoutIssue.folderPath,
+    '.claude/dev/refactors/2026-06-28-datetime-package/'
+  );
+
+  assert.equal(
+    buildFolderPath({ category: 'features', slug: 'Bad Slug', date: '2026-10-04' }).ok,
+    false
+  );
+  assert.equal(
+    buildFolderPath({ category: 'features', slug: 'ok', issue: 'abc', date: '2026-10-04' }).ok,
+    false
+  );
+});
+
+test('scanDevTasks and mapPrsToFolders: discovers folders, extracts release steps, maps PRs in priority order', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-tasks-test-'));
+  try {
+    fs.writeFileSync(path.join(tmp, '.gitignore'), '.claude/dev/\n');
+
+    // Folder 1: issue #31 (matched by branch gh-31-)
+    const f1 = path.join(tmp, '.claude/dev/features/2026-10-04-gh-31-password-reset');
+    fs.mkdirSync(f1, { recursive: true });
+    fs.writeFileSync(path.join(f1, 'plan.md'), '# Plan\n');
+    fs.writeFileSync(
+      path.join(f1, 'context.md'),
+      '## Session Log\n- 2026-10-05T10:00:00Z: status: PR open (#41)\n- 2026-10-06T10:00:00Z: release PR open (#49)\n- 2026-10-06T11:00:00Z: release PR closed (#49)\n- 2026-10-07T10:00:00Z: release PR open (#50)\n'
+    );
+    fs.writeFileSync(
+      path.join(f1, 'tasks.md'),
+      '## Release Steps\n- [ ] deploy together with org/frontend#56\n\nStatus: merged to dev (1234abc), not released\n'
+    );
+
+    // Folder 2: matched via Session Log `status: PR open (#43)` only (no gh-<N>)
+    const f2 = path.join(tmp, '.claude/dev/fixes/2026-10-05-cap-sets');
+    fs.mkdirSync(f2, { recursive: true });
+    fs.writeFileSync(path.join(f2, 'plan.md'), '# Plan\n');
+    fs.writeFileSync(
+      path.join(f2, 'context.md'),
+      '## Session Log\n- 2026-10-05T12:00:00Z: status: PR open (#43)\n'
+    );
+    fs.writeFileSync(
+      path.join(f2, 'tasks.md'),
+      '## Release Steps\n- [ ] apply migration 0042_cap_sets\n\nStatus: merged to dev (abcdef1), not released\n'
+    );
+
+    // Folder 3: unreleased folder with no matching PR
+    const f3 = path.join(tmp, '.claude/dev/chores/2026-10-06-orphan');
+    fs.mkdirSync(f3, { recursive: true });
+    fs.writeFileSync(path.join(f3, 'plan.md'), '# Plan\n');
+    fs.writeFileSync(path.join(f3, 'context.md'), '## Session Log\n- gate fix: PR #45\n');
+    fs.writeFileSync(
+      path.join(f3, 'tasks.md'),
+      '## Release Steps\n- [ ] None\n\nStatus: merged to dev (7654321), not released\n'
+    );
+
+    const scan = scanDevTasks(tmp);
+    assert.equal(scan.gitignored, true);
+    assert.equal(scan.folders.length, 3);
+    const folder1 = scan.folders.find((f) => f.issueNumber === 31);
+    assert.equal(folder1.pendingReleasePr, 50);
+    assert.deepEqual(folder1.releaseSteps, ['- [ ] deploy together with org/frontend#56']);
+
+    const mapped = mapPrsToFolders(
+      tmp,
+      [
+        { number: 41, title: 'Password reset', headRefName: 'feat/gh-31-password-reset', closesIssues: [31] },
+        { number: 43, title: 'Cap sets', headRefName: 'fix/cap-sets', closesIssues: [] },
+        { number: 45, title: 'Retry webhook', headRefName: 'feat/retry-webhook', closesIssues: [] },
+      ],
+      'dev'
+    );
+
+    assert.equal(mapped.mapped.length, 2);
+    assert.equal(mapped.mapped[0].prNumber, 41);
+    assert.equal(mapped.mapped[0].matchedBy, 'branch gh-31-');
+    assert.equal(mapped.mapped[1].prNumber, 43);
+    assert.equal(mapped.mapped[1].matchedBy, 'Session Log PR open (#43)');
+    // PR #45 only appeared in a `gate fix: PR #45` back-reference, which must be ignored!
+    assert.equal(mapped.unmappedPrs.length, 1);
+    assert.equal(mapped.unmappedPrs[0].number, 45);
+    assert.equal(mapped.unmappedUnreleasedFolders.length, 1);
+    assert.match(mapped.unmappedUnreleasedFolders[0].folder, /2026-10-06-orphan/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
