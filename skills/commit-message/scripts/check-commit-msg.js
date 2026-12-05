@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
+
+const VALID_TYPES = [
+  'feat',
+  'fix',
+  'refactor',
+  'style',
+  'docs',
+  'test',
+  'chore',
+  'perf',
+  'ci',
+];
+
+const HEADER_RE = new RegExp(
+  `^(${VALID_TYPES.join('|')})(?:\\(([a-zA-Z0-9_./-]+)\\))?(!)?:\\s(.+)$`
+);
+
+const MAX_SUBJECT_LEN = 72;
+
+const DEV_TASKS_BOOKKEEPING_RE =
+  /\b(?:update|sync|record|log)\s+(?:dev-tasks|task\s+context|tasks\.md|context\.md)\b/i;
+
+/**
+ * Validate a conventional commit message against the commit-message skill rules.
+ */
+function checkCommitMessage(rawMessage) {
+  const errors = [];
+  const warnings = [];
+  const text = String(rawMessage || '').replace(/\r\n/g, '\n').trimEnd();
+  if (!text.trim()) {
+    return { ok: false, errors: ['Commit message is empty'], warnings };
+  }
+
+  const lines = text.split('\n');
+  const header = lines[0];
+
+  if (header.length > MAX_SUBJECT_LEN) {
+    errors.push(
+      `Subject line is ${header.length} chars (max ${MAX_SUBJECT_LEN}): "${header}"`
+    );
+  }
+
+  const m = header.match(HEADER_RE);
+  if (!m) {
+    errors.push(
+      `Subject line does not follow "<type>(<scope>)[!]: <subject>" with type in [${VALID_TYPES.join(', ')}]: "${header}"`
+    );
+  } else {
+    const [, type, scope, bang, subject] = m;
+    if (/^[A-Z]/.test(subject)) {
+      errors.push(
+        `Subject must start with a lowercase letter after the colon: "${subject}"`
+      );
+    }
+    if (subject.endsWith('.')) {
+      errors.push(`Subject must not end with a period: "${subject}"`);
+    }
+    if (/^(?:wip|temp|stuff)\b/i.test(subject.trim())) {
+      errors.push(`Subject is too vague / anti-pattern: "${subject}"`);
+    }
+    if (scope && type === 'fix' && scope.toLowerCase() === 'bug') {
+      errors.push('Redundant scope "fix(bug)" — use the affected area as scope');
+    }
+
+    const bodyText = lines.slice(2).join('\n');
+    const hasBreakingFooter = /^BREAKING CHANGE:\s*\S/m.test(bodyText);
+    if (hasBreakingFooter && !bang) {
+      errors.push(
+        'Message has a `BREAKING CHANGE:` footer but subject is missing `!` before the colon'
+      );
+    }
+    if (bang && !hasBreakingFooter) {
+      warnings.push(
+        'Subject has `!` breaking-change marker without a `BREAKING CHANGE:` footer'
+      );
+    }
+  }
+
+  // Blank line between subject and body
+  if (lines.length > 1 && lines[1].trim() !== '') {
+    errors.push('Missing blank line between subject line and commit body');
+  }
+
+  // Zero dev-tasks trace
+  for (let i = 0; i < lines.length; i++) {
+    if (/\.claude\/dev(?:\/|\b)/.test(lines[i])) {
+      errors.push(
+        `Dev-tasks leak (line ${i + 1}): commit message must carry zero trace of .claude/dev/`
+      );
+    }
+    if (DEV_TASKS_BOOKKEEPING_RE.test(lines[i])) {
+      errors.push(
+        `Dev-tasks bookkeeping mention (line ${i + 1}): commit message must describe the code change only`
+      );
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    warnings,
+  };
+}
+
+/**
+ * Check git staged files for forbidden paths (.env, .claude/dev/, build artifacts).
+ */
+function checkStagedFiles(repoDir) {
+  const out = execFileSync('git', ['diff', '--cached', '--name-only'], {
+    cwd: repoDir,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const staged = out
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const forbidden = [];
+  for (const f of staged) {
+    const norm = f.replace(/\\/g, '/');
+    const base = norm.split('/').pop();
+    if (norm.startsWith('.claude/dev/')) {
+      forbidden.push(`${norm} (dev-tasks state — must stay gitignored)`);
+    } else if (
+      (base === '.env' || base.startsWith('.env.')) &&
+      !/^\.env\.(?:example|sample|template|dist)$/i.test(base)
+    ) {
+      forbidden.push(`${norm} (secret/env file)`);
+    } else if (
+      /(?:^|\/)(?:node_modules|__pycache__|dist|build|target)\//.test(norm)
+    ) {
+      forbidden.push(`${norm} (build/dependency artifact)`);
+    }
+  }
+  return { staged, forbidden };
+}
+
+function printHelp() {
+  console.log(`Usage:
+  node check-commit-msg.js --file <path> [--check-staged] [--repo <dir>] [--json]
+  node check-commit-msg.js --message "<msg>" [--check-staged] [--repo <dir>] [--json]
+  cat msg.txt | node check-commit-msg.js --file - [--json]
+`);
+}
+
+function main(argv) {
+  let file = null;
+  let message = null;
+  let checkStaged = false;
+  let repoDir = process.cwd();
+  let json = false;
+
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--help' || a === '-h') {
+      printHelp();
+      return 0;
+    } else if (a === '--json') {
+      json = true;
+    } else if (a === '--file') {
+      file = argv[++i];
+    } else if (a === '--message' || a === '-m') {
+      message = argv[++i];
+    } else if (a === '--check-staged') {
+      checkStaged = true;
+    } else if (a === '--repo') {
+      repoDir = argv[++i];
+    } else {
+      console.error(`Error: unknown argument ${a}`);
+      return 2;
+    }
+  }
+
+  if (file === null && message === null) {
+    printHelp();
+    return 2;
+  }
+
+  let raw;
+  if (file === '-') {
+    raw = fs.readFileSync(0, 'utf8');
+  } else if (file !== null) {
+    if (!fs.existsSync(file)) {
+      console.error(`Error: file not found: ${file}`);
+      return 2;
+    }
+    raw = fs.readFileSync(file, 'utf8');
+  } else {
+    raw = message;
+  }
+
+  const res = checkCommitMessage(raw);
+  let stagedCheck = null;
+  if (checkStaged) {
+    try {
+      stagedCheck = checkStagedFiles(repoDir);
+      for (const f of stagedCheck.forbidden) {
+        res.errors.push(`Forbidden staged file: ${f}`);
+      }
+      res.ok = res.errors.length === 0;
+    } catch (err) {
+      res.warnings.push(`Could not inspect staged files: ${err.message}`);
+    }
+  }
+
+  if (json) {
+    console.log(JSON.stringify({ ...res, stagedCheck }, null, 2));
+  } else if (res.ok) {
+    console.log('OK: commit message passed all checks');
+    for (const w of res.warnings) console.log(`Warning: ${w}`);
+  } else {
+    console.log(`FAIL: commit message failed ${res.errors.length} check(s):`);
+    for (const e of res.errors) console.log(`- ${e}`);
+    for (const w of res.warnings) console.log(`Warning: ${w}`);
+  }
+  return res.ok ? 0 : 1;
+}
+
+if (require.main === module) {
+  process.exit(main(process.argv.slice(2)));
+}
+
+module.exports = {
+  VALID_TYPES,
+  checkCommitMessage,
+  checkStagedFiles,
+  main,
+};
