@@ -151,10 +151,14 @@ choice is predictable:
 
 **`plan.md` is fixed once the plan is accepted.** Write and revise it
 only while planning; once implementation starts, never edit it. Record
-every later change in `context.md` instead: a product decision as a
-[decision record](#decision-records), and anything else under
-`## Plan Changes` (scope creep, unplanned work or problems, and items
-outside the task's scope that need attention).
+every later change in `context.md` instead. A product decision, and
+any scope addition the user accepts, gets a
+[decision record](#decision-records): ship mode's review counts records
+made before it starts as scope, and the work goes in `tasks.md` like
+any other task. Everything else goes under `## Plan Changes`: scope
+creep and unplanned work or problems the task doesn't take on, and
+items outside the task's scope that need attention. `## Plan Changes`
+is never scope.
 
 ### context.md
 
@@ -252,7 +256,7 @@ Each product decision gets one record under `## Decisions` in
 - [ ] [task description] — blocked by: [reason]
 
 ## Discovered During Implementation
-- [ ] [new task found while working]
+- [ ] [new task the task's scope needs, found while working]
 
 ## Review Fixes
 - [x] [YYYY-MM-DDThh:mm:ssZ] [SEVERITY] [finding, file:line] — fixed in [commit], [round 1 | round 2 | cleanup]
@@ -292,8 +296,10 @@ When beginning work on a task that has existing dev task files:
    started without the number), fall back to the slug glob. If multiple match, prefer the most recent date or ask the user.
 2. Read all three files in the task folder
 3. Summarize current status: what's done, what's in progress, what's next
-4. Check if the plan is still accurate given any code changes since last session
-5. If plan has drifted from code, flag the discrepancies
+4. Check that the plan, read with the decision records and
+   `## Plan Changes` in `context.md` (where every change since
+   planning lives), still matches the code changed since last session
+5. If they have drifted from the code, flag the discrepancies
 6. Continue from where the last session left off
 
 Legacy flat-layout folders (`.claude/dev/<name>/`) remain valid and are read in
@@ -401,9 +407,10 @@ Before ending a session or switching tasks:
    release steps, and the status line
 2. Append any gotchas discovered to `context.md` (never overwrite)
 3. Append a session log entry to `context.md` with a UTC ISO 8601 timestamp and a summary
-4. If the plan changed during the session, record the change under
-   `context.md`'s `## Plan Changes`; edit `plan.md` only while still
-   planning
+4. If the plan changed during the session, record the change in
+   `context.md`: a scope addition the user accepted as a decision
+   record, anything else under `## Plan Changes`; edit `plan.md` only
+   while still planning
 5. Decision check: go back over the session's conversation for product
    decisions and statements of intended behavior. Any without a
    [decision record](#decision-records) gets one now (linked from

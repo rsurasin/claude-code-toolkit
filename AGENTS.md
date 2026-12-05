@@ -111,9 +111,10 @@ drift easily.
   linter config requires it. The Severity Scale says so in all three
   copies.
 - **`plan.md` is fixed once the plan is accepted.** Every later
-  change goes in `context.md`: a product decision as a decision
-  record, and scope creep, unplanned work, and out-of-scope items that
-  need attention under `## Plan Changes`. `finding-triage` reads as
+  change goes in `context.md`: a product decision or a scope addition
+  the user accepts as a decision record, and scope creep and unplanned
+  work the task doesn't take on, and out-of-scope items that need
+  attention, under `## Plan Changes`. `finding-triage` reads as
   scope only the decision records made before ship mode's review
   cutoff, so the author can't move scope mid-review.
 - **Review findings are tracked in the task files.** The fix loop

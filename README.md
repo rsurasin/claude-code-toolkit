@@ -537,9 +537,11 @@ This plugin is built on three principles observed across staff-level engineers:
   path, a version), never a rule, decision or workflow. Each such edit
   is marked `(fix loop)` on the Needs human review line.
 - **`plan.md` no longer changes after planning.** `dev-tasks` records
-  later decisions in `context.md` only, with no Key Decisions link, and
-  scope creep, unplanned work and out-of-scope review findings go under
-  a new `## Plan Changes` section there. `finding-triage` reads the
+  later decisions, and scope additions the user accepts, in
+  `context.md` only, as decision records with no Key Decisions link;
+  scope creep and unplanned work the task doesn't take on, and review
+  findings marked not contained, go under a new `## Plan Changes`
+  section there. `finding-triage` reads the
   decision records made before ship mode's review started as scope.
 - **Out-of-scope MEDIUM findings are no longer fixed automatically.**
   With two or more introduced MEDIUMs, `finding-triage` used to mark
