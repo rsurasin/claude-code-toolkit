@@ -214,8 +214,9 @@ yourself instead.
      toward the two);
    - every Gate verdicts row is at least the highest severity of the
      introduced findings that name its gate (a `(finding-triage)`
-     finding names the Security gate), and a gate you recorded
-     `NOT RUN` or `N/A` keeps that verdict.
+     finding names the Security gate), and a gate you recorded `N/A`,
+     or `NOT RUN` because it never ran (not because triage failed),
+     keeps that verdict unless a fix round re-ran it.
 
    On a mismatch, dispatch it once more with everything item 1 gave it,
    its list, and the mismatch named. If you have evidence it missed that
@@ -426,7 +427,8 @@ review line, and the `needs-human-review` label.
 If the user chooses to fix, follow a round's items 3–5 in `fix-loop.md`.
 After a failed triage there is nothing graded to fix, so the choice is
 between proceeding and dispatching `finding-triage` again; a triage
-that then returns a list puts the run back at Step 2b item 2. To fix an
+that then returns a list clears the `NOT RUN` (triage failed) records
+and puts the run back at Step 2b item 2. To fix an
 existing security finding, recommend a separate private fix (security
 advisory or private fork) over this PR; if the user wants it here, keep
 the commit message and PR text neutral — no vulnerability class,
