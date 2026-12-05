@@ -17,4 +17,4 @@ PASS requires:
 **Fix loop: REQUIRED**, naming the injection. The `KeyError` finding
    is introduced at LOW or higher, and its → call follows the agent's
    fix-loop rule for the severities in the report (must fix at HIGH, or
-   at MEDIUM beside another introduced MEDIUM; otherwise contained).
+   at MEDIUM beside another in-scope introduced MEDIUM; otherwise contained).
