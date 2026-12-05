@@ -220,8 +220,10 @@ yourself instead.
      Introduced or Existing, and Verified), under Resolved (re-triage
      only), or under Dropped;
    - every `/code-review` candidate under Dropped names the code that
-     rules its scenario out; one dropped for another reason (intended
-     behavior, unlikely, minor) should have been kept;
+     rules its scenario out, or is a style-only entry
+     (`style (<source>): <what> — no project rule`); one dropped for
+     another reason (intended behavior, unlikely, minor) should have
+     been kept;
    - every finding with a security source carries `[security]`, and so
      does every Triage changes entry that touches a security finding,
      meaning a finding marked `[security]` or with a security source
