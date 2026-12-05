@@ -432,16 +432,26 @@ claude-code-toolkit/
 │   └── cross-repo-audit.md          # Cross-repo consistency checker
 ├── skills/
 │   ├── commit-message/
-│   │   └── SKILL.md                 # Git conventional commit generator
+│   │   ├── SKILL.md                 # Git conventional commit generator
+│   │   └── scripts/
+│   │       └── check-commit-msg.js  # Conventional commit & dev-tasks/staged-file validator
 │   ├── pr-description/
-│   │   └── SKILL.md                 # PR description generator w/ risk assessment
+│   │   ├── SKILL.md                 # PR description generator w/ risk assessment
+│   │   └── scripts/
+│   │       ├── verify-risk-level.js # Deterministic Risk Level & qualifier calculator/verifier
+│   │       └── check-pr-body.js     # .env*/secret scanner, format & consistency checker
 │   ├── commit-push-pr/
 │   │   ├── SKILL.md                 # Two-mode commit → PR inner loop
 │   │   ├── ship-mode.md             # Gates, triage, PR (read in ship and release mode)
 │   │   ├── fix-loop.md              # What is fixed before the PR opens, and when to stop (read in ship mode)
-│   │   └── release-mode.md          # Release PR + post-merge closeout (read in release mode)
+│   │   ├── release-mode.md          # Release PR + post-merge closeout (read in release mode)
+│   │   └── scripts/
+│   │       ├── validate-triage.js   # finding-triage output invariant checker
+│   │       └── ship-context.js      # gh pr create flags & diff inspector (/simplify, harness files, test configs)
 │   ├── dev-tasks/
-│   │   └── SKILL.md                 # Task-specific cross-session context
+│   │   ├── SKILL.md                 # Task-specific cross-session context
+│   │   └── scripts/
+│   │       └── dev-tasks.js         # Status scanner, folder-path builder, and release PR mapper
 │   ├── sharpen/
 │   │   └── SKILL.md                 # Mistake → harness improvement loop (consent-gated)
 │   └── review-plan/
