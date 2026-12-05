@@ -224,11 +224,12 @@ For every other introduced finding (any LOW; a MEDIUM that isn't must
 fix), decide whether the fix is **contained**. All three tests must pass:
 
 - **Scope** — the fix is needed for the branch to deliver what its work
-  asked for, measured against the issue, the task plan, and the
-  request. A defect in the requested behavior is in scope even when the
-  fix touches code the branch never changed. Behavior the issue and
-  tasks never captured — a new requirement, flow, or user-facing step —
-  is out of scope, however small. With no issue or task plan, use the
+  asked for, measured against the issue, the task plan, the decision
+  records made before the review cutoff, and the request. A defect in
+  the requested behavior is in scope even when the fix touches code
+  the branch never changed. Behavior the issue, the tasks and those
+  decision records never captured — a new requirement, flow, or
+  user-facing step — is out of scope, however small. With no issue or task plan, use the
   branch's commits and the request. Example: for a password-reset
   issue, passwords containing `!` being rejected by a shared validator
   is in scope; requiring an MFA step that neither the issue nor the
@@ -360,5 +361,6 @@ task IDs, since they are copied into the PR.
   a tag; every introduced finding ends in a → call
 - Every lowered-likelihood argument, dropped candidate, and tag change
   states its evidence
-- Judge scope against the issue, the plan, and the request — never
+- Judge scope against the issue, the plan, the decision records made
+  before the review cutoff, and the request — never
   against how much work a fix would be

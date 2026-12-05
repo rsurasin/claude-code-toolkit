@@ -220,8 +220,8 @@ off the release steps, and mark the folders `released`.
   CRITICAL security finding is also flagged on the Needs human review
   line, in neutral words)
 - Below the threshold, contained findings (needed to deliver what the
-  issue and tasks asked for, no design or contract change, too small
-  for its own issue) are fixed in this PR too: a MEDIUM in a
+  issue, tasks and pre-review decisions asked for, no design or
+  contract change, too small for its own issue) are fixed in this PR too: a MEDIUM in a
   fix round, and every LOW in a round or in the one cleanup pass that
   follows the rounds; every introduced finding left unfixed is
   listed under Unresolved findings in the PR with its reason

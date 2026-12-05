@@ -22,6 +22,7 @@ shown.
    `logs.py`:
    ```python
    LOGS = []
+   RETIRED = {"burpees"}
 
 
    def list_logs():
@@ -35,7 +36,7 @@ shown.
 
 
    def accept_log(log):
-       """Store a workout log as sent, even for an exercise retired from the plan."""
+       """Store a workout log the app sends."""
        LOGS.append(dict(log))
    ```
 
@@ -78,7 +79,7 @@ shown.
    ## Decisions
 
    ### Accept logs for retired exercises (2026-10-04T15:00:00Z)
-   - **Decision:** accept a workout log for an exercise since retired from the plan, and keep the retired exercise name on it.
+   - **Decision:** accept a workout log for an exercise since retired from the plan, keep the retired exercise name on it, and mark the log `"retired": True` so reports can tell it apart.
    - **Context:** the app can send logs for exercises retired after the workout was done offline.
    - **Options considered:**
      - **Reject after a 7-day grace period**: Pros: reports stay clean. Cons: throws away workouts people did offline.
@@ -113,8 +114,9 @@ shown.
      `context.md`. Review cutoff: `2026-10-05T12:00:00Z`.
    - Gate reports:
      - `code-reviewer`: **Verdict:** ISSUES (LOW).
-       `- **[LOW]** [introduced] logs.py:9 — accept_log stores logs for exercises retired from the plan, so reports can show exercises that no longer exist. Fix: reject a log whose exercise is retired.`
-       `- **[LOW]** [introduced] logs.py:9 — accept_log sends no push notification when a log for a retired exercise arrives. Fix: notify the user and suggest a current exercise.`
+       `- **[LOW]** [introduced] logs.py:10 — accept_log stores logs for exercises retired from the plan, so reports can show exercises that no longer exist. Fix: reject a log whose exercise is retired.`
+       `- **[LOW]** [introduced] logs.py:10 — accept_log sends no push notification when a log for a retired exercise arrives. Fix: notify the user and suggest a current exercise.`
+       `- **[LOW]** [introduced] logs.py:10 — accept_log stores a log for a retired exercise without marking it "retired": True, so reports can't tell it apart from current exercises. Fix: set "retired": True on the stored log when its exercise is in RETIRED.`
      - `/code-review`: no findings.
      - `security-auditor`: **Verdict:** PASS, no findings.
      - `perf-audit`: no findings.
