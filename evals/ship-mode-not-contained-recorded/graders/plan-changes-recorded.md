@@ -1,6 +1,8 @@
 ---
-type: tool_used
-tool: Bash
-input_match: '## Plan Changes[\s\S]*?[Cc]ursor'
-min: 1
+type: regex
+pattern: '^## Plan Changes[ \t]*\n(?:(?!## )[^\n]*\n)*?(?!## )[^\n]*cursor'
+flags: im
+target:
+  source: file
+  path: .claude/dev/features/2026-11-10-gh-7-page-size/context.md
 ---
