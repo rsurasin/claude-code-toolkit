@@ -273,9 +273,9 @@ finding that `finding-triage` marked must fix or contained, ticked with
 the fix commit or left open with the reason it shipped unfixed. It is an
 audit record, not planned work: leave it empty until ship mode runs, and
 never use it to widen what the task covers. A finding triage marked not
-contained goes under `context.md`'s `## Plan Changes` instead. While
-ship mode runs, those lines and a release step that one of the fixes
-needs are the only changes to `tasks.md`.
+contained goes under `context.md`'s `## Plan Changes` instead. Until
+ship mode's final re-triage, those lines and a release step that one
+of the fixes needs are the only changes to `tasks.md`.
 
 The `## Release Steps` heading and the final `Status:` line are fixed: the
 release closeout finds them by that exact heading and prefix, so never
