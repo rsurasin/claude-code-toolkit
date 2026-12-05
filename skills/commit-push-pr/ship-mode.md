@@ -69,7 +69,11 @@ Before dispatching any gate, record the **review cutoff** once, the
 current UTC time (`date -u +%Y-%m-%dT%H:%M:%SZ`). A decision record
 made from then on could answer what the gates report, so
 `finding-triage` doesn't read it as scope; every `finding-triage`
-dispatch of this run passes this same value (Step 2b).
+dispatch of this run passes this same value (Step 2b). If a dev-tasks
+folder is active, also write it at the end of its `context.md` as
+`AUDIT (ship gates, review cutoff <time>)`, and on every later
+dispatch read it back from there, so a resumed or compacted session
+passes the same value.
 
 Tell every spawned agent that it runs **unattended and report-only**:
 it must not ask the user anything (record the question as a gap in its
