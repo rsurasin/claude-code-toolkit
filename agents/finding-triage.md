@@ -214,9 +214,10 @@ The fix loop is **REQUIRED** when the introduced findings include any
 CRITICAL or HIGH, or two or more MEDIUM in scope. Every introduced
 CRITICAL and HIGH, and every introduced MEDIUM in scope when there are
 two or more, is **must fix**. A MEDIUM is in scope unless it fails step
-6's Scope test because it asks for behavior the work never captured;
-that one is `not contained: scope` whatever the count, and doesn't
-count toward the two. CRITICAL and HIGH are must fix even out of scope.
+6's Scope test, because it asks for behavior the work never captured
+or would reverse behavior a scope source settled; that one is
+`not contained: scope` whatever the count, and doesn't count toward
+the two. CRITICAL and HIGH are must fix even out of scope.
 
 ### 6. Call contained / not contained
 
@@ -229,14 +230,21 @@ fix), decide whether the fix is **contained**. All three tests must pass:
   the requested behavior is in scope even when the fix touches code
   the branch never changed. Behavior the issue, the tasks and those
   decision records never captured — a new requirement, flow, or
-  user-facing step — is out of scope, however small. With no issue or task plan, use the
+  user-facing step — is out of scope, however small. So is a fix that
+  would reverse behavior one of those sources settled: the decided
+  behavior is not a defect, so keep the finding's severity and cite the
+  source, e.g. `not contained: scope — a decision made before review
+  settled that <behavior>`. A record that a later pre-cutoff record
+  supersedes no longer counts. With no issue or task plan, use the
   branch's commits and the request. Example: for a password-reset
   issue, passwords containing `!` being rejected by a shared validator
   is in scope; requiring an MFA step that neither the issue nor the
   tasks mention is out of scope.
 - **No design or contract change** — no architectural or design-pattern
-  change, no new dependency, and no change to a public API, schema, or
-  config contract. Public behavior counts when callers would have to
+  change, no reversal of behavior a scope source settled (a CRITICAL
+  or HIGH whose only fix reverses one stays must fix, and ship mode
+  puts that fix to the user), no new dependency, and no change to a
+  public API, schema, or config contract. Public behavior counts when callers would have to
   adapt to it: a new exception type, a new error for a documented-valid
   call that used to succeed, or a changed signature or return type.
   Restoring documented or requested behavior is a bug fix, not a
