@@ -125,9 +125,15 @@ function computePrFlags(options = {}) {
     needsHumanReviewLine !== null &&
     /^nothing beyond a normal review\.?$/i.test(needsHumanReviewLine);
 
+  const triageFailed = Boolean(options.triageFailed);
+  if (triageFailed && hardStop === 'none') {
+    throw new Error(
+      '--triage-failed is a hard stop: pass --hard-stop unattended-blocked or --hard-stop attended-proceed'
+    );
+  }
+
   const draft = hardStop === 'unattended-blocked' || hardStop === 'attended-proceed';
   const blockedPrefix = hardStop === 'unattended-blocked';
-  const triageFailed = Boolean(options.triageFailed);
   const needsHumanReviewLabel = draft || triageFailed || !isNormalReview;
 
   let title = options.title || null;
@@ -168,12 +174,11 @@ function computePrFlags(options = {}) {
 function inspectDiff(repoDir, baseBranch) {
   const out = execFileSync(
     'git',
-    ['diff', '--name-only', `${baseBranch}...HEAD`],
+    ['diff', '--name-only', '-z', '--end-of-options', `${baseBranch}...HEAD`],
     { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
   const changedFiles = out
-    .split(/\r?\n/)
-    .map((l) => l.trim())
+    .split('\0')
     .filter(Boolean);
 
   const codeFiles = changedFiles.filter((f) => !isNonCodeFile(f));

@@ -56,18 +56,28 @@ function extractH3Section(markdown, title) {
   return (nextMatch ? rest.slice(0, nextMatch.index) : rest).trim();
 }
 
-function getBullets(sectionText) {
-  if (!sectionText) return [];
+function getSectionBullets(sectionText, sectionName) {
+  if (!sectionText) return { bullets: [], invalidLines: [] };
   const lines = sectionText.split(/\r?\n/);
   const bullets = [];
+  const invalidLines = [];
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    if (/^-\s+/.test(trimmed)) {
+    if (/^(?:-|\*)\s+/.test(trimmed)) {
       bullets.push(trimmed);
+    } else if (/^\s{2,}/.test(line) && bullets.length > 0) {
+      // Wrapped continuation line of the previous bullet
+      bullets[bullets.length - 1] += ` ${trimmed}`;
+    } else {
+      invalidLines.push(trimmed);
     }
   }
-  return bullets;
+  return { bullets, invalidLines };
+}
+
+function getBullets(sectionText) {
+  return getSectionBullets(sectionText).bullets;
 }
 
 function isNoneSection(sectionText) {
@@ -84,9 +94,9 @@ function isNoneSection(sectionText) {
  */
 function parseFindingBullet(line, sectionName) {
   const errors = [];
-  // Format: - **[SEVERITY]** ([security] )?(<sources>) <rest>
+  // Format: - **[SEVERITY]** ([security] )?(<sources>) <rest> (also accepts * bullet)
   const m = line.match(
-    /^-\s+\*\*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\*\*\s*(\[security\]\s*)?\(([^)\n]+)\)\s*(.+)$/
+    /^(?:-|\*)\s+\*\*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\*\*\s*(\[security\]\s*)?\(([^)\n]+)\)\s*(.+)$/
   );
   if (!m) {
     errors.push(
@@ -102,6 +112,17 @@ function parseFindingBullet(line, sectionName) {
     .map((s) => s.trim())
     .filter(Boolean);
   const body = m[4].trim();
+
+  if (sources.length === 0) {
+    errors.push(`${sectionName}: finding has empty source list: "${line}"`);
+  }
+  for (const src of sources) {
+    if (!Object.prototype.hasOwnProperty.call(SOURCE_TO_GATE, src)) {
+      errors.push(
+        `${sectionName}: unknown source "${src}" (expected one of: ${Object.keys(SOURCE_TO_GATE).join(', ')}): "${line}"`
+      );
+    }
+  }
 
   const hasSecuritySource = sources.some((s) => SECURITY_SOURCES.has(s));
   if (hasSecuritySource && !hasSecurityMarker) {
@@ -124,30 +145,46 @@ function parseFindingBullet(line, sectionName) {
   let callReason = null;
 
   if (sectionName === 'Introduced') {
-    const arrowMatch = body.match(/(?:→|->)\s*(.+)$/);
-    if (!arrowMatch) {
+    // Findings often contain an arrow inside `Failure: <inputs → wrong result>`.
+    // Scan arrows from rightmost to leftmost so the trailing call arrow wins,
+    // even if a `not contained:` reason also contains an arrow.
+    const arrowMatches = [...body.matchAll(/(?:→|->)\s*/g)];
+    if (arrowMatches.length === 0) {
       errors.push(
         `Introduced: finding is missing a \`→\` call (must fix | contained | not contained: scope|contract|size — <reason>): "${line}"`
       );
     } else {
-      const callText = arrowMatch[1].trim();
-      if (/^must fix\b/i.test(callText)) {
-        callType = 'must fix';
-      } else if (/^contained\b/i.test(callText)) {
-        callType = 'contained';
-      } else {
-        const ncMatch = callText.match(
+      let matched = false;
+      for (let i = arrowMatches.length - 1; i >= 0; i--) {
+        const am = arrowMatches[i];
+        const candidate = body.slice(am.index + am[0].length).trim();
+        if (/^must fix(?:\s*\([^)]*\))?\.?$/i.test(candidate)) {
+          callType = 'must fix';
+          matched = true;
+          break;
+        }
+        if (/^contained(?:\s*\([^)]*\))?\.?$/i.test(candidate)) {
+          callType = 'contained';
+          matched = true;
+          break;
+        }
+        const ncMatch = candidate.match(
           /^not contained:\s*(scope|contract|size)\s*(?:—|--|-)\s*(.+)$/i
         );
         if (ncMatch) {
           callType = 'not contained';
           notContainedTest = ncMatch[1].toLowerCase();
           callReason = ncMatch[2].trim();
-        } else {
-          errors.push(
-            `Introduced: invalid \`→\` call "${callText}" (expected "must fix", "contained", or "not contained: scope|contract|size — <reason>")`
-          );
+          matched = true;
+          break;
         }
+      }
+      if (!matched) {
+        const lastArrow = arrowMatches[arrowMatches.length - 1];
+        const callText = body.slice(lastArrow.index + lastArrow[0].length).trim();
+        errors.push(
+          `Introduced: invalid \`→\` call "${callText}" (expected "must fix", "contained", or "not contained: scope|contract|size — <reason>")`
+        );
       }
     }
   } else if (sectionName === 'Existing') {
@@ -273,7 +310,11 @@ function validateTriage(markdown, options = {}) {
   // 3. Parse Introduced, Existing, Resolved findings
   const introduced = [];
   if (sections['Introduced'] !== null && !isNoneSection(sections['Introduced'])) {
-    for (const bullet of getBullets(sections['Introduced'])) {
+    const { bullets, invalidLines } = getSectionBullets(sections['Introduced'], 'Introduced');
+    for (const bad of invalidLines) {
+      mismatches.push(`Introduced: unparseable non-bullet line: "${bad}"`);
+    }
+    for (const bullet of bullets) {
       const parsed = parseFindingBullet(bullet, 'Introduced');
       mismatches.push(...parsed.errors);
       if (parsed.severity) introduced.push(parsed);
@@ -282,7 +323,11 @@ function validateTriage(markdown, options = {}) {
 
   const existing = [];
   if (sections['Existing'] !== null && !isNoneSection(sections['Existing'])) {
-    for (const bullet of getBullets(sections['Existing'])) {
+    const { bullets, invalidLines } = getSectionBullets(sections['Existing'], 'Existing');
+    for (const bad of invalidLines) {
+      mismatches.push(`Existing: unparseable non-bullet line: "${bad}"`);
+    }
+    for (const bullet of bullets) {
       const parsed = parseFindingBullet(bullet, 'Existing');
       mismatches.push(...parsed.errors);
       if (parsed.severity) existing.push(parsed);
@@ -291,7 +336,11 @@ function validateTriage(markdown, options = {}) {
 
   const resolved = [];
   if (resolvedSection !== null && !isNoneSection(resolvedSection)) {
-    for (const bullet of getBullets(resolvedSection)) {
+    const { bullets, invalidLines } = getSectionBullets(resolvedSection, 'Resolved');
+    for (const bad of invalidLines) {
+      mismatches.push(`Resolved: unparseable non-bullet line: "${bad}"`);
+    }
+    for (const bullet of bullets) {
       const parsed = parseFindingBullet(bullet, 'Resolved');
       mismatches.push(...parsed.errors);
       if (parsed.severity) resolved.push(parsed);
@@ -347,8 +396,12 @@ function validateTriage(markdown, options = {}) {
   // 5. Dropped format checks
   let droppedCodeReviewCount = 0;
   if (sections['Dropped'] !== null && !isNoneSection(sections['Dropped'])) {
-    for (const bullet of getBullets(sections['Dropped'])) {
-      const content = bullet.replace(/^-\s+/, '').trim();
+    const { bullets, invalidLines } = getSectionBullets(sections['Dropped'], 'Dropped');
+    for (const bad of invalidLines) {
+      mismatches.push(`Dropped: unparseable non-bullet line: "${bad}"`);
+    }
+    for (const bullet of bullets) {
+      const content = bullet.replace(/^(?:-|\*)\s+/, '').trim();
       const crMatch = content.match(/^`?\/code-review`?:\s+.+?(?:—|--|-)\s*can't happen:\s*\S/);
       const styleMatch = content.match(
         /^`?style\s*\([^)]+\)`?:\s+.+?(?:—|--|-)\s*no project rule\b/i
@@ -378,12 +431,22 @@ function validateTriage(markdown, options = {}) {
   if (sections['Verified'] !== null && !isNoneSection(sections['Verified'])) {
     verifiedCount = getBullets(sections['Verified']).length;
   }
+  const openCrCount = [...introduced, ...existing].filter((f) =>
+    f.sources.includes('/code-review')
+  ).length;
+  const resolvedCrCount = resolved.filter((f) => f.sources.includes('/code-review')).length;
+  if (openCrCount > 0 && verifiedCount < openCrCount) {
+    mismatches.push(
+      `Verified: ${openCrCount} open /code-review finding(s) in Introduced/Existing, but Verified lists only ${verifiedCount}`
+    );
+  }
   if (typeof options.codeReviewCandidates === 'number' && options.codeReviewCandidates > 0) {
-    const resolvedCrCount = resolved.filter((f) => f.sources.includes('/code-review')).length;
-    const accounted = verifiedCount + droppedCodeReviewCount + resolvedCrCount;
+    // Use disjoint buckets (open + resolved + dropped) so carried-forward Verified
+    // entries on re-triage cannot double-count a resolved candidate.
+    const accounted = openCrCount + resolvedCrCount + droppedCodeReviewCount;
     if (accounted < options.codeReviewCandidates) {
       mismatches.push(
-        `Missing /code-review candidate(s): expected at least ${options.codeReviewCandidates} accounted for across Verified (${verifiedCount}), Dropped (${droppedCodeReviewCount}), and Resolved (${resolvedCrCount}), found ${accounted}`
+        `Missing /code-review candidate(s): expected at least ${options.codeReviewCandidates} accounted for across Introduced/Existing (${openCrCount}), Resolved (${resolvedCrCount}), and Dropped (${droppedCodeReviewCount}), found ${accounted}`
       );
     }
   }

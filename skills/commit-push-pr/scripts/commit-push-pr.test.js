@@ -8,7 +8,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const { validateTriage } = require('./validate-triage');
-const { computePrFlags, inspectDiff } = require('./ship-context');
+const { computePrFlags, inspectDiff, main: shipContextMain } = require('./ship-context');
 
 function buildTriageReport({
   fixLoop = 'NOT REQUIRED',
@@ -220,6 +220,86 @@ test('validateTriage: checks Dropped format and /code-review candidate accountin
   assert.equal(resGood.ok, true, `Unexpected mismatches: ${resGood.mismatches.join('; ')}`);
 });
 
+test('validateTriage: parses trailing → call when Failure contains an arrow', () => {
+  const report = buildTriageReport({
+    fixLoop: 'NOT REQUIRED',
+    introduced: [
+      '- **[MEDIUM]** (code-reviewer) lib/slug.js:5 — trailing hyphen kept. Failure: slugify("a-") → "a-". Fix: strip trailing hyphen. → contained',
+      '- **[MEDIUM]** (code-reviewer) lib/slug.js:18 — no transliteration. Failure: slugify("Ü") → "". Fix: map diacritics. → not contained: scope — #21 maps a → b only, not Unicode',
+    ].join('\n'),
+    verdicts: {
+      'Code review': 'ISSUES (MEDIUM)',
+      'Code review (built-in)': 'PASS',
+      Security: 'PASS',
+      'Security (built-in)': 'PASS',
+      Performance: 'PASS',
+      Docs: 'PASS',
+    },
+  });
+  const res = validateTriage(report);
+  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
+});
+
+test('validateTriage: catches CRITICAL written with * bullet and unparseable non-bullet lines', () => {
+  const starReport = buildTriageReport({
+    fixLoop: 'NOT REQUIRED',
+    introduced:
+      '* **[CRITICAL]** [security] (security-auditor) src/auth.js:10 — auth bypass. Failure: empty token → admin. Fix: reject empty. → contained',
+    verdicts: {
+      'Code review': 'PASS',
+      'Code review (built-in)': 'PASS',
+      Security: 'PASS',
+      'Security (built-in)': 'PASS',
+      Performance: 'PASS',
+      Docs: 'PASS',
+    },
+  });
+  const res = validateTriage(starReport);
+  assert.equal(res.ok, false);
+  assert.ok(res.mismatches.some((m) => /Fix loop mismatch/.test(m)));
+  assert.ok(res.mismatches.some((m) => /must be marked `→ must fix`/.test(m)));
+  assert.ok(res.mismatches.some((m) => /"Security" has introduced CRITICAL/.test(m)));
+
+  const plainLineReport = buildTriageReport({
+    introduced: '1. **[HIGH]** (code-reviewer) a.js:1 — hidden finding. → must fix',
+  });
+  const resPlain = validateTriage(plainLineReport);
+  assert.equal(resPlain.ok, false);
+  assert.ok(resPlain.mismatches.some((m) => /unparseable non-bullet line/.test(m)));
+});
+
+test('validateTriage: fails closed on unknown source names', () => {
+  const report = buildTriageReport({
+    fixLoop: 'NOT REQUIRED',
+    introduced:
+      '- **[LOW]** (code_reviewer) lib/slug.js:5 — minor bug. Failure: x → y. Fix: z. → contained',
+    verdicts: {
+      'Code review': 'ISSUES (LOW)',
+      'Code review (built-in)': 'PASS',
+      Security: 'PASS',
+      'Security (built-in)': 'PASS',
+      Performance: 'PASS',
+      Docs: 'PASS',
+    },
+  });
+  const res = validateTriage(report);
+  assert.equal(res.ok, false);
+  assert.ok(res.mismatches.some((m) => /unknown source "code_reviewer"/.test(m)));
+});
+
+test('validateTriage: re-triage /code-review accounting does not double-count Verified + Resolved', () => {
+  // 2 /code-review candidates originally; 1 resolved (carried forward in Verified), 1 silently lost.
+  const report = buildTriageReport({
+    resolved:
+      '- **[MEDIUM]** (/code-review) a.js:10 — null check fixed in commit abc1234.',
+    verified: '- a.js:10 — confirmed null deref on empty input.',
+    dropped: 'None',
+  });
+  const res = validateTriage(report, { reTriage: true, codeReviewCandidates: 2 });
+  assert.equal(res.ok, false);
+  assert.ok(res.mismatches.some((m) => /Missing \/code-review candidate/.test(m)));
+});
+
 // --- ship-context tests ---
 
 test('computePrFlags: normal clean PR needs no draft and no label', () => {
@@ -273,6 +353,41 @@ test('computePrFlags: existing critical security (not a hard stop) opens ready P
   assert.equal(res.blockedPrefix, false);
   assert.equal(res.needsHumanReviewLabel, true);
   assert.deepEqual(res.createFlags, ['--label', 'needs-human-review']);
+});
+
+test('computePrFlags: --triage-failed requires a hard-stop mode and never returns draft: no', () => {
+  assert.throws(
+    () =>
+      computePrFlags({
+        bodyMarkdown: '**Needs human review:** triage failed twice, nothing graded the 3 raw findings\n',
+        hardStop: 'none',
+        triageFailed: true,
+        title: 'feat: add banner',
+      }),
+    /--triage-failed is a hard stop/
+  );
+  assert.equal(shipContextMain(['flags', '--triage-failed']), 2);
+
+  const unattended = computePrFlags({
+    bodyMarkdown: '**Needs human review:** triage failed twice, nothing graded the 3 raw findings\n',
+    hardStop: 'unattended-blocked',
+    triageFailed: true,
+    title: 'feat: add banner',
+  });
+  assert.equal(unattended.draft, true);
+  assert.equal(unattended.blockedPrefix, true);
+  assert.equal(unattended.title, '[BLOCKED] feat: add banner');
+  assert.deepEqual(unattended.createFlags, ['--draft', '--label', 'needs-human-review']);
+
+  const attended = computePrFlags({
+    bodyMarkdown: '**Needs human review:** triage failed twice, nothing graded the 3 raw findings\n',
+    hardStop: 'attended-proceed',
+    triageFailed: true,
+    title: 'feat: add banner',
+  });
+  assert.equal(attended.draft, true);
+  assert.equal(attended.blockedPrefix, false);
+  assert.equal(attended.title, 'feat: add banner');
 });
 
 test('inspectDiff: detects simplify requirement, harness files, and nested AGENTS.md for tests', () => {
