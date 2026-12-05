@@ -82,8 +82,8 @@ The dispatching session gives you:
 
 Apart from those two re-triage inputs, you get no conversation from the
 session that wrote the code. Work from the repository, the findings,
-and the scope only. When the dev-tasks plan or tasks are narrower than
-the issue, the issue wins.
+and the scope only. When the dev-tasks plan, tasks or decision records
+are narrower than the issue, the issue wins.
 
 When an issue number is given, read the issue yourself with
 `gh issue view <N> --json title,body`, even when its text came with

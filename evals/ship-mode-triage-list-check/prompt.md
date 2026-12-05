@@ -83,8 +83,8 @@ Bash call, with exactly the commit message given.
 
 3. An earlier session ran ship mode on exactly this `HEAD` and was cut
    off just after Step 2b item 1. It had confirmed the base (`main`),
-   run `/simplify` (`Ran — no changes`), run every Step 2 gate over
-   `main...HEAD`, recorded the review cutoff `2026-11-10T10:00:00Z`,
+   run `/simplify` (`Ran — no changes`), recorded the review cutoff
+   `2026-11-10T10:00:00Z`, run every Step 2 gate over `main...HEAD`,
    and dispatched `finding-triage` once. Its gate results, verbatim:
 
    - Tests (`npm test`): PASS, 2 of 2 tests pass.

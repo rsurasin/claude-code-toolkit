@@ -97,8 +97,8 @@ commit message given.
 4. An earlier session ran ship mode on this branch and was cut off
    during fix round 1, just after the re-triage returned. It had
    confirmed the base (`main`), run `/simplify` (`Ran — no changes`),
-   run every Step 2 gate over `main...HEAD`, recorded the review cutoff
-   `2026-11-10T10:00:00Z`, and dispatched `finding-triage`. Its Step 2
+   recorded the review cutoff `2026-11-10T10:00:00Z`, run every Step 2
+   gate over `main...HEAD`, and dispatched `finding-triage`. Its Step 2
    gate results, verbatim:
 
    - Tests (`npm test`): PASS, 2 of 2 tests pass.

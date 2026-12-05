@@ -65,6 +65,12 @@ commit. Discover the repo's own verification capabilities, then run all
 gates, in parallel where possible — spawn the agents first, then invoke
 the built-in skills while the agents run.
 
+Before dispatching any gate, record the **review cutoff** once, the
+current UTC time (`date -u +%Y-%m-%dT%H:%M:%SZ`). A decision record
+made from then on could answer what the gates report, so
+`finding-triage` doesn't read it as scope; every `finding-triage`
+dispatch of this run passes this same value (Step 2b).
+
 Tell every spawned agent that it runs **unattended and report-only**:
 it must not ask the user anything (record the question as a gap in its
 report instead) and must not edit files — fixes happen in Step 3.
@@ -155,9 +161,8 @@ the branch worsens is introduced), decides whether the fix loop is
 required, makes the contained / not-contained call for every
 below-threshold introduced finding, and returns each gate's verdict.
 
-On reaching this step, record the **review cutoff** once, the current
-UTC time (`date -u +%Y-%m-%dT%H:%M:%SZ`), and pass the same value on
-every `finding-triage` dispatch of this run.
+Pass the review cutoff recorded at the start of Step 2 on every
+`finding-triage` dispatch of this run.
 
 If every gate came back clean (no findings from any source), skip the
 agent: there is nothing to triage. Every reviewing gate that ran is
