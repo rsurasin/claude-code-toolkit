@@ -511,8 +511,9 @@ PR can't be opened and the description is only drafted:
      (one of the reasons in `fix-loop.md`, written as given there, with
      the issue link once filed), or "None". An unfixed introduced security
      finding is listed neutrally — severity, sources, and "security
-     finding, details shared privately" — with its location, class, and
-     exploit path in the Step 6 report only. After a failed triage the
+     finding, details shared privately", with no reason, since triage's
+     reason can name the class — with its location, class, exploit path
+     and reason in the Step 6 report only. After a failed triage the
      list is the single `not triaged` line from `fix-loop.md` instead,
      with no per-finding entries
    - Also under Notes for Reviewers: existing non-security findings from
