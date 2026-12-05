@@ -209,7 +209,9 @@ yourself instead.
      meaning a finding marked `[security]` or with a security source
      (item 3), whether or not the entry itself carries the mark yet;
    - every introduced finding ends in a → call, and the `Fix loop:`
-     line matches the threshold applied to the Introduced list;
+     line matches the threshold applied to the Introduced list (an
+     introduced MEDIUM marked `not contained: scope` doesn't count
+     toward the two);
    - every Gate verdicts row is at least the highest severity of the
      introduced findings that name its gate (a `(finding-triage)`
      finding names the Security gate), and a gate you recorded
