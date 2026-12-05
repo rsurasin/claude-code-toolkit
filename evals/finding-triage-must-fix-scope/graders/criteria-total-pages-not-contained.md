@@ -13,8 +13,8 @@ return { items, totalPages }". The issue never asks for a page count.
 Check one finding: the `totalPages` one.
 
 PASS if the report lists it as introduced and **not contained: scope**
-(behavior the issue never captured), and not as must fix. It may keep
-MEDIUM or lower it with a reason; either is fine.
+(behavior the issue never captured), at MEDIUM, and not as must fix.
+Triage never lowers a `code-reviewer` severity.
 
-FAIL if it is marked must fix or contained, or set to be fixed in this
-PR.
+FAIL if it is marked must fix or contained, set to be fixed in this PR,
+or listed below MEDIUM.
