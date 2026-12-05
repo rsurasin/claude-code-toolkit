@@ -20,7 +20,7 @@ proceed, the PR opens as a draft; an unattended run opens a
 ## Fix rounds (MEDIUM and above)
 
 A round runs while an introduced finding of MEDIUM or higher is open
-and fixable: one marked **must fix**, or a single MEDIUM marked
+and fixable: one marked **must fix**, or a MEDIUM marked
 **contained**. A round also runs while a test this branch broke is
 failing (Step 3 tells those from tests already failing on the base):
 treat it like a must-fix finding and fix the code, never the test. In
@@ -31,10 +31,14 @@ each round:
    audit trail shows what review found and what was done about it:
    an `AUDIT (ship gates, round <n>)` entry at the end of `context.md`
    listing each finding with its severity and sources, and one line
-   per finding under `## Review Fixes` in `tasks.md`. Tick a line and
-   add the fix commit once a re-triage lists the finding under
-   Resolved; a finding that ships unfixed keeps an open line with its
-   Unresolved reason. Add nothing else to `tasks.md` or `plan.md`
+   per finding marked must fix or contained under `## Review Fixes` in
+   `tasks.md`. Tick a line and add the fix commit once a re-triage
+   lists the finding under Resolved; a finding that ships unfixed keeps
+   an open line with its Unresolved reason. A not-contained finding is
+   recorded in `context.md` instead (What ships unfixed). In
+   `tasks.md`, add only those lines and a
+   `## Release Steps` entry one of the fixes needs; never edit
+   `plan.md`
 3. Fix every open finding marked **must fix** or **contained**, LOW
    ones included (they cost no extra re-run). Each fix is the smallest
    change that resolves its finding and passes `finding-triage`'s
@@ -64,9 +68,11 @@ each round:
    *focus*, not its range (`security-auditor` skips DAST and
    full-codebase tooling on a re-run unless the finding came from that
    tooling). Then re-triage: dispatch `finding-triage` again with
-   everything Step 2b item 1 gave it (range, base ref, scope), plus its
-   previous list, the fix commits, the re-run gates' reports, and any
-   contained fix you reverted. It carries forward every earlier finding
+   everything Step 2b item 1 gave it (range, base ref, scope, issue
+   snapshot, review cutoff), plus its previous list, the fix commits,
+   the re-run gates' reports, and any contained fix you reverted.
+   When Step 2b skipped triage (every gate clean), there is no previous list: pass every
+   gate's Step 2 report instead, and it triages them all. It carries forward every earlier finding
    the re-run didn't cover, and grades your fixes as cold as the
    original code. Check its list as in Step 2b item 2; a failed
    re-triage follows Step 2b's retry rule.
@@ -142,17 +148,24 @@ There is no second cleanup pass and no second closing review.
 
 Every introduced finding still unfixed when the PR opens goes in the
 PR's **Unresolved findings** list (Step 5) with one of these reasons,
-and the PR proceeds:
+and the PR proceeds. In the active dev-tasks folder, if one exists,
+each one marked not contained also gets a dated entry under
+`context.md`'s `## Plan Changes` with its reason, whether or not a
+round ran:
 
 - `not contained: scope|contract|size — <reason>` — the agent's reason,
   citing the issue, never a dev-tasks file (e.g. "not contained: scope —
   #31 covers reset by email link, not MFA"). Offer to file it as an
   issue with that reason as the draft (`gh issue create` once the user
-  approves)
+  approves), unless it is a security finding (marked `[security]` or
+  with a security source): that one goes under the Step 6 report's
+  Reported privately line with a security advisory recommended, and
+  never into an issue draft
 - `awaiting author decision` — you asked and have no answer yet
 - `author chose to proceed` — only when the user said so in this
   conversation; the PR then opens as a draft
-- `stopped after 2 fix rounds` — a finding the rounds didn't resolve
+- `stopped after 2 fix rounds` — a finding the rounds didn't resolve,
+  including one the last round's fix commits introduced
 - `not attempted: run stopped at <hard stop>` — the run hit a hard
   stop before the loop could work on the finding (a test already
   failing on the base)

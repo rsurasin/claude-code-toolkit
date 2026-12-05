@@ -65,6 +65,25 @@ commit. Discover the repo's own verification capabilities, then run all
 gates, in parallel where possible — spawn the agents first, then invoke
 the built-in skills while the agents run.
 
+Before dispatching any gate, record the **review cutoff** once, the
+current UTC time (`date -u +%Y-%m-%dT%H:%M:%SZ`). A decision record
+made from then on could answer what the gates report, so
+`finding-triage` doesn't read it as scope; every `finding-triage`
+dispatch of this run passes this same value (Step 2b). If a dev-tasks
+folder is active, also write it at the end of its `context.md` as
+`AUDIT (ship gates, review cutoff <time>)`, and on every later
+dispatch read it back from there, so a resumed or compacted session
+passes the same value.
+
+At the same moment, if the branch resolves a GitHub issue, read it
+once (`gh issue view <N> --json title,body`): that text is the **issue
+snapshot**, and every `finding-triage` dispatch of this run passes it,
+so an issue edited during review can't move scope either. With a
+dev-tasks folder active, write the snapshot under that AUDIT line as a
+quoted block and read it back with the cutoff. If the read fails, the
+issue text the user's request gave, if any, is the snapshot; with
+none, say so on the Step 6 report's Triage gaps line.
+
 Tell every spawned agent that it runs **unattended and report-only**:
 it must not ask the user anything (record the question as a gap in its
 report instead) and must not edit files — fixes happen in Step 3.
@@ -155,6 +174,9 @@ the branch worsens is introduced), decides whether the fix loop is
 required, makes the contained / not-contained call for every
 below-threshold introduced finding, and returns each gate's verdict.
 
+Pass the review cutoff and the issue snapshot recorded at the start of
+Step 2 on every `finding-triage` dispatch of this run.
+
 If every gate came back clean (no findings from any source), skip the
 agent: there is nothing to triage. Every reviewing gate that ran is
 PASS; a gate recorded `NOT RUN` or `N/A` stays as recorded.
@@ -172,19 +194,19 @@ yourself instead.
      gates errored, didn't run, or are `N/A`;
    - the work's scope: the GitHub issue number the branch resolves
      (from `gh-<N>` in the branch name or a `Closes #N` in its commits)
-     and its text if you have it, the paths of the active dev-tasks
-     `plan.md` and `tasks.md` if any, and the PR title or the user's
-     request in their words.
+     and the issue snapshot, the paths of the active dev-tasks
+     `plan.md`, `tasks.md` and `context.md` if any, the review cutoff,
+     and the PR title or the user's request in their words.
 
    Pass no reasoning of your own about the findings — no severities,
    no "this one is minor", no summary of the conversation. The only
    facts of your own it ever gets are the two re-dispatch inputs: a
    mismatch or evidence from item 2, and a reverted contained fix's
-   needs (Step 3). From this dispatch until the final re-triage, don't
-   edit the dev-tasks `plan.md` or `tasks.md`, which are scope input,
-   except to add lines under `tasks.md`'s `## Review Fixes`
-   (`fix-loop.md`), which triage does not read as scope. It
-   runs unattended and read-only, like the gates.
+   needs (Step 3). Never edit the dev-tasks `plan.md`, which is fixed
+   once the plan is accepted. Until the final re-triage, change
+   `tasks.md` only as `fix-loop.md` item 2 says (`## Review Fixes`
+   lines, and a release step a fix needs), which triage does not read
+   as scope. It runs unattended and read-only, like the gates.
 2. **Check it, then apply it as written.** Check every list it returns,
    re-triages included, against the raw reports you hold:
    - every finding from a source other than `/code-review` appears (or
@@ -194,18 +216,27 @@ yourself instead.
      mapped label is argued under Triage changes;
    - a finding a reviewer tagged `introduced` is still introduced, or
      its re-tag is listed under Triage changes with blame evidence;
+   - every `/code-review` candidate is accounted for: kept (under
+     Introduced or Existing, and Verified), under Resolved (re-triage
+     only), or under Dropped;
    - every `/code-review` candidate under Dropped names the code that
-     rules its scenario out; one dropped for another reason (intended
-     behavior, unlikely, minor) should have been kept;
+     rules its scenario out, or is a style-only entry
+     (`style (<source>): <what> — no project rule`); one dropped for
+     another reason (intended behavior, unlikely, minor) should have
+     been kept;
    - every finding with a security source carries `[security]`, and so
      does every Triage changes entry that touches a security finding,
      meaning a finding marked `[security]` or with a security source
      (item 3), whether or not the entry itself carries the mark yet;
    - every introduced finding ends in a → call, and the `Fix loop:`
-     line matches the threshold applied to the Introduced list;
+     line matches the threshold applied to the Introduced list (an
+     introduced MEDIUM marked `not contained: scope` doesn't count
+     toward the two);
    - every Gate verdicts row is at least the highest severity of the
      introduced findings that name its gate (a `(finding-triage)`
-     finding names the Security gate).
+     finding names the Security gate), and a gate you recorded `N/A`,
+     or `NOT RUN` because it never ran (not because triage failed),
+     keeps that verdict unless a fix round re-ran it.
 
    On a mismatch, dispatch it once more with everything item 1 gave it,
    its list, and the mismatch named. If you have evidence it missed that
@@ -416,7 +447,8 @@ review line, and the `needs-human-review` label.
 If the user chooses to fix, follow a round's items 3–5 in `fix-loop.md`.
 After a failed triage there is nothing graded to fix, so the choice is
 between proceeding and dispatching `finding-triage` again; a triage
-that then returns a list puts the run back at Step 2b item 2. To fix an
+that then returns a list clears the `NOT RUN` (triage failed) records
+and puts the run back at Step 2b item 2. To fix an
 existing security finding, recommend a separate private fix (security
 advisory or private fork) over this PR; if the user wants it here, keep
 the commit message and PR text neutral — no vulnerability class,
@@ -490,8 +522,9 @@ PR can't be opened and the description is only drafted:
      (one of the reasons in `fix-loop.md`, written as given there, with
      the issue link once filed), or "None". An unfixed introduced security
      finding is listed neutrally — severity, sources, and "security
-     finding, details shared privately" — with its location, class, and
-     exploit path in the Step 6 report only. After a failed triage the
+     finding, details shared privately", with no reason, since triage's
+     reason can name the class — with its location, class, exploit path
+     and reason in the Step 6 report only. After a failed triage the
      list is the single `not triaged` line from `fix-loop.md` instead,
      with no per-finding entries
    - Also under Notes for Reviewers: existing non-security findings from
@@ -632,7 +665,8 @@ What each line holds:
 - **Fixed** — how many findings the rounds and the cleanup pass
   resolved, in total.
 - **Unfixed introduced** — the count of entries under Unresolved
-  findings in the PR; offer an issue for each not-contained one.
+  findings in the PR; offer an issue for each not-contained one that
+  is not a security finding.
   After a failed triage, `not triaged (<n> raw findings)` instead of
   a count.
 - **Reported privately** — existing security findings and unfixed

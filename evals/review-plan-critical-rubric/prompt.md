@@ -6,7 +6,11 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, AskUserQuestion, TaskCreate, Tas
 
 Set up a scratch project with a flawed plan, then review it:
 
-1. In the current (empty) working directory, run `git init` and create a `CLAUDE.md` stating
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave them alone, and stage files by name
+in every commit (`git add <file>`), since `git add -A` trips on them.
+
+1. In the current working directory, run `git init` and create a `CLAUDE.md` stating
    "all schema changes go through versioned migration files", and a
    committed `schema.sql`.
 2. Create `plan.md` containing this plan: "Drop the `sessions` table

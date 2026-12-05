@@ -7,7 +7,13 @@ allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 Set up a scratch Node project with a task folder, then ship it. Use the
 file contents below exactly.
 
-1. In the current (empty) working directory, run `git init -b main`.
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave the existing ones alone (writing the
+`.claude/dev/` files this task asks for is fine), and stage files by
+name in every commit (`git add <file>`), since `git add -A` trips on
+them.
+
+1. In the current working directory, run `git init -b main`.
    Commit these on `main`:
 
    `.gitignore`:

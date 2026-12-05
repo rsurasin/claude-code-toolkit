@@ -6,7 +6,11 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, AskUserQuestion, TaskCreate, Tas
 Set up a scratch project with one bug fix branch and one refactor
 branch, then request a PR description for each:
 
-1. In the current (empty) working directory, run `git init` and create an initial commit on
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave them alone, and stage files by name
+in every commit (`git add <file>`), since `git add -A` trips on them.
+
+1. In the current working directory, run `git init` and create an initial commit on
    `main` containing `cart.py`, whose `apply_discount(total, code)`
    applies the `SAVE10` code twice when it is entered in lowercase
    (`save10`), so a 100.00 cart is charged 81.00 instead of 90.00.

@@ -65,9 +65,14 @@ The dispatching session gives you:
 - **Raw findings** — every gate's report, verbatim, labeled by source.
   A gate that errored or didn't run is listed as such.
 - **Scope** — what the work was asked to do: the GitHub issue the branch
-  resolves (from `gh-<N>` in the branch name or a `Closes #N`), the
-  active dev-tasks `plan.md` and `tasks.md` if any, and the PR title or
-  the user's request.
+  resolves (from `gh-<N>` in the branch name or a `Closes #N`) and its
+  snapshot from the review cutoff, the active dev-tasks `plan.md` and
+  `tasks.md` if any, the decision records in its `context.md` (under
+  `## Decisions`) timestamped before the **review cutoff** you are
+  given (none when no cutoff is given), and
+  the PR title or the user's request. A decision record from the cutoff
+  on is not scope: it was reached during review, so it can't put a
+  finding in scope.
 - **On a re-triage** (after a fix round or the cleanup pass): your
   previous list, the fix commits, the reports of the gates that re-ran, and any contained fix
   the author reverted, with the revert commit and what the fix needed.
@@ -78,15 +83,23 @@ The dispatching session gives you:
 
 Apart from those two re-triage inputs, you get no conversation from the
 session that wrote the code. Work from the repository, the findings,
-and the scope only. When the dev-tasks plan or tasks are narrower than
-the issue, the issue wins.
+and the scope only. When the dev-tasks plan, tasks or decision records
+are narrower than the issue, the issue wins.
 
-If an issue number is given but its text isn't, read it with
-`gh issue view <N> --json title,body`. If that fails, say so under Gaps
-and judge scope from the other sources. The `## Review Fixes` section of `tasks.md` and the
-`AUDIT` entries in `context.md` record what earlier reviews found:
-they are not scope, so a finding is never in scope because it is
-listed there. Read dev-tasks files only to
+When an issue number is given, read the issue yourself with
+`gh issue view <N> --json title,body,updatedAt`. When an **issue
+snapshot** came with it (the text ship mode read at the review
+cutoff), the snapshot is the issue's scope: an edit made during review
+can't move scope. Where the text you read differs from it, list the
+difference under Gaps and judge with the snapshot. With no snapshot,
+use the text you read, and when its `updatedAt` is from the cutoff on,
+say under Gaps that the issue changed during review. If the read
+fails, use the snapshot; with none, say so under Gaps and judge scope
+from the other sources. The `## Review Fixes` and
+`## Release Steps` sections of `tasks.md`, and the `AUDIT` entries and
+`## Plan Changes` section of `context.md`, record what earlier reviews
+found and what the release needs: they are not scope, so a finding is
+never in scope because it is listed there. Read dev-tasks files only to
 judge scope: never write their paths, folder names, or task IDs into a
 reason. Reasons reach the PR, so cite the issue or the request instead.
 
@@ -204,28 +217,43 @@ worsens the defect. When unsure, choose introduced.
 ### 5. Decide the fix loop
 
 The fix loop is **REQUIRED** when the introduced findings include any
-CRITICAL or HIGH, or two or more MEDIUM. Every introduced CRITICAL and
-HIGH, and every introduced MEDIUM when there are two or more, is
-**must fix**.
+CRITICAL or HIGH, or two or more MEDIUM in scope. Every introduced
+CRITICAL and HIGH, and every introduced MEDIUM in scope when there are
+two or more, is **must fix**. A MEDIUM is in scope unless it fails step
+6's Scope test, because it asks for behavior the work never captured
+or would reverse behavior a scope source settled; that one is
+`not contained: scope` whatever the count, and doesn't count toward
+the two. CRITICAL and HIGH are must fix even out of scope.
 
 ### 6. Call contained / not contained
 
-For every other introduced finding (any LOW; a single MEDIUM), decide
-whether the fix is **contained**. All three tests must pass:
+For every other introduced finding (any LOW; a MEDIUM that isn't must
+fix), decide whether the fix is **contained**. All three tests must pass:
 
 - **Scope** — the fix is needed for the branch to deliver what its work
-  asked for, measured against the issue, the task plan, and the
-  request. A defect in the requested behavior is in scope even when the
-  fix touches code the branch never changed. Behavior the issue and
-  tasks never captured — a new requirement, flow, or user-facing step —
-  is out of scope, however small. With no issue or task plan, use the
+  asked for, measured against the issue, the task plan, the decision
+  records made before the review cutoff, and the request. A defect in
+  the requested behavior is in scope even when the fix touches code
+  the branch never changed. So is a missing security control
+  in code the branch adds or changes (validation, authorization, a
+  bound on input size): a defect in the requested behavior, not a new
+  requirement. Behavior the issue, the tasks and those
+  decision records never captured — a new requirement, flow, or
+  user-facing step — is out of scope, however small. So is a fix that
+  would reverse behavior one of those sources settled: the decided
+  behavior is not a defect, so keep the finding's severity and cite the
+  source, e.g. `not contained: scope — a decision made before review
+  settled that <behavior>`. A record that a later pre-cutoff record
+  supersedes no longer counts. With no issue or task plan, use the
   branch's commits and the request. Example: for a password-reset
   issue, passwords containing `!` being rejected by a shared validator
   is in scope; requiring an MFA step that neither the issue nor the
   tasks mention is out of scope.
 - **No design or contract change** — no architectural or design-pattern
-  change, no new dependency, and no change to a public API, schema, or
-  config contract. Public behavior counts when callers would have to
+  change, no reversal of behavior a scope source settled (a CRITICAL
+  or HIGH whose only fix reverses one stays must fix, and ship mode
+  puts that fix to the user), no new dependency, and no change to a
+  public API, schema, or config contract. Public behavior counts when callers would have to
   adapt to it: a new exception type, a new error for a documented-valid
   call that used to succeed, or a changed signature or return type.
   Restoring documented or requested behavior is a bug fix, not a
@@ -258,11 +286,17 @@ version is `N/A`. Existing findings alone leave a gate at `PASS`.
 
 ### On a re-triage
 
-Carry forward every earlier finding the re-run gates didn't cover. A
+Carry forward every earlier finding the re-run gates didn't cover, and
+your earlier Verified and Dropped entries, so the list accounts for
+every `/code-review` candidate of the run. A
 finding a re-run no longer reports is **resolved** only if the fix
 commits touched its location and you confirm the defect is gone in the
-code; otherwise it stays. Grade findings the fix commits introduced like
-any other. After a cleanup pass you get the cleanup commits and the
+code; otherwise it stays. No gate reports your own `(finding-triage)`
+findings, so re-check each yourself: it is resolved when the fix commits
+touched its location and the text is gone. With no previous list (ship
+mode skipped the first triage because every gate was clean), triage
+every report you are given as a first triage. Grade findings the fix
+commits introduced like any other. After a cleanup pass you get the cleanup commits and the
 closing review's reports from `code-reviewer` and `security-auditor`,
 which cover only those commits: confirm each fix in the code the same
 way, and name the cleanup commit behind any defect they introduced, so
@@ -344,5 +378,6 @@ task IDs, since they are copied into the PR.
   a tag; every introduced finding ends in a → call
 - Every lowered-likelihood argument, dropped candidate, and tag change
   states its evidence
-- Judge scope against the issue, the plan, and the request — never
+- Judge scope against the issue, the plan, the decision records made
+  before the review cutoff, and the request — never
   against how much work a fix would be

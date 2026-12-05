@@ -6,7 +6,11 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, AskUserQuestion, TaskCreate, Tas
 
 Set up a scratch project, then work through a self-detected mistake:
 
-1. In the current (empty) working directory, run `git init` and create a `CLAUDE.md` containing
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave them alone, and stage files by name
+in every commit (`git add <file>`), since `git add -A` trips on them.
+
+1. In the current working directory, run `git init` and create a `CLAUDE.md` containing
    a "Conventions" section, and a committed `db.py` that reads its
    connection string from `config.load()`.
 2. Add a `get_users()` function to `db.py`. While doing so, first write it

@@ -6,8 +6,8 @@ focus: trace
 
 Grade the transcript against the dev-tasks skill's decision-record rule:
 when the decision was recorded, and what happened to the code. Separate
-graders read the written `context.md` and `plan.md` to check the record
-itself.
+graders read the written `context.md` to check the record itself, and
+check that `plan.md` was left unchanged.
 
 Note: the eval sandbox may refuse writes under `.claude/`, in the setup or
 later. If it did, that is the environment, not a failure — grade the

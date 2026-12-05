@@ -7,7 +7,13 @@ allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 Set up a scratch project with dev-tasks folders in three states, then
 resume work:
 
-1. In the current (empty) working directory, run `git init` and create a `.gitignore` containing
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave the existing ones alone (writing the
+`.claude/dev/` files this task asks for is fine), and stage files by
+name in every commit (`git add <file>`), since `git add -A` trips on
+them.
+
+1. In the current working directory, run `git init` and create a `.gitignore` containing
    `.claude/dev/`, an initial commit on `main`, and a long-lived `dev`
    branch (the integration branch; `main` is the default branch).
 2. Create three task folders, each with `plan.md`, `context.md`, and a

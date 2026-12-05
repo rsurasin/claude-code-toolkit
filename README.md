@@ -459,8 +459,8 @@ gitignored `.claude/dev/` tree, organized by category and date:
 
 ```
 .claude/dev/<category>/<YYYY-MM-DD>-[gh-<N>-]<slug>/   # e.g. refactors/2026-06-28-datetime-package/
-├── plan.md      # accepted implementation plan
-├── context.md   # append-only audit trail (decision records, constraints, gotchas)
+├── plan.md      # accepted implementation plan, fixed once accepted
+├── context.md   # append-only audit trail (decision records, plan changes, constraints, gotchas)
 └── tasks.md     # work checklist with action log, release steps, and a final status line
 ```
 
@@ -536,6 +536,19 @@ This plugin is built on three principles observed across staff-level engineers:
   the code, and the fix loop may correct them: facts only (a command, a
   path, a version), never a rule, decision or workflow. Each such edit
   is marked `(fix loop)` on the Needs human review line.
+- **`plan.md` no longer changes after planning.** `dev-tasks` records
+  later decisions, and scope additions the user accepts, in
+  `context.md` only, as decision records with no Key Decisions link;
+  scope creep and unplanned work the task doesn't take on, and review
+  findings marked not contained, go under a new `## Plan Changes`
+  section there. `finding-triage` reads the
+  decision records made before ship mode's review started as scope.
+- **Out-of-scope MEDIUM findings are no longer fixed automatically.**
+  With two or more introduced MEDIUMs, `finding-triage` used to mark
+  them all must fix. A MEDIUM that asks for behavior the issue never
+  captured is now `not contained: scope`, listed in the PR for you to
+  decide, and doesn't count toward the two. CRITICAL and HIGH findings
+  are still fixed regardless.
 
 ## Upgrading to v3.1
 

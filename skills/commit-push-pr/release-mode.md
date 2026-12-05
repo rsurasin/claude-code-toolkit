@@ -158,7 +158,10 @@ saying why.
    introduced finding goes in the release PR's Unresolved findings list
    (reason: `release shipped without a fix PR`, with the follow-up issue
    once filed), and security findings follow Ship Mode Step 2b's
-   routing rule. After a failed triage the list is the single
+   routing rule: never a follow-up issue for one (no issue draft or
+   `gh issue create`), just the Reported privately line with a
+   security advisory recommended, as `fix-loop.md` says for a
+   not-contained one. After a failed triage the list is the single
    `not triaged` line instead (`fix-loop.md`).
 5. **Open the release PR** with the `pr-description` skill, invoked
    with the Skill tool as in Ship Mode Step 5, adding these

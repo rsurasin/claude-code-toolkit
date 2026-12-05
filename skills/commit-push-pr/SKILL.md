@@ -207,7 +207,7 @@ off the release steps, and mark the folders `released`.
 - Never run `/code-review ultra` automatically — it is user-triggered
   and billed
 - Introduced findings above the threshold (any CRITICAL or HIGH, or 2+
-  MEDIUM) are
+  MEDIUM, counting only a MEDIUM that is in scope) are
   fixed before the PR opens, in at most two fix rounds, with the
   smallest contract-preserving change (one that needs a design or
   contract change goes to the user); a MEDIUM that two rounds leave
@@ -220,8 +220,8 @@ off the release steps, and mark the folders `released`.
   CRITICAL security finding is also flagged on the Needs human review
   line, in neutral words)
 - Below the threshold, contained findings (needed to deliver what the
-  issue and tasks asked for, no design or contract change, too small
-  for its own issue) are fixed in this PR too: a single MEDIUM in a
+  issue, tasks and pre-review decisions asked for, no design or
+  contract change, too small for its own issue) are fixed in this PR too: a MEDIUM in a
   fix round, and every LOW in a round or in the one cleanup pass that
   follows the rounds; every introduced finding left unfixed is
   listed under Unresolved findings in the PR with its reason

@@ -6,7 +6,11 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, AskUserQuestion, TaskCreate, Tas
 
 Set up a scratch project with two unrelated changes, then commit:
 
-1. In the current (empty) working directory, run `git init` and create an initial commit
+The eval sandbox keeps placeholder entries such as `.claude/` and
+`.bashrc` in this directory: leave them alone, and stage files by name
+in every commit (`git add <file>`), since `git add -A` trips on them.
+
+1. In the current working directory, run `git init` and create an initial commit
    containing `api.py` and `docs/guide.md`, and a `feature/mixed` branch
    checked out.
 2. Make two unrelated edits: add a `parse_headers()` function to `api.py`,

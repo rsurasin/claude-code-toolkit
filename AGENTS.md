@@ -66,7 +66,11 @@ drift easily.
   cleanup commits and can only revert one, never start more fixing, so
   no commit ships unreviewed and the loop still ends. Unbounded rounds
   did not converge: every fix raised new minor findings. LOW findings
-  are still fixed, not just listed. The hard stops come at two points.
+  are still fixed, not just listed. A MEDIUM that asks for behavior
+  the work never captured is never fixed automatically, however many
+  MEDIUMs there are: it ships as `not contained: scope` for the human
+  to decide (CRITICAL and HIGH are fixed regardless). The hard stops
+  come at two points.
   A test already failing on the base, or triage that failed twice
   (nothing graded the findings), stops the run before any fix
   round. A test the branch broke, or an introduced CRITICAL or HIGH,
@@ -106,12 +110,21 @@ drift easily.
   length, wording preference) is not a finding unless a project rule or
   linter config requires it. The Severity Scale says so in all three
   copies.
+- **`plan.md` is fixed once the plan is accepted.** Every later
+  change goes in `context.md`: a product decision or a scope addition
+  the user accepts as a decision record, and scope creep and unplanned
+  work the task doesn't take on, and out-of-scope items that need
+  attention, under `## Plan Changes`. `finding-triage` reads as
+  scope only the decision records made before ship mode's review
+  cutoff, and the issue as it read at that cutoff, so neither the
+  author nor an issue edit can move scope mid-review.
 - **Review findings are tracked in the task files.** The fix loop
-  writes an AUDIT entry in `context.md` per round and one line per
-  finding under `## Review Fixes` in `tasks.md`. `finding-triage` does
-  not read those as scope, so recording a finding cannot make it in
-  scope; the rest of `plan.md` and `tasks.md` stays frozen during
-  triage.
+  writes an AUDIT entry in `context.md` per round, one line per
+  must-fix or contained finding under `## Review Fixes` in `tasks.md`,
+  and a `## Plan Changes` entry per not-contained one. `finding-triage`
+  does not read those as scope, so recording a finding cannot make it in
+  scope; the rest of `tasks.md` stays frozen during triage, except a
+  `## Release Steps` entry a fix needs.
 - **Tests are never weakened to pass a gate.** No deleting, skipping,
   or loosening a test; a test believed wrong is a question for the
   user.
