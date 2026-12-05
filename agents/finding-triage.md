@@ -234,7 +234,10 @@ fix), decide whether the fix is **contained**. All three tests must pass:
   asked for, measured against the issue, the task plan, the decision
   records made before the review cutoff, and the request. A defect in
   the requested behavior is in scope even when the fix touches code
-  the branch never changed. Behavior the issue, the tasks and those
+  the branch never changed. So is a missing security control
+  in code the branch adds or changes (validation, authorization, a
+  bound on input size): a defect in the requested behavior, not a new
+  requirement. Behavior the issue, the tasks and those
   decision records never captured — a new requirement, flow, or
   user-facing step — is out of scope, however small. So is a fix that
   would reverse behavior one of those sources settled: the decided
