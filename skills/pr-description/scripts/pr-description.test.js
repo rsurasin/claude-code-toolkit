@@ -838,9 +838,227 @@ test('verify-risk-level main(): CLI entry point handles flags, body-file, and er
     fs.writeFileSync(bodyPath, buildPrBody());
     assert.equal(verifyRiskMain(['--body-file', bodyPath]), 0);
 
-    const mismatchPath = path.join(tmp, 'bad.md');
-    fs.writeFileSync(mismatchPath, buildPrBody({ riskLevel: 'CRITICAL' }));
-    assert.equal(verifyRiskMain(['--body-file', mismatchPath]), 1);
+    // Risk level is a floor: stating a higher level (CRITICAL on a LOW PR) passes
+    const higherPath = path.join(tmp, 'higher.md');
+    fs.writeFileSync(higherPath, buildPrBody({ riskLevel: 'CRITICAL' }));
+    assert.equal(verifyRiskMain(['--body-file', higherPath]), 0);
+
+    // Stating a level below the rubric floor (MEDIUM when Tests NOT RUN -> HIGH) fails
+    const lowerPath = path.join(tmp, 'lower.md');
+    fs.writeFileSync(
+      lowerPath,
+      buildPrBody({ riskLevel: 'MEDIUM', gates: allPassGates({ Tests: 'NOT RUN' }) })
+    );
+    assert.equal(verifyRiskMain(['--body-file', lowerPath]), 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('computeRiskLevel: one-way door with all dimensions NOT RUN is HIGH (unverified), not CRITICAL', () => {
+  const allNotRun = {
+    Tests: 'NOT RUN',
+    'Runtime verification': 'NOT RUN',
+    'Code review': 'NOT RUN',
+    'Code review (built-in)': 'NOT RUN',
+    Security: 'NOT RUN',
+    'Security (built-in)': 'NOT RUN',
+    Performance: 'NOT RUN',
+    Docs: 'NOT RUN',
+  };
+  const res = computeRiskLevel({ reversibility: 'one-way', gates: allNotRun });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'HIGH (unverified)');
+
+  // Partial verification (some PASS, some NOT RUN) on a one-way door is still CRITICAL
+  const partial = computeRiskLevel({
+    reversibility: 'one-way',
+    gates: { ...allNotRun, Tests: 'PASS' },
+  });
+  assert.equal(partial.level, 'CRITICAL');
+
+  // Skipped gates on a one-way door is still CRITICAL
+  const skipped = computeRiskLevel({
+    reversibility: 'one-way',
+    gates: allNotRun,
+    skippedGates: true,
+  });
+  assert.equal(skipped.level, 'CRITICAL');
+});
+
+test('checkPrBody: allows higher stated risk level and rejects dropped HIGH qualifiers', () => {
+  const higher = buildPrBody({
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({ Docs: 'NOT RUN' }),
+    needsHumanReview: 'Docs gate is NOT RUN',
+  });
+  const resHigher = checkPrBody(higher, { repoDir: os.tmpdir() });
+  assert.equal(resHigher.ok, true, `Unexpected errors: ${resHigher.errors.join('; ')}`);
+
+  // Floor is HIGH (findings, unverified); stating only HIGH (unverified) drops `findings`
+  const droppedQual = buildPrBody({
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({ Tests: 'NOT RUN', 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Tests NOT RUN and unresolved MEDIUM finding',
+    unresolved:
+      '- [MEDIUM] (code-reviewer) `src/a.js:1` — bug — not contained: scope — out of scope for #1',
+  });
+  const resDropped = checkPrBody(droppedQual, { repoDir: os.tmpdir() });
+  assert.equal(resDropped.ok, false);
+  assert.ok(resDropped.errors.some((e) => /below the rubric floor/.test(e)));
+});
+
+test('scanForSecrets: catches non-word-boundary tokens, skips .env.*.example, allows Bearer prose & redacted Set-Cookie', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-patterns-'));
+  try {
+    fs.writeFileSync(path.join(tmp, '.env.local.example'), 'API_SECRET=example_value_999999\n');
+
+    // .env.local.example must be skipped; Bearer prose and redacted Set-Cookie must pass
+    const cleanBody = buildPrBody({
+      changes: '**New behavior:** Adds Bearer token support and Bearer auth header parsing.',
+      output: [
+        '```console',
+        'Set-Cookie: session=<redacted>; HttpOnly; Path=/',
+        'Cookie: sid=<redacted>',
+        'example_value_999999',
+        '```',
+      ].join('\n'),
+    });
+    assert.deepEqual(scanForSecrets(cleanBody, tmp), []);
+
+    // Unredacted Set-Cookie must fail
+    const badCookie = buildPrBody({
+      output: '```console\nSet-Cookie: session=real_session_987654; HttpOnly\n```',
+    });
+    assert.ok(scanForSecrets(badCookie, null).length >= 1);
+
+    // Non-word-boundary prefixed secrets must be caught
+    const boundaryLeaks = [
+      '\\nghp_1234567890abcdef',
+      'token%3Dghp_1234567890abcdef',
+      'MY_TOKEN_ghp_1234567890abcdef',
+      'url?k=AKIAIOSFODNN7EXAMPLE',
+      'key%3Dsk-1234567890abcdef',
+    ];
+    for (const sample of boundaryLeaks) {
+      const issues = scanForSecrets(buildPrBody({ output: `\`\`\`\n${sample}\n\`\`\`` }), null);
+      assert.ok(issues.length >= 1, `Expected pattern match for: ${sample}`);
+    }
+
+    // Ordinary words containing "sk-" must NOT false-positive
+    const safeWords = buildPrBody({
+      changes: '**New behavior:** Added disk-image and task-runner support.',
+    });
+    assert.deepEqual(scanForSecrets(safeWords, null), []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkPrBody: never echoes raw body text containing secrets in malformed-line error messages', () => {
+  const secret = 'TOP_SECRET_LEAK_TOKEN_XYZ987';
+  const malformed = buildPrBody({
+    reversibility: `custom ${secret}`,
+    simplify: `weird ${secret}`,
+    unresolved: `not-a-bullet ${secret}`,
+  });
+  const res = checkPrBody(malformed, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  for (const err of res.errors) {
+    assert.ok(!err.includes(secret), `Error message leaked raw body text: ${err}`);
+  }
+});
+
+test('checkPrBody: stops Unresolved findings at blank line, supports --outside-ship-mode, Runtime ISSUES (LOW), and .claude/dev-setup.md', () => {
+  // Existing `- [LOW]` finding after a blank line must NOT be parsed as an unresolved finding
+  const withExistingAfterBlank = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM finding',
+    unresolved: [
+      '- [MEDIUM] (code-reviewer) `src/a.js:1` — bug — not contained: scope — out of scope for #1',
+      '',
+      '- [LOW] (perf-audit) `src/old.js:5` — pre-existing allocation (tracked in #9)',
+    ].join('\n'),
+  });
+  const resExisting = checkPrBody(withExistingAfterBlank, { repoDir: os.tmpdir() });
+  assert.equal(resExisting.ok, true, `Unexpected errors: ${resExisting.errors.join('; ')}`);
+
+  // --outside-ship-mode skips ship-mode Risk table <-> Unresolved exact-match and fix-loop reasons
+  const standalone = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Code review reported a MEDIUM finding',
+    unresolved: '- [MEDIUM] (code-reviewer) `src/a.js:1` — standalone summary without fix-loop tag',
+  });
+  assert.equal(checkPrBody(standalone, { repoDir: os.tmpdir(), outsideShipMode: true }).ok, true);
+  assert.equal(checkPrBody(standalone, { repoDir: os.tmpdir(), outsideShipMode: false }).ok, false);
+
+  // Runtime verification ISSUES (LOW) does NOT force Needs human review or label
+  const runtimeLow = buildPrBody({
+    riskLevel: 'MEDIUM',
+    gates: allPassGates({ 'Runtime verification': 'ISSUES (LOW)' }),
+    needsHumanReview: 'nothing beyond a normal review',
+  });
+  const resRuntimeLow = checkPrBody(runtimeLow, { repoDir: os.tmpdir() });
+  assert.equal(resRuntimeLow.ok, true, `Unexpected errors: ${resRuntimeLow.errors.join('; ')}`);
+  assert.equal(resRuntimeLow.needsHumanReviewLabel, false);
+
+  // .claude/dev-setup.md must NOT trigger dev-tasks leak
+  const devSetup = buildPrBody({
+    needsHumanReview: 'Updated `.claude/dev-setup.md` with setup instructions',
+  });
+  const resDevSetup = checkPrBody(devSetup, { repoDir: os.tmpdir() });
+  assert.equal(resDevSetup.ok, true, `Unexpected errors: ${resDevSetup.errors.join('; ')}`);
+  assert.equal(resDevSetup.needsHumanReviewLabel, true);
+});
+
+test('checkPrBody: supports --head for release ranges and validates expanded lint configs & required sections', () => {
+  assert.equal(isHarnessFile('.swiftlint.yml'), true);
+  assert.equal(isHarnessFile('.pre-commit-config.yaml'), true);
+  assert.equal(isHarnessFile('.clang-tidy'), true);
+
+  // Missing required section, missing Simplify pre-pass, missing New behavior
+  const incomplete = buildPrBody({ changes: '- Changed something without behavior lead.' })
+    .replace(/\*\*Simplify pre-pass:\*\*.*\n/, '')
+    .replace(/## Testing[\s\S]*?(?=## Screenshots)/, '');
+  const resIncomplete = checkPrBody(incomplete, { repoDir: os.tmpdir() });
+  assert.equal(resIncomplete.ok, false);
+  assert.ok(resIncomplete.errors.some((e) => /Missing required section: `## Testing`/.test(e)));
+  assert.ok(resIncomplete.errors.some((e) => /Missing `\*\*Simplify pre-pass:\*\*`/.test(e)));
+  assert.ok(resIncomplete.errors.some((e) => /`## Changes` must lead with/.test(e)));
+
+  // --head diffs base...head rather than base...HEAD
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-head-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# root\n');
+    fs.writeFileSync(path.join(tmp, 'app.js'), '1;\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+
+    // Release branch `dev` only touches app.js (no harness change)
+    git(['checkout', '-b', 'dev']);
+    fs.writeFileSync(path.join(tmp, 'app.js'), '2;\n');
+    git(['add', 'app.js']);
+    git(['commit', '-m', 'feat: update app']);
+
+    // Local HEAD is on an unrelated feature branch that touched AGENTS.md
+    git(['checkout', '-b', 'feat/other']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# root\n- extra\n');
+    git(['add', 'AGENTS.md']);
+    git(['commit', '-m', 'docs: update agents']);
+
+    const releaseBody = buildPrBody({ needsHumanReview: 'nothing beyond a normal review' });
+    // Diffing main...HEAD demands AGENTS.md, but diffing main...dev does not!
+    assert.equal(checkPrBody(releaseBody, { repoDir: tmp, baseBranch: 'main' }).ok, false);
+    assert.equal(
+      checkPrBody(releaseBody, { repoDir: tmp, baseBranch: 'main', headRef: 'dev' }).ok,
+      true
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

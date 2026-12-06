@@ -15,12 +15,7 @@ const {
 
 const SECRET_KEY_RE = /(TOKEN|KEY|SECRET|PASS|AUTH|DSN)/i;
 
-const SKIP_ENV_FILES = new Set([
-  '.env.example',
-  '.env.sample',
-  '.env.template',
-  '.env.dist',
-]);
+const SKIP_ENV_FILE_RE = /^\.env(?:\.[^.]+)*\.(?:example|sample|template|dist)$/i;
 
 const SKIP_DIRS = new Set([
   '.git',
@@ -51,21 +46,51 @@ const PLACEHOLDER_VALUE_RE =
 const COMMON_DEV_VALUE_RE =
   /^(?:test|testing|postgres|postgresql|password|secret|localhost|local|dev|development|admin|root|guest|12345678|123456789|1234567890)$/i;
 
+const BEARER_PROSE_WORDS = new Set([
+  'token',
+  'tokens',
+  'auth',
+  'authentication',
+  'authorization',
+  'header',
+  'headers',
+  'scheme',
+  'schemes',
+  'flow',
+  'support',
+  'format',
+  'prefix',
+  'middleware',
+  'check',
+  'checks',
+  'credential',
+  'credentials',
+  'access',
+  'string',
+  'value',
+  'based',
+]);
+
 const SECRET_PATTERNS = [
-  { name: 'Stripe secret key (sk_live_/sk_test_)', re: /\bsk_(?:live|test)_[A-Za-z0-9_-]{6,}\b/ },
-  { name: 'OpenAI-style secret key (sk-)', re: /\bsk-[A-Za-z0-9_-]{6,}\b/ },
-  { name: 'GitHub token (ghp_/gho_/ghu_/ghs_/ghr_)', re: /\bgh[pousr]_[A-Za-z0-9]{10,}\b/ },
-  { name: 'GitHub fine-grained PAT (github_pat_)', re: /\bgithub_pat_[A-Za-z0-9_]{10,}\b/ },
-  { name: 'GitLab PAT (glpat-)', re: /\bglpat-[A-Za-z0-9_-]{8,}\b/ },
-  { name: 'Slack token (xox*)', re: /\bxox[a-z]-[A-Za-z0-9-]{8,}\b/ },
-  { name: 'Google API key (AIza)', re: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
-  { name: 'AWS access key (AKIA)', re: /\bAKIA[0-9A-Z]{16}\b/ },
-  { name: 'JWT (eyJ...)', re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?\b/ },
+  { name: 'Stripe secret key (sk_live_/sk_test_)', re: /sk_(?:live|test)_[A-Za-z0-9_-]{6,}/ },
+  {
+    name: 'OpenAI-style secret key (sk-)',
+    re: /(?:^|[^a-zA-Z]|\\n|%[0-9a-fA-F]{2})sk-[A-Za-z0-9_-]{6,}/,
+  },
+  { name: 'GitHub token (ghp_/gho_/ghu_/ghs_/ghr_)', re: /gh[pousr]_[A-Za-z0-9]{10,}/ },
+  { name: 'GitHub fine-grained PAT (github_pat_)', re: /github_pat_[A-Za-z0-9_]{10,}/ },
+  { name: 'GitLab PAT (glpat-)', re: /glpat-[A-Za-z0-9_-]{8,}/ },
+  { name: 'Slack token (xox*)', re: /xox[a-z]-[A-Za-z0-9-]{8,}/ },
+  { name: 'Google API key (AIza)', re: /AIza[0-9A-Za-z_-]{20,}/ },
+  { name: 'AWS access key (AKIA)', re: /AKIA[0-9A-Z]{16}/ },
+  { name: 'JWT (eyJ...)', re: /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?/ },
   {
     name: 'Private key block (-----BEGIN)',
     re: /-----BEGIN\s+(?:[A-Z0-9 ]+\s+)?PRIVATE KEY(?:\s+BLOCK)?-----/,
   },
 ];
+
+const DEV_TASKS_LEAK_RE = /\.claude\/dev(?:\/|(?=$|[\s"'`),.:;!?\]}]))/;
 
 const SOURCE_TO_GATE = {
   'code-reviewer': 'Code review',
@@ -155,6 +180,15 @@ function isHarnessFile(relPath) {
     /^\.rubocop\.ya?ml$/.test(base) ||
     /^\.golangci\.(?:ya?ml|toml)$/.test(base) ||
     /^\.?rustfmt\.toml$/.test(base) ||
+    /^\.?clippy\.toml$/.test(base) ||
+    /^\.swiftlint\.ya?ml$/.test(base) ||
+    /^\.pre-commit-config\.ya?ml$/.test(base) ||
+    /^\.clang-(?:tidy|format)$/.test(base) ||
+    /^\.yamllint(?:\.[^.]+)?$/.test(base) ||
+    /^\.hadolint\.ya?ml$/.test(base) ||
+    /^detekt\.ya?ml$/.test(base) ||
+    /^phpcs\.xml(?:\.dist)?$/.test(base) ||
+    /^phpstan\.neon(?:\.dist)?$/.test(base) ||
     /^\.shellcheckrc$/.test(base) ||
     /^\.markdownlint(?:\..+)?$/.test(base) ||
     /^\.stylelintrc(?:\..+)?$/.test(base) ||
@@ -190,7 +224,7 @@ function findEnvFiles(repoDir, maxDepth = 4) {
         walk(full, depth + 1);
       } else if (entry.isFile() || entry.isSymbolicLink()) {
         if (entry.name === '.env' || entry.name.startsWith('.env.') || entry.name === '.envrc') {
-          if (SKIP_ENV_FILES.has(entry.name.toLowerCase())) continue;
+          if (SKIP_ENV_FILE_RE.test(entry.name)) continue;
           if (entry.isSymbolicLink()) {
             try {
               if (!fs.statSync(full).isFile()) continue;
@@ -362,10 +396,12 @@ function scanForSecrets(markdown, repoDir) {
       }
     }
 
-    // Bearer <token> (case-insensitive)
+    // Bearer <token> (case-insensitive; ignore ordinary prose like "Bearer token support")
     const bearerMatches = line.matchAll(/\bBearer\s+([^\s"'`,;]+)/gi);
     let bearerHitOnLine = false;
     for (const m of bearerMatches) {
+      const cleaned = m[1].trim().replace(/^["'`]|["'`,;.)]+$/g, '');
+      if (BEARER_PROSE_WORDS.has(cleaned.toLowerCase())) continue;
       if (!isPlaceholderToken(m[1])) {
         issues.push(`Secret pattern (line ${lineNo}): unredacted Bearer token`);
         bearerHitOnLine = true;
@@ -386,7 +422,27 @@ function scanForSecrets(markdown, repoDir) {
     );
     for (const headerMatch of headerMatches) {
       const headerName = headerMatch[1];
+      const lowerHeader = headerName.toLowerCase();
       const val = headerMatch[2].trim();
+
+      if (lowerHeader === 'set-cookie' || lowerHeader === 'cookie') {
+        const segments = val.split(';').map((s) => s.trim()).filter(Boolean);
+        // Set-Cookie defines one cookie in segment 0 followed by attributes;
+        // Cookie carries one or more `name=value` pairs.
+        const pairsToCheck = lowerHeader === 'set-cookie' ? segments.slice(0, 1) : segments;
+        for (const seg of pairsToCheck) {
+          const eqIdx = seg.indexOf('=');
+          const cookieVal = eqIdx === -1 ? seg : seg.slice(eqIdx + 1).trim();
+          if (cookieVal && !isPlaceholderToken(cookieVal)) {
+            issues.push(
+              `Secret pattern (line ${lineNo}): unredacted ${headerName} header value`
+            );
+            break;
+          }
+        }
+        continue;
+      }
+
       const parts = val.split(/\s+/);
       const firstToken = parts[0] || '';
       const secondToken = parts[1] || '';
@@ -448,12 +504,13 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
   }
 
   const bulletLines = [];
-  for (const l of lines) {
+  for (let idx = 0; idx < lines.length; idx++) {
+    const l = lines[idx];
     if (/^(?:-|\*)\s+/.test(l)) {
       bulletLines.push(l);
     } else {
       errors.push(
-        `\`### Unresolved findings\` contains non-bullet line inside the findings list (separate free-form reviewer notes with a blank line): "${l}"`
+        `\`### Unresolved findings\` entry #${idx + 1} is not a bullet line (separate free-form reviewer notes with a blank line)`
       );
     }
   }
@@ -464,7 +521,9 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
     return { entries, isNone, isNotTriaged, errors };
   }
 
-  for (const line of bulletLines) {
+  for (let idx = 0; idx < bulletLines.length; idx++) {
+    const line = bulletLines[idx];
+    const entryLabel = `Unresolved findings entry #${idx + 1}`;
     if (/^(?:-|\*)\s+not triaged:/i.test(line)) {
       isNotTriaged = true;
       if (bulletLines.length > 1) {
@@ -478,7 +537,7 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
     const m = line.match(/^(?:-|\*)\s+\[(CRITICAL|HIGH|MEDIUM|LOW)\]\s+\(([^)\n]+)\)\s*(.*)$/);
     if (!m) {
       errors.push(
-        `Invalid Unresolved findings entry format (expected "- [SEVERITY] (sources) ..."): "${line}"`
+        `Invalid ${entryLabel} format (expected "- [SEVERITY] (sources) ...")`
       );
       continue;
     }
@@ -491,12 +550,12 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
     const rest = m[3];
 
     if (sources.length === 0) {
-      errors.push(`Unresolved finding has empty source list: "${line}"`);
+      errors.push(`${entryLabel} has empty source list`);
     }
     for (const src of sources) {
       if (!Object.prototype.hasOwnProperty.call(SOURCE_TO_GATE, src)) {
         errors.push(
-          `Unresolved finding names unknown source "${src}" (expected one of: ${Object.keys(SOURCE_TO_GATE).join(', ')}): "${line}"`
+          `${entryLabel} names unknown source "${src}" (expected one of: ${Object.keys(SOURCE_TO_GATE).join(', ')})`
         );
       }
     }
@@ -512,25 +571,25 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
         )
       ) {
         errors.push(
-          `Unresolved security finding must use only the neutral wording "security finding, details shared privately" after sources: "${line}"`
+          `${entryLabel} (security) must use only the neutral wording "security finding, details shared privately" after sources`
         );
       }
       // Must not expose file:line or path
       if (/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+/.test(rest)) {
         errors.push(
-          `Unresolved security finding exposes file:line location in PR body (keep location private): "${line}"`
+          `${entryLabel} (security) exposes file:line location in PR body (keep location private)`
         );
       }
       // Must not include triage reason (which can name the class)
       if (ALLOWED_UNRESOLVED_REASON_RE.test(rest)) {
         errors.push(
-          `Unresolved security finding includes an unfixed reason in PR body (keep reason in ship report only): "${line}"`
+          `${entryLabel} (security) includes an unfixed reason in PR body (keep reason in ship report only)`
         );
       }
-    } else {
+    } else if (!options.outsideShipMode) {
       if (!ALLOWED_UNRESOLVED_REASON_RE.test(rest)) {
         errors.push(
-          `Unresolved finding is missing a valid fix-loop reason: "${line}"`
+          `${entryLabel} is missing a valid fix-loop reason`
         );
       }
     }
@@ -573,13 +632,21 @@ function extractNeedsHumanReview(markdown) {
 }
 
 /**
- * Get changed harness files from git diff <base>...HEAD.
+ * Get changed harness files from git diff <base>...<head>.
  */
-function getChangedHarnessFiles(repoDir, baseBranch) {
+function getChangedHarnessFiles(repoDir, baseBranch, headRef = 'HEAD') {
   if (!baseBranch) return [];
+  const targetHead = headRef || 'HEAD';
   const out = execFileSync(
     'git',
-    ['diff', '--name-only', '--no-renames', '-z', '--end-of-options', `${baseBranch}...HEAD`],
+    [
+      'diff',
+      '--name-only',
+      '--no-renames',
+      '-z',
+      '--end-of-options',
+      `${baseBranch}...${targetHead}`,
+    ],
     { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
   return out
@@ -611,7 +678,7 @@ function checkPrBody(markdown, options = {}) {
   // 2. Zero .claude/dev/ trace
   const lines = markdown.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
-    if (/\.claude\/dev(?:\/|\b)/.test(lines[i])) {
+    if (DEV_TASKS_LEAK_RE.test(lines[i])) {
       errors.push(
         `Dev-tasks leak (line ${i + 1}): PR description must carry zero trace of .claude/dev/`
       );
@@ -644,7 +711,7 @@ function checkPrBody(markdown, options = {}) {
     const simplifyText = simplifyMatch[1].trim();
     if (!/^(?:Ran|Skipped|N\/A|Not run)\s*(?:—|--|-)/i.test(simplifyText)) {
       errors.push(
-        `Invalid Simplify pre-pass format: "${simplifyText}" (expected "Ran — ...", "Skipped — ...", "N/A — ...", or "Not run — ...")`
+        'Invalid Simplify pre-pass format (expected "Ran — ...", "Skipped — ...", "N/A — ...", or "Not run — ...")'
       );
     }
   }
@@ -683,11 +750,12 @@ function checkPrBody(markdown, options = {}) {
   const unresSection = extractSection(markdown, 3, 'Unresolved findings');
   const unres = parseAndCheckUnresolved(unresSection, {
     triageFailed: options.triageFailed,
+    outsideShipMode: options.outsideShipMode,
   });
   errors.push(...unres.errors);
 
-  // 10. Risk table <-> Unresolved findings agreement (reviewing gates)
-  if (!unres.isNotTriaged && riskComputed.ok) {
+  // 10. Risk table <-> Unresolved findings agreement (reviewing gates; ship mode only)
+  if (!options.outsideShipMode && !unres.isNotTriaged && riskComputed.ok) {
     const highestByGate = {};
     for (const entry of unres.entries) {
       for (const src of entry.sources) {
@@ -733,8 +801,6 @@ function checkPrBody(markdown, options = {}) {
         needsHumanReasons.push(`gate "${dim}" is ${val}`);
       } else if (dim === 'Tests' && /^ISSUES\b/.test(val)) {
         needsHumanReasons.push(`Tests gate is ${val}`);
-      } else if (dim === 'Runtime verification' && /^ISSUES\b/.test(val)) {
-        needsHumanReasons.push(`Runtime verification gate is ${val}`);
       } else if (/^ISSUES\s*\((MEDIUM|HIGH|CRITICAL)\)$/.test(val)) {
         needsHumanReasons.push(`gate "${dim}" is ${val}`);
       }
@@ -774,7 +840,11 @@ function checkPrBody(markdown, options = {}) {
       );
     } else {
       try {
-        changedHarnessFiles = getChangedHarnessFiles(repoDir, options.baseBranch);
+        changedHarnessFiles = getChangedHarnessFiles(
+          repoDir,
+          options.baseBranch,
+          options.headRef
+        );
       } catch (err) {
         errors.push(`Could not diff against base "${options.baseBranch}": ${err.message}`);
       }
@@ -811,6 +881,7 @@ function parseCliArgs(argv) {
     bodyFile: null,
     repoDir: null,
     baseBranch: null,
+    headRef: 'HEAD',
     triageFailed: false,
     json: false,
     help: false,
@@ -829,6 +900,8 @@ function parseCliArgs(argv) {
       opts.repoDir = argv[++i];
     } else if (arg === '--base') {
       opts.baseBranch = argv[++i];
+    } else if (arg === '--head') {
+      opts.headRef = argv[++i];
     } else if (Object.prototype.hasOwnProperty.call(RISK_FLAGS, arg)) {
       opts[RISK_FLAGS[arg]] = true;
     } else if (arg === '--triage-failed') {
@@ -846,8 +919,9 @@ function printHelp() {
 
 Options:
   --body-file <path>             Path to the drafted PR description file (required)
-  --repo <dir>                   Repo root to scan .env* files and git diff (default: cwd)
+  --repo <dir>                   Repo root to scan .env* files and git diff (default: git top-level)
   --base <ref>                   Base branch for checking changed harness files on Needs human review
+  --head <ref>                   Head ref for the diff range <base>...<head> (default: HEAD)
   --failing-tests                Failing tests present (CRITICAL floor)
   --skipped-gates                User chose to skip gates in ship mode (CRITICAL floor)
   --serious-perf-regression      Serious performance regression (CRITICAL floor)

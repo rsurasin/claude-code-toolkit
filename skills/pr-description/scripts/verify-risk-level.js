@@ -40,6 +40,35 @@ const VALID_RISK_LEVELS = new Set([
   'CRITICAL',
 ]);
 
+const RISK_TIER = {
+  LOW: 1,
+  MEDIUM: 2,
+  'HIGH (unverified)': 3,
+  'HIGH (findings)': 3,
+  'HIGH (findings, unverified)': 3,
+  CRITICAL: 4,
+};
+
+/**
+ * Return true if statedLevel satisfies (is equal to or strictly higher than)
+ * the computed rubric floor. At the HIGH tier, statedLevel must retain every
+ * cause (findings / unverified) required by the floor.
+ */
+function meetsRiskFloor(statedLevel, floorLevel) {
+  if (!VALID_RISK_LEVELS.has(statedLevel) || !VALID_RISK_LEVELS.has(floorLevel)) {
+    return false;
+  }
+  const statedTier = RISK_TIER[statedLevel];
+  const floorTier = RISK_TIER[floorLevel];
+  if (statedTier > floorTier) return true;
+  if (statedTier < floorTier) return false;
+  if (floorTier === 3) {
+    if (floorLevel.includes('findings') && !statedLevel.includes('findings')) return false;
+    if (floorLevel.includes('unverified') && !statedLevel.includes('unverified')) return false;
+  }
+  return true;
+}
+
 /**
  * Parse a normalized gate result string.
  * Allowed: PASS, NOT RUN, N/A (built-in only), ISSUES (LOW|MEDIUM|HIGH|CRITICAL).
@@ -75,7 +104,7 @@ function parseResult(raw, dimension) {
   }
   return {
     valid: false,
-    error: `Invalid result "${trimmed}" for "${dimension}" (expected PASS, ISSUES (LOW|MEDIUM|HIGH|CRITICAL), NOT RUN${BUILTIN_DIMENSIONS.has(dimension) ? ', or N/A' : ''})`,
+    error: `Invalid result for "${dimension}" (expected PASS, ISSUES (LOW|MEDIUM|HIGH|CRITICAL), NOT RUN${BUILTIN_DIMENSIONS.has(dimension) ? ', or N/A' : ''})`,
   };
 }
 
@@ -144,6 +173,7 @@ function computeRiskLevel(input) {
 
   const gapDims = DIMENSIONS.filter(isGap);
   const anyGap = gapDims.length > 0;
+  const allNotRun = DIMENSIONS.every((d) => parsed[d].status === 'NOT RUN');
   const testsGap = isGap('Tests');
   const securityGap = isGap('Security');
   const bothCodeReviewsGap = isGap('Code review') && isGap('Code review (built-in)');
@@ -178,6 +208,9 @@ function computeRiskLevel(input) {
   const floors = [];
   const oneWay = rev === 'one-way';
 
+  const oneWayNoEvidence = oneWay && allNotRun && !hasAnyFinding;
+  const oneWayCritical = oneWay && (anyGap || hasAnyFinding) && !oneWayNoEvidence;
+
   if (input.skippedGates) floors.push('gates skipped in ship mode -> CRITICAL');
   if (testsFailing) floors.push('failing tests -> CRITICAL');
   if (hasCriticalInTable || hasCriticalInExtra) floors.push('introduced CRITICAL finding -> CRITICAL');
@@ -185,8 +218,11 @@ function computeRiskLevel(input) {
   if (input.outsideShipMode && input.existingCriticalSecurity) {
     floors.push('CRITICAL security finding outside ship mode -> CRITICAL');
   }
-  if (oneWay && (anyGap || hasAnyFinding)) {
+  if (oneWayCritical) {
     floors.push('one-way door combined with gaps or findings -> CRITICAL');
+  }
+  if (oneWayNoEvidence) {
+    floors.push('one-way door with all dimensions NOT RUN (no verification evidence) -> HIGH (unverified)');
   }
   if (oneWay && !anyGap && !hasAnyFinding) {
     floors.push('one-way door with clean checks -> HIGH (unverified)');
@@ -208,7 +244,7 @@ function computeRiskLevel(input) {
   if (
     input.skippedGates ||
     hasCriticalFinding ||
-    (oneWay && (anyGap || hasAnyFinding))
+    oneWayCritical
   ) {
     level = 'CRITICAL';
   } else {
@@ -244,45 +280,19 @@ function extractUnresolvedBlockLines(sectionText) {
   while (i < rawLines.length && rawLines[i].trim() === '') i++;
   if (i >= rawLines.length) return [];
 
-  const first = rawLines[i].trim();
   const isBullet = (s) => /^(?:-|\*)\s+/.test(s);
-  const isFindingStart = (s) =>
-    /^(?:-|\*)\s+(?:\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]|not triaged:)/i.test(s);
 
-  const pushOrJoin = (out, trimmed) => {
+  // Treat `### Unresolved findings` as a tight list ending at the first blank
+  // line so a following existing-findings block or free-form notes paragraph
+  // (even with `- [SEV]` bullets) is never miscounted as unresolved.
+  const out = [];
+  while (i < rawLines.length && rawLines[i].trim() !== '') {
+    const trimmed = rawLines[i].trim();
     if (!isBullet(trimmed) && out.length > 0 && isBullet(out[out.length - 1])) {
       out[out.length - 1] += ` ${trimmed}`;
     } else {
       out.push(trimmed);
     }
-  };
-
-  // If the section opens with "None" or a single "not triaged" line, collect up
-  // to the first blank line; anything after a blank line is free-form notes.
-  if (/^none\.?$/i.test(first) || /^(?:-|\*)\s+not triaged:/i.test(first)) {
-    const out = [];
-    while (i < rawLines.length && rawLines[i].trim() !== '') {
-      pushOrJoin(out, rawLines[i].trim());
-      i++;
-    }
-    return out;
-  }
-
-  // Otherwise collect finding lines; at a blank line, continue only if the next
-  // non-blank line starts another finding bullet.
-  const out = [];
-  while (i < rawLines.length) {
-    const trimmed = rawLines[i].trim();
-    if (trimmed === '') {
-      let next = i + 1;
-      while (next < rawLines.length && rawLines[next].trim() === '') next++;
-      if (next < rawLines.length && isFindingStart(rawLines[next].trim())) {
-        i = next;
-        continue;
-      }
-      break;
-    }
-    pushOrJoin(out, trimmed);
     i++;
   }
   return out;
@@ -302,7 +312,7 @@ function parsePrBodyRisk(markdown) {
     errors.push('Missing `**Risk Level: <LEVEL>**` line');
   } else if (!VALID_RISK_LEVELS.has(statedLevel)) {
     errors.push(
-      `Invalid Risk Level "${statedLevel}" (expected one of: ${[...VALID_RISK_LEVELS].join(', ')})`
+      `Invalid Risk Level (expected one of: ${[...VALID_RISK_LEVELS].join(', ')})`
     );
   }
 
@@ -319,7 +329,7 @@ function parsePrBodyRisk(markdown) {
       reversibility = 'one-way';
     } else {
       errors.push(
-        `Could not determine reversibility from "${revText}" (must start with "Two-way door" or "One-way door")`
+        'Could not determine reversibility (line must start with "Two-way door" or "One-way door")'
       );
     }
   }
@@ -389,9 +399,14 @@ function verifyPrBodyRisk(markdown, flags = {}) {
   // parsePrBodyRisk already reported a missing or unreadable Reversibility line.
   const skip = parsed.reversibility === null ? reversibilityError(null) : null;
   const errors = [...parsed.errors, ...computed.errors.filter((e) => e !== skip)];
-  if (computed.ok && parsed.statedLevel && parsed.statedLevel !== computed.level) {
+  if (
+    computed.ok &&
+    parsed.statedLevel &&
+    VALID_RISK_LEVELS.has(parsed.statedLevel) &&
+    !meetsRiskFloor(parsed.statedLevel, computed.level)
+  ) {
     errors.push(
-      `Risk Level mismatch: PR states "${parsed.statedLevel}", rubric computes "${computed.level}"`
+      `Risk Level mismatch: PR states "${parsed.statedLevel}", which is below the rubric floor "${computed.level}"`
     );
   }
   return { parsed, computed, errors };
@@ -544,6 +559,7 @@ module.exports = {
   VALID_RISK_LEVELS,
   RISK_FLAGS,
   parseResult,
+  meetsRiskFloor,
   computeRiskLevel,
   extractSection,
   extractUnresolvedBlockLines,
