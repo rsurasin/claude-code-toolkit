@@ -11,6 +11,8 @@ tools:
   - Grep
   - Glob
   - Bash
+  - WebSearch
+  - WebFetch
 ---
 
 # Debugger Agent
@@ -64,7 +66,12 @@ Restate the problem clearly:
 
 ### Step 3: Form Hypotheses
 
-Search the web to see if error is a common and already solved.
+If the error comes from a third-party library or framework, or is an unfamiliar
+runtime error, use `WebSearch` (and `WebFetch` for relevant docs or issues) to
+check whether it is a known, already-solved problem. Skip web search for
+purely internal project logic, and skip it gracefully if offline or the web
+tools are unavailable — never fall back to ad-hoc `curl` or network commands
+via `Bash`.
 
 Generate 2-4 hypotheses ranked by likelihood. For each:
 - State the hypothesis clearly
