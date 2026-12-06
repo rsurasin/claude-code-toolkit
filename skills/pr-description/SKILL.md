@@ -38,8 +38,9 @@ understand what changed, why, how risky it is, and how to verify it.
    - Closing keywords only fire when the PR merges into the default branch;
      for another base, `Closes #N` still documents intent but won't auto-close.
 6. Generate the description, write it to a temp file (or the requested
-   output path), and verify it with the bundled script in this skill's
-   directory (`<skill-dir>` is the directory holding this `SKILL.md`):
+   output path), and if `node` is available, verify it with the bundled
+   script in this skill's directory (`<skill-dir>` is the directory
+   holding this `SKILL.md`):
 
    ```bash
    node <skill-dir>/scripts/check-pr-body.js --body-file <file> [--base <base>] [--outside-ship-mode]
@@ -50,7 +51,9 @@ understand what changed, why, how risky it is, and how to verify it.
    harness files on the `Needs human review` line, and
    `--triage-failed` / `--skipped-gates` / `--existing-critical-security`
    when those conditions apply. Fix every failure it reports and re-run
-   until it exits 0; delete any scratch temp file afterwards.
+   until it exits 0; delete any scratch temp file afterwards. (If `node`
+   is unavailable, verify the template sections, risk rubric, `grep -F -f`
+   secret scan, and `Needs human review` rules below by hand.)
 
 ## Bundled Scripts
 
@@ -314,10 +317,11 @@ edited out.
 
 The risk level is computed from two inputs: **reversibility** of the change
 and **verification evidence** from this session. Fill the evidence table from
-what actually ran — never from what should have run. Use
-`node <skill-dir>/scripts/verify-risk-level.js` (or `check-pr-body.js`,
-which calls it) to compute and verify the exact level and qualifier
-rather than doing the floor arithmetic by hand.
+what actually ran — never from what should have run. When `node` is
+available, use `node <skill-dir>/scripts/verify-risk-level.js` (or
+`check-pr-body.js`, which calls it) to compute and verify the exact
+level and qualifier alongside the floor rules below (when `node` is
+unavailable, apply the floor rules below directly).
 
 `NOT RUN` means the check exists but didn't run (no repo qa skill, a
 gate that errored or was skipped). `N/A` means a built-in skill isn't

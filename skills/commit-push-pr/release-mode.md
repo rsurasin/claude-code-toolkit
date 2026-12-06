@@ -193,8 +193,10 @@ saying why.
    it into a shell string. As in Ship Mode Step 5, write it to a
    description file outside the repo (e.g. with the Write tool), run
    `pr-description`'s `scripts/check-pr-body.js --body-file <description-file>`
-   and this skill's `scripts/ship-context.js flags` against that file,
-   and only then send it, with a fixed title that contains no PR text:
+   and this skill's `scripts/ship-context.js flags` against that file
+   (or fall back to the `pr-description` `grep -F -f` redaction scan and
+   Ship Mode Step 5 flag rules if `node` is unavailable), and only then
+   send it, with a fixed title that contains no PR text:
 
    ```bash
    # [--draft] and [--label …] are optional flags, decided by the two

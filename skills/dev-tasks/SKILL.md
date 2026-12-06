@@ -87,7 +87,8 @@ Categories (default set): `features/`, `refactors/`, `fixes/`, `chores/`, `resea
 
 - `<YYYY-MM-DD>` is the **folder creation date, set once and never changed**.
   Do not rename folders as time passes — the date records when the task began.
-  Get it with `date -u +%Y-%m-%d`.
+  Obtain it via `dev-tasks.js folder-path` (or `date -u +%Y-%m-%d` if
+  `node` is unavailable).
 - `<slug>` is a kebab-case description of the work (e.g. `datetime-package`).
 - When the work comes from a GitHub issue, insert `gh-<N>-` between the date
   and the slug: `<YYYY-MM-DD>-gh-<N>-<slug>`. The `gh-` prefix matters —
@@ -316,12 +317,15 @@ At every session start, even when resuming a different task, also surface
 pending release work:
 
 - Scan all task folders in one local call using the bundled script in
-  this skill's directory:
+  this skill's directory when `node` is available:
   `node <skill-dir>/scripts/dev-tasks.js status`
   (covers both the category layout and legacy flat folders, checks
   `.gitignore` coverage, validates each `Status:` line, extracts open
   `## Release Steps`, and reports each folder's pending `release PR open
-  (#N)`).
+  (#N)`). If `node` is unavailable, find open and unreleased folders with
+  `grep -rE --include=tasks.md '^Status: (PR open|merged to)' .claude/dev/`
+  and read each `merged to` folder's pending release PR with
+  `grep -oE 'release PR (open|closed) \(#[0-9]+\)' <folder>/context.md`.
 - List every folder whose status is still `merged to <base> (<sha>), not
   released`, with its base branch and open release steps, so work waiting
   on a release stays visible.
@@ -386,22 +390,24 @@ straight into the default branch. This section is the folder
 side of the release; the PR side lives in that skill.
 
 1. **Map each PR in the release to its folder** using the bundled
-   script in this skill's directory (pass a JSON array of
-   `{ number, title, headRefName, closesIssues }` objects via
-   `--prs-json <file|-> --integration <branch>`):
+   script in this skill's directory when `node` is available (pass a
+   JSON array of `{ number, title, headRefName, closesIssues }` objects
+   via `--prs-json <file|-> --integration <branch>`):
 
    ```bash
    node <skill-dir>/scripts/dev-tasks.js map-prs --prs-json <file> --integration <branch>
    ```
 
-   It applies the exact priority order: `gh-<N>-` in the PR's branch
-   name matches `<YYYY-MM-DD>-gh-<N>-<slug>`; else a same-repo issue
-   the PR closes matches a folder's `gh-<N>-`; else a folder whose
-   Session Log has `status: PR open (#<that PR>)` (ignoring
-   `gate fix: PR #N`). It also extracts each mapped folder's
-   `## Release Steps`, lists PRs with no folder ("no task folder,
+   Whether using the script or mapping by hand when `node` is
+   unavailable, apply this exact priority order: `gh-<N>-` in the PR's
+   branch name (`<type>/gh-<N>-<slug>`) matches the folder named
+   `<YYYY-MM-DD>-gh-<N>-<slug>`; else a same-repo issue the PR closes
+   matches a folder's `gh-<N>-`; else a folder whose Session Log has
+   `status: PR open (#<that PR>)` (back-references such as
+   `gate fix: PR #N` don't count). Extract each mapped folder's
+   `## Release Steps`, list PRs with no folder ("no task folder,
    release steps unknown") or multiple matches to ask the user about,
-   and reports any `merged to <integration> ..., not released` folder
+   and report any `merged to <integration> ..., not released` folder
    that no PR mapped to (for the user only, never in the PR text).
 2. **Gather** each mapped folder's `## Release Steps` and the issues its
    PR closes, for the release PR description.
@@ -451,7 +457,8 @@ Before ending a session or switching tasks:
 - Never delete session log entries — they're a breadcrumb trail
 - Timestamp session notes (`context.md`) and completed tasks (`tasks.md`) in **UTC
   ISO 8601** (e.g. `2026-06-28T14:30:00Z`); obtain it with `date -u +%Y-%m-%dT%H:%M:%SZ`,
-  and convert any relative dates to absolute. Folder date prefixes use `date -u +%Y-%m-%d`.
+  and convert any relative dates to absolute. Folder date prefixes come from
+  `dev-tasks.js folder-path` (or `date -u +%Y-%m-%d` when `node` is unavailable).
 - If the user says "catch me up" or "what were we working on", read the dev
   task files and summarize
 - `.claude/dev/` is gitignored (working notes, not project artifacts). The relationship
