@@ -65,15 +65,7 @@ function resolveRepoRoot(explicitRepoDir) {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
-    if (top) {
-      if (!fs.existsSync(path.join(top, '.claude', 'dev'))) {
-        const mainCheckout = getMainCheckoutForWorktree(top);
-        if (mainCheckout && fs.existsSync(path.join(mainCheckout, '.claude', 'dev'))) {
-          return mainCheckout;
-        }
-      }
-      return top;
-    }
+    if (top) return top;
   } catch {
     // Allow non-git directories when scanning local task folders
   }
@@ -155,7 +147,11 @@ function extractReleaseSteps(tasksContent) {
   for (const line of block.split(/\r?\n/)) {
     const t = line.trim();
     if (!t || /^Status:/i.test(t)) continue;
-    if (/^(?:-\s*\[[ xX]\]\s*)?none\.?$/i.test(t)) continue;
+    // Skip completed checkboxes (`- [x] ...`, `* [X] ...`) and handed-off records
+    if (/^(?:-|\*)\s*\[[xX]\]\s*/.test(t)) continue;
+    if (/^(?:-|\*)\s+handed off to\b/i.test(t)) continue;
+    // Skip "None", "- None", "* None", "- [ ] None", etc.
+    if (/^(?:(?:-|\*)\s*(?:\[\s*\]\s*)?)?none\.?$/i.test(t)) continue;
     steps.push(t);
   }
   return steps;
@@ -210,24 +206,10 @@ function isGitignoredDevTasks(repoDir) {
     .some((l) => l === '.claude/dev/' || l === '.claude/dev' || l === '.claude/' || l === '.claude');
 }
 
-/**
- * Scan .claude/dev/ (both category layout and legacy flat layout).
- * Falls back to the main checkout via --git-common-dir when invoked from a
- * linked git worktree whose own checkout has no .claude/dev/ directory.
- */
-function scanDevTasks(repoDir) {
-  let effectiveDir = repoDir;
-  let devRoot = path.join(effectiveDir, '.claude', 'dev');
+function scanDevRoot(rootDir) {
+  const devRoot = path.join(rootDir, '.claude', 'dev');
   if (!fs.existsSync(devRoot)) {
-    const mainCheckout = getMainCheckoutForWorktree(effectiveDir);
-    if (mainCheckout && fs.existsSync(path.join(mainCheckout, '.claude', 'dev'))) {
-      effectiveDir = mainCheckout;
-      devRoot = path.join(effectiveDir, '.claude', 'dev');
-    }
-  }
-  const gitignored = isGitignoredDevTasks(effectiveDir);
-  if (!fs.existsSync(devRoot)) {
-    return { exists: false, gitignored, folders: [] };
+    return { exists: false, folders: [] };
   }
 
   const candidateDirs = [];
@@ -256,7 +238,7 @@ function scanDevTasks(repoDir) {
 
   const folders = [];
   for (const dir of candidateDirs) {
-    const relPath = path.relative(effectiveDir, dir.absPath).replace(/\\/g, '/');
+    const relPath = path.relative(rootDir, dir.absPath).replace(/\\/g, '/');
     const tasksPath = path.join(dir.absPath, 'tasks.md');
     const contextPath = path.join(dir.absPath, 'context.md');
     const planPath = path.join(dir.absPath, 'plan.md');
@@ -293,7 +275,34 @@ function scanDevTasks(repoDir) {
     });
   }
 
-  folders.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  return { exists: true, folders };
+}
+
+/**
+ * Scan .claude/dev/ (both category layout and legacy flat layout).
+ * When invoked from a linked git worktree, merges task folders from both the
+ * worktree and the main checkout (via --git-common-dir) so creating a folder
+ * in the worktree never hides unreleased folders in the main checkout.
+ */
+function scanDevTasks(repoDir) {
+  const primary = scanDevRoot(repoDir);
+  const mainCheckout = getMainCheckoutForWorktree(repoDir);
+  const mainScan = mainCheckout ? scanDevRoot(mainCheckout) : { exists: false, folders: [] };
+
+  const gitignored = isGitignoredDevTasks(repoDir);
+  if (!primary.exists && !mainScan.exists) {
+    return { exists: false, gitignored, folders: [] };
+  }
+
+  const byRelPath = new Map();
+  for (const folder of mainScan.folders) {
+    byRelPath.set(folder.relPath, folder);
+  }
+  for (const folder of primary.folders) {
+    byRelPath.set(folder.relPath, folder);
+  }
+
+  const folders = [...byRelPath.values()].sort((a, b) => a.relPath.localeCompare(b.relPath));
   return { exists: true, gitignored, folders };
 }
 

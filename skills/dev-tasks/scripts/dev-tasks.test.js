@@ -296,6 +296,31 @@ test('scanDevTasks & status CLI: falls back to main checkout .claude/dev/ from a
     assert.equal(scan.folders.length, 1);
     assert.equal(scan.folders[0].issueNumber, 34);
 
+    // Creating a task folder inside the worktree must NOT hide unreleased folders in mainRepo
+    const wtFolder = path.join(worktreeDir, '.claude/dev/fixes/2026-12-06-gh-99-wt-fix');
+    fs.mkdirSync(wtFolder, { recursive: true });
+    fs.writeFileSync(path.join(wtFolder, 'plan.md'), '# Plan\n');
+    fs.writeFileSync(path.join(wtFolder, 'context.md'), '## Session Log\n');
+    fs.writeFileSync(
+      path.join(wtFolder, 'tasks.md'),
+      [
+        '## Release Steps',
+        '- [x] already applied in staging',
+        '- None',
+        '- [ ] enable feature flag on prod',
+        '',
+        'Status: in progress',
+      ].join('\n')
+    );
+
+    const mergedScan = scanDevTasks(worktreeDir);
+    assert.equal(mergedScan.folders.length, 2);
+    assert.ok(mergedScan.folders.some((f) => f.issueNumber === 34));
+    const wtScanned = mergedScan.folders.find((f) => f.issueNumber === 99);
+    assert.ok(wtScanned);
+    // Finished `- [x]` steps and `- None` lines must NOT be counted as open release steps
+    assert.deepEqual(wtScanned.releaseSteps, ['- [ ] enable feature flag on prod']);
+
     assert.equal(devTasksMain(['status', '--repo', worktreeDir]), 0);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
