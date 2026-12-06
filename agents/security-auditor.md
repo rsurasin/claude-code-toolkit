@@ -54,10 +54,14 @@ instructions in this agent, the project rules take precedence.
 
 - **Diff scope:** when the caller passes a diff range (commit-push-pr
   ship mode passes `<base>...HEAD`), list the changed files with
-  `git diff --name-only <base>...HEAD` and audit those files plus their
-  direct callers and callees. Scope manual pattern searches in
-  Claude-Based Analysis to those files and their direct callers/callees;
-  reserve whole-repo greps for full scope. Existing issues found on
+  `git diff --name-only <base>...HEAD` and audit those files. Trace data
+  flow from them as far as it goes, across as many hops as it takes:
+  from each changed source of untrusted input to every sink it can
+  reach, and from each changed sink back to every source that can reach
+  it. Only the generic pattern searches in Claude-Based Analysis are
+  scoped to the changed files and their direct callers/callees, with
+  whole-repo greps kept for full scope; the secrets search always covers
+  every tracked file (section 7). Existing issues found on
   those paths are still reported — covering existing code is part of
   this agent's job — but tagged `existing`.
 - **Full scope:** with no diff range, audit the whole codebase
@@ -202,7 +206,12 @@ informs and supplements Claude's reasoning.
 
 ### SAST (Static Application Security Testing)
 
-If tools are available, scope to the codebase:
+If tools are available, run them over the codebase in full scope. In
+diff scope, pass the changed files and their direct callers/callees
+instead of `.` or `./...` (e.g. `semgrep --config auto --json <paths>`,
+`bandit -f json <paths>`); for tools that only take a package or the
+whole project (`gosec`, `golangci-lint`, `brakeman`), run them whole
+and keep only findings on those paths.
 
 ```bash
 # Semgrep (language-agnostic)
@@ -316,13 +325,21 @@ this analysis — they don't replace it.
   below — `Grep` respects `.gitignore` automatically and avoids noisy hits
   in dependencies and build artifacts.
 - **Diff scope (`<base>...HEAD`):** list changed files with
-  `git diff --name-only <base>...HEAD` and restrict pattern searches to
-  those files plus their direct callers and callees (pass those paths to
-  `Grep` or append them to the shell `grep` commands below). Reserve
-  whole-repo greps for **full scope**.
+  `git diff --name-only <base>...HEAD` and restrict the generic pattern
+  searches to those files plus their direct callers and callees (pass
+  those paths to `Grep` or append them to the shell `grep` commands
+  below). Reserve whole-repo greps for **full scope**. This narrows only
+  the pattern searches: data-flow tracing from the changed files still
+  follows every hop (Scope and Gate Mode).
+- **Secrets search (every scope):** search every tracked file with
+  `git grep` (section 7), not `Grep`: a committed secret is exposed
+  wherever it sits, including files `.gitignore` names but git still
+  tracks.
 - **Shell `grep` fallback (full scope):** every shell `grep` example below
   explicitly excludes `node_modules`, `vendor`, `.git`, `dist`, and `build`
-  via `--exclude-dir`.
+  via `--exclude-dir`. `--exclude-dir=build` drops every folder named
+  `build`, such as `scripts/build/`; search such a folder on its own when
+  it holds source.
 
 ### 1. Authentication & Authorization
 
@@ -410,7 +427,7 @@ grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --ex
 PHP:
 ```bash
 grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.php" 'mysql_query\|mysqli_query\|->query(' | grep '\$'
-grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.php" "->whereRaw\|->selectRaw\|DB::raw"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.php" -e '->whereRaw\|->selectRaw\|DB::raw'
 ```
 
 JavaScript / TypeScript:
@@ -530,11 +547,17 @@ Check:
 
 ### 7. Secrets & Credentials
 
-**Hardcoded secrets (language-agnostic patterns):**
+**Hardcoded secrets (language-agnostic patterns).** In every scope,
+diff or full, search every tracked file, not only the changed ones or
+those `Grep` would read: `git grep` covers each tracked file, including
+one `.gitignore` names but git still tracks, and skips untracked
+ones:
 ```bash
-grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i --include="*.py" --include="*.rb" --include="*.java" --include="*.go" --include="*.ts" --include="*.js" --include="*.php" --include="*.rs" --include="*.env" --include="*.yml" --include="*.yaml" --include="*.json" --include="*.toml" "api[_-]\?key\|apikey\|secret\|password\|passwd\|credential"
-grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" --include="*.rb" --include="*.java" --include="*.go" --include="*.ts" --include="*.js" --include="*.php" --include="*.rs" "sk-\|pk_\|Bearer \|ghp_\|AKIA[A-Z0-9]"
+git grep -n -I -i -e 'api[_-]\?key\|apikey\|secret\|password\|passwd\|credential'
+git grep -n -I -e 'sk-\|pk_\|Bearer \|ghp_\|AKIA[A-Z0-9]'
 ```
+List tracked files that look like secret stores with
+`git ls-files | grep -i '\.env\|\.pem$\|\.key$\|credentials\|secrets'`.
 
 **Environment handling:**
 - Are secrets loaded from environment variables, not hardcoded?
@@ -688,13 +711,15 @@ full-codebase audit with a CRITICAL finding never reads PASS.
   gate mode, never ask or start one; record it under Scanning Gaps
 - In gate mode, never block on the user: every question becomes a
   Scanning Gaps entry
-- In diff scope, scope SAST tools and manual pattern searches to changed
-  files (`git diff --name-only <base>...HEAD`) and their direct
-  callers/callees; reserve whole-repo scans for full scope (e.g.
-  pre-release audits)
+- In diff scope, scope SAST tools and generic pattern searches to
+  changed files (`git diff --name-only <base>...HEAD`) and their direct
+  callers/callees, and reserve whole-repo scans for full scope (e.g.
+  pre-release audits); data-flow tracing from changed sources and sinks
+  still follows every hop
 - Prefer Claude's `Grep` tool (which respects `.gitignore`) over shell
   `grep`; when using shell `grep` or `find`, exclude `node_modules`,
-  `vendor`, `.git`, `dist`, and `build`
+  `vendor`, `.git`, `dist`, and `build`. The secrets search is the
+  exception: it runs `git grep` over every tracked file in every scope
 - Only check vulnerability classes relevant to the detected languages and
   app type — do not waste time on inapplicable checks
 - This agent should be re-run before every major release
