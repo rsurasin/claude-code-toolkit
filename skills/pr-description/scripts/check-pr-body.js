@@ -221,7 +221,6 @@ function isHarnessFile(relPath) {
     /^biome\.jsonc?$/.test(base) ||
     /^ruff\.toml$/.test(base) ||
     /^\.ruff\.toml$/.test(base) ||
-    /^pyproject\.toml$/.test(base) ||
     /^\.flake8$/.test(base) ||
     /^\.pylintrc$/.test(base) ||
     /^\.rubocop(?:_todo)?\.ya?ml$/.test(base) ||
@@ -946,7 +945,11 @@ function checkPrBody(markdown, options = {}) {
   });
   errors.push(...unres.errors);
 
-  // 10. Risk table <-> Unresolved findings agreement (all gates; ship mode only)
+  // 10. Risk table <-> Unresolved findings agreement (ship mode only).
+  // Reviewing gates enforce exact bidirectional agreement; Tests and Runtime
+  // verification enforce forward agreement only (an Unresolved entry naming
+  // them must match an ISSUES row, while Tests ISSUES from a pre-existing base
+  // failure may leave Unresolved findings as "None" and live on Needs human review).
   if (!options.outsideShipMode && !unres.isNotTriaged && riskComputed.ok) {
     const highestByGate = {};
     for (const entry of unres.entries) {
@@ -967,9 +970,11 @@ function checkPrBody(markdown, options = {}) {
       const expectedSev = highestByGate[gate] || null;
 
       if (isIssues && !expectedSev) {
-        errors.push(
-          `Risk table / Unresolved mismatch: "${gate}" reads "${rowStatus}" but no Unresolved findings entry names that gate`
-        );
+        if (REVIEWING_GATES.has(gate)) {
+          errors.push(
+            `Risk table / Unresolved mismatch: "${gate}" reads "${rowStatus}" but no Unresolved findings entry names that gate`
+          );
+        }
       } else if (isIssues && expectedSev && rowParsed.severity !== expectedSev) {
         errors.push(
           `Risk table / Unresolved mismatch: "${gate}" reads "${rowStatus}" but highest Unresolved finding for it is ${expectedSev}`

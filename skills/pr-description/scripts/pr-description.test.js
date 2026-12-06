@@ -1216,4 +1216,15 @@ test('checkPrBody: accepts gate-level sources (tests, verify, runtime-verificati
   const resMismatch = checkPrBody(mismatchedTests, { repoDir: os.tmpdir() });
   assert.equal(resMismatch.ok, false);
   assert.ok(resMismatch.errors.some((e) => /Risk table \/ Unresolved mismatch.*"Tests"/.test(e)));
+
+  // Pre-existing test failure on base writes Tests ISSUES (HIGH) with Unresolved findings: None
+  // (the base failure is noted on Needs human review, not in Unresolved findings)
+  const baseTestFailure = buildPrBody({
+    riskLevel: 'CRITICAL',
+    gates: allPassGates({ Tests: 'ISSUES (HIGH)' }),
+    needsHumanReview: 'Pre-existing test failure on base branch (test/export.test.js)',
+    unresolved: 'None',
+  });
+  const resBaseFailure = checkPrBody(baseTestFailure, { repoDir: os.tmpdir() });
+  assert.equal(resBaseFailure.ok, true, `Unexpected errors: ${resBaseFailure.errors.join('; ')}`);
 });

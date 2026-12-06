@@ -699,6 +699,7 @@ test('ship-context: handles wrapped Needs human review line, expanded lint confi
   assert.deepEqual(wrapped.createFlags, []);
   assert.deepEqual(wrapped.editLabelFlag, ['--remove-label', 'needs-human-review']);
   assert.equal(wrapped.existingPrReadyUndo, false);
+  assert.equal(wrapped.existingPrReadyAction, 'ready');
 
   const hardStopExisting = computePrFlags({
     bodyMarkdown: '**Needs human review:** failing test on branch\n',
@@ -707,8 +708,19 @@ test('ship-context: handles wrapped Needs human review line, expanded lint confi
   });
   assert.equal(hardStopExisting.draft, true);
   assert.equal(hardStopExisting.existingPrReadyUndo, true);
+  assert.equal(hardStopExisting.existingPrReadyAction, 'undo');
   assert.equal(hardStopExisting.title, '[BLOCKED] feat: existing pr');
   assert.deepEqual(hardStopExisting.editLabelFlag, ['--add-label', 'needs-human-review']);
+
+  // Clearing a [BLOCKED] draft strips [BLOCKED] AND requests `gh pr ready`
+  const clearedBlocked = computePrFlags({
+    bodyMarkdown: '**Needs human review:** nothing beyond a normal review\n',
+    hardStop: 'none',
+    title: '[BLOCKED] feat: existing pr',
+  });
+  assert.equal(clearedBlocked.draft, false);
+  assert.equal(clearedBlocked.title, 'feat: existing pr');
+  assert.equal(clearedBlocked.existingPrReadyAction, 'ready');
 
   for (const lintFile of [
     '.markdownlint-cli2.yaml',
@@ -717,9 +729,27 @@ test('ship-context: handles wrapped Needs human review line, expanded lint confi
     '.oxlintrc.json',
     'stylelint.config.ts',
     '.rubocop_todo.yml',
-    'pyproject.toml',
   ]) {
     assert.equal(isHarnessFile(lintFile), true, `Expected harness file: ${lintFile}`);
+  }
+  // Shared project manifest pyproject.toml is not unconditionally treated as lint config
+  assert.equal(isHarnessFile('pyproject.toml'), false);
+
+  // Empty diff must NOT report "Skipped — docs-only diff"
+  const tmpEmpty = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-ctx-empty-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmpEmpty, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(tmpEmpty, 'app.js'), '1;\n');
+    git(['add', 'app.js']);
+    git(['commit', '-m', 'chore: init']);
+    const emptyInfo = inspectDiff(tmpEmpty, 'main', 'HEAD');
+    assert.equal(emptyInfo.simplifyRequired, false);
+    assert.match(emptyInfo.simplifySkipReason, /Skipped — empty diff/);
+  } finally {
+    fs.rmSync(tmpEmpty, { recursive: true, force: true });
   }
 });
 

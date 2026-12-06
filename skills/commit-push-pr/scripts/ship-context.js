@@ -85,7 +85,6 @@ function isHarnessFile(relPath) {
     /^biome\.jsonc?$/.test(base) ||
     /^ruff\.toml$/.test(base) ||
     /^\.ruff\.toml$/.test(base) ||
-    /^pyproject\.toml$/.test(base) ||
     /^\.flake8$/.test(base) ||
     /^\.pylintrc$/.test(base) ||
     /^\.rubocop(?:_todo)?\.ya?ml$/.test(base) ||
@@ -231,6 +230,8 @@ function computePrFlags(options = {}) {
     ? ['--add-label', 'needs-human-review']
     : ['--remove-label', 'needs-human-review'];
 
+  const existingPrReadyAction = draft ? 'undo' : 'ready';
+
   return {
     draft,
     blockedPrefix,
@@ -239,6 +240,7 @@ function computePrFlags(options = {}) {
     createFlags,
     editLabelFlag,
     existingPrReadyUndo: draft,
+    existingPrReadyAction,
     needsHumanReviewLine,
   };
 }
@@ -272,10 +274,14 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
   const simplifyRequired = codeFiles.length > 0;
   let simplifySkipReason = null;
   if (!simplifyRequired) {
-    const allMd = changedFiles.every((f) => /\.mdx?$/i.test(f));
-    simplifySkipReason = allMd
-      ? 'Skipped — docs-only diff'
-      : 'Skipped — non-code diff';
+    if (changedFiles.length === 0) {
+      simplifySkipReason = 'Skipped — empty diff (no changed files; verify --base)';
+    } else {
+      const allMd = changedFiles.every((f) => /\.mdx?$/i.test(f));
+      simplifySkipReason = allMd
+        ? 'Skipped — docs-only diff'
+        : 'Skipped — non-code diff';
+    }
   }
 
   const changedHarnessFiles = changedFiles.filter(isHarnessFile);
@@ -411,6 +417,13 @@ function main(argv) {
       if (existingPr) {
         console.log(`gh_pr_edit_flags: ${res.editLabelFlag.join(' ')}`);
         console.log(`gh_pr_ready_undo: ${res.existingPrReadyUndo ? 'yes' : 'no'}`);
+        console.log(
+          `gh_pr_ready_action: ${
+            res.existingPrReadyAction === 'undo'
+              ? 'undo (run: gh pr ready <number> --undo)'
+              : 'ready (if currently a draft from a cleared hard stop, run: gh pr ready <number>)'
+          }`
+        );
       } else {
         console.log(`gh_pr_create_flags: ${res.createFlags.join(' ') || '(none)'}`);
       }

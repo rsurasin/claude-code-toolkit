@@ -183,8 +183,10 @@ apply.]
   a fix PR — release mode only)
 Valid sources are the reviewer names (`code-reviewer`, `/code-review`,
 `security-auditor`, `finding-triage`, `/security-review`, `perf-audit`,
-`doc-sync`) plus `tests` (for the Tests row) and `verify` /
-`runtime-verification` (for the Runtime verification row).
+`doc-sync`) plus `tests` (for branch-introduced test failures) and
+`verify` / `runtime-verification` (for the Runtime verification row).
+Pre-existing test failures on the base branch belong on Needs human
+review, not here.
 If triage failed, the whole list is this one line instead, naming no
 finding:
 - not triaged: triage failed twice (<n> raw findings, in the ship

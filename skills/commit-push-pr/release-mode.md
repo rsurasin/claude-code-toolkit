@@ -228,8 +228,9 @@ saying why.
    update it the same way, rescanning first, with
    `gh pr edit <N> --body-file <description-file>` instead of opening
    another (matching Ship Mode Step 5's existing-PR rules: update the
-   label, and on a hard stop run `gh pr ready <N> --undo` and update
-   `--title` with `[BLOCKED] ` on an unattended run). When more PRs merge into `<integration>`
+   label, run `gh pr ready <N> --undo` plus `[BLOCKED] ` on an unattended
+   hard stop, and run `gh pr ready <N>` when stripping `[BLOCKED] `
+   after a hard stop clears). When more PRs merge into `<integration>`
    while it is open, rerun steps 2–5 to regenerate the body. If `gh`
    isn't available, give the compare URL
    (`.../compare/<default>...<integration>`) and the drafted body, and

@@ -553,7 +553,9 @@ PR can't be opened and the description is only drafted:
      `.gemini/` and `.cursor/` (rules, skills, agents, commands,
      settings), and lint config. The lint-config list in `ship-context.js`
      and `check-pr-body.js` is a minimum: also name any other repo-specific
-     lint or formatter config changed in the diff. What the fix loop may change in one
+     lint or formatter config changed in the diff (and shared manifests
+     like `pyproject.toml` or `package.json` when the diff changes their
+     lint/formatter config sections, not ordinary dependency bumps). What the fix loop may change in one
      is set in `fix-loop.md`, Fix rounds, item 3.
      An existing CRITICAL security finding is written as Step 3's
      neutral sentence, nothing more. After a failed triage (Step 2b)
@@ -662,10 +664,19 @@ with the latest gate results and runtime output. Re-apply the
 file, then run `ship-context.js flags --existing-pr` (with the current
 `--hard-stop`, `[--triage-failed]`, and `--title`) and update the PR with
 `gh pr edit <number> --body-file <description-file>` (plus the label flag
-above). If this re-ship hit a hard stop, never leave the existing PR
-ready to merge under its normal title: convert it back to a draft with
-`gh pr ready <number> --undo` and pass `--title '<title-from-flags>'` on
-`gh pr edit` so an unattended hard stop adds the `[BLOCKED] ` prefix.
+above). Keep the draft state and `[BLOCKED] ` title prefix in sync with
+the current hard-stop state:
+
+- If this re-ship hit a hard stop: never leave the existing PR ready to
+  merge under its normal title — convert it to a draft with
+  `gh pr ready <number> --undo` and pass `--title '<title-from-flags>'`
+  on `gh pr edit` so an unattended hard stop adds `[BLOCKED] `.
+- If this re-ship cleared an earlier hard stop (`--hard-stop none`) and
+  the existing PR is currently a draft (e.g. a `[BLOCKED]` draft): pass
+  `--title '<title-from-flags>'` (which strips `[BLOCKED] `) **and**
+  mark it ready for review with `gh pr ready <number>`. Never strip
+  `[BLOCKED] ` while leaving the PR as a draft, since a draft without
+  `[BLOCKED] ` signals that the author chose to proceed past a hard stop.
 
 Task status: before `gh pr create`, make sure the active dev-tasks
 folder's `## Release Steps` lists anything the release will need (deploy
