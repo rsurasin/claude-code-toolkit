@@ -171,10 +171,13 @@ runs all 8 gates below.
 3. **`code-reviewer` agent** — review the branch diff (pass
    `<base>...HEAD`). Always runs, including on docs-only diffs.
 4. **`security-auditor` agent** — on a docs-only diff, skip and record
-   `N/A — docs-only diff`. Otherwise, security audit of the branch diff,
-   in gate mode (it records questions under Scanning Gaps).
+   `N/A — docs-only diff`. Otherwise, security audit of the branch diff
+   (pass `<base>...HEAD`), in gate mode (it records questions under
+   Scanning Gaps).
 5. **`perf-audit` agent** — on a docs-only diff, skip and record
-   `N/A — docs-only diff`. Otherwise, performance audit of the branch diff.
+   `N/A — docs-only diff`. Otherwise, performance audit of the branch
+   diff (pass `<base>...HEAD`), in gate mode (report-only, unattended;
+   it records questions and missing profilers under Audit Gaps).
 6. **`doc-sync` agent** — report-only check of whether docs drifted from
    the changes; it proposes edits but applies none. Always runs,
    including on docs-only diffs.
