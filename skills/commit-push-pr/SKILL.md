@@ -174,7 +174,10 @@ state and is never staged.
 ## Ship Mode
 
 In ship mode, read [`ship-mode.md`](ship-mode.md) in this skill's
-directory **before taking any ship-mode step**, and follow it. In short:
+directory **before taking any ship-mode step**, and follow it. Ship mode
+also uses two bundled Node.js scripts under `scripts/` in this skill's
+directory ([`scripts/validate-triage.js`](scripts/validate-triage.js)
+and [`scripts/ship-context.js`](scripts/ship-context.js)). In short:
 commit outstanding work, confirm the PR base branch, run `/simplify` on
 code changes, run every quality gate over `<base>...HEAD`, have the
 `finding-triage` agent grade the findings into one list, fix introduced

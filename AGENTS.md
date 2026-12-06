@@ -6,9 +6,12 @@ repository.
 ## What This Repo Is
 
 A Claude Code plugin distributed via its own marketplace (this GitHub repo).
-It contains no application code — only markdown component definitions and
-two JSON manifests. There is no build, test suite, or linter; verification
-means checking that the JSON manifests parse and the markdown is internally
+It ships markdown component definitions, two JSON manifests, and small
+zero-dependency Node.js helper scripts bundled inside skills
+(`skills/<name>/scripts/*.js`) for deterministic validation and bookkeeping.
+There is no build step or third-party dependency tree; verification means
+running the script unit tests (`node --test 'skills/*/scripts/*.test.js'`),
+checking that the JSON manifests parse, and keeping the markdown internally
 consistent.
 
 ## Structure and How Components Relate
@@ -24,6 +27,25 @@ consistent.
   (commit mode and the Rules), `ship-mode.md` (gates, triage, PR),
   `fix-loop.md` (what is fixed before the PR opens), and
   `release-mode.md`.
+- `skills/<name>/scripts/*.js` — zero-dependency CommonJS Node.js helper
+  scripts and `node:test` unit tests (`*.test.js`) for deterministic
+  checks:
+  - `skills/pr-description/scripts/verify-risk-level.js` and
+    `check-pr-body.js` (risk rubric calculation/verification, `.env*` +
+    secret-pattern scanning, format/privacy/harness-file checks)
+  - `skills/commit-push-pr/scripts/validate-triage.js` and
+    `ship-context.js` (triage output invariant checks, `gh pr create`
+    flag computation, `<base>...HEAD` diff inspection for `/simplify`,
+    harness files, and nested `AGENTS.md`/`CLAUDE.md`)
+  - `skills/commit-message/scripts/check-commit-msg.js` (Conventional
+    Commits, dev-tasks separation, and staged-file hygiene)
+  - `skills/dev-tasks/scripts/dev-tasks.js` (folder status/release-step
+    scanning, folder path validation, and release-closeout PR mapping)
+  Skills invoke their own scripts relative to the skill's directory
+  (`<skill-dir>/scripts/<name>.js`) rather than relying on Claude-only
+  environment variables, so they work across plugin install caches and
+  other harnesses (Antigravity, pi). Run all unit tests with:
+  `node --test 'skills/*/scripts/*.test.js'`.
 - `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` — the
   plugin manifest and the marketplace catalog. Both carry a `version`
   field that must stay in sync.

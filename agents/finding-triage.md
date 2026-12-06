@@ -327,13 +327,13 @@ Mark a security finding with `[security]` right after the severity.
 **Fix loop:** REQUIRED (<which findings>) | NOT REQUIRED
 
 ### Introduced
-[every introduced finding, most severe first, each ending in its → call]
+[every introduced finding, most severe first, each ending in its → call, or "None"]
 
 ### Existing
-[existing findings at any severity, no → call; security ones marked]
+[existing findings at any severity, no → call; security ones marked, or "None"]
 
 ### Resolved
-[re-triage only: findings the fix commits removed, with the commit]
+[re-triage only: findings the fix commits removed, with the commit, or "None"]
 
 ### Verified
 [each /code-review candidate you kept, with the file:line path you
@@ -342,12 +342,12 @@ traced that confirms it, or "None"]
 ### Dropped
 [/code-review candidates whose failure scenario can't happen, each as
 `/code-review: <candidate> — can't happen: <the code that rules it out>`;
-style-only findings from any source that no project rule requires]
+style-only findings from any source that no project rule requires, or "None"]
 
 ### Triage changes
 [every severity raised or lowered, tag changed, or finding merged, with
 the reason; mark each change that touches a security finding
-`[security]`]
+`[security]`, or "None"]
 
 ### Gate verdicts
 | Gate | Verdict |

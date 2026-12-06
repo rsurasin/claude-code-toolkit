@@ -97,6 +97,28 @@ tracker IDs (real Jira keys, GitHub issues) remain fine.
 3. Determine the scope from the files/modules changed
 4. Write a clear subject line
 5. If the change is non-trivial, add a body explaining the motivation
+6. If `node` is available, validate the drafted message (and optionally
+   staged files) with the bundled script in this skill's directory
+   (`<skill-dir>` is the directory holding this `SKILL.md`), using a
+   single-quoted heredoc so backticks and `$(...)` in the message are
+   never evaluated by the shell:
+
+   ```bash
+   node <skill-dir>/scripts/check-commit-msg.js --file - --check-staged <<'EOF'
+   <message>
+   EOF
+   ```
+
+   It checks Conventional Commits syntax (and `Revert "..."` headers),
+   ≤72-char subject, lowercase start after the colon, vague-subject
+   anti-patterns (`wip`, `temp`, `stuff`), redundant `fix(bug)` scope,
+   no trailing period, blank line before body, `!` with `BREAKING
+   CHANGE:` footers, zero `.claude/dev/` or bookkeeping trace, and no
+   forbidden staged additions/modifications (`.env`, `.envrc`,
+   `.claude/dev/`, build artifacts). Verify by hand: imperative mood, no
+   dev-tasks task IDs, and body wrapped at 72 characters; fix any
+   failure before committing. (If `node` is unavailable, verify
+   all rules above by hand before committing.)
 
 ## Examples
 

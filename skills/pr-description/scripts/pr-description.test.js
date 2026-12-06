@@ -1,0 +1,1219 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const {
+  computeRiskLevel,
+  parsePrBodyRisk,
+  main: verifyRiskMain,
+} = require('./verify-risk-level');
+const {
+  isHarnessFile,
+  scanForSecrets,
+  extractNeedsHumanReview,
+  checkPrBody,
+  main: checkPrBodyMain,
+} = require('./check-pr-body');
+
+function allPassGates(overrides = {}) {
+  return {
+    Tests: 'PASS',
+    'Runtime verification': 'PASS',
+    'Code review': 'PASS',
+    'Code review (built-in)': 'PASS',
+    Security: 'PASS',
+    'Security (built-in)': 'PASS',
+    Performance: 'PASS',
+    Docs: 'PASS',
+    ...overrides,
+  };
+}
+
+function buildPrBody({
+  riskLevel = 'LOW',
+  reversibility = 'Two-way door — revertible with `git revert`.',
+  gates = allPassGates(),
+  simplify = 'Ran — no changes',
+  changes = '**New behavior:** Status endpoint returns JSON.',
+  output = '```console\n$ node cli.js status --json\n{"state":"healthy","token":"<redacted>"}\n```',
+  needsHumanReview = 'nothing beyond a normal review',
+  unresolved = 'None',
+} = {}) {
+  return `## Summary
+
+The CLI previously returned plain text even when \`--json\` was passed. This PR formats the output as JSON.
+
+## Risk Assessment
+
+**Risk Level: ${riskLevel}**
+
+**Reversibility:** ${reversibility}
+
+| Dimension | Verified By | Result |
+|-----------|-------------|--------|
+| Tests | \`node --test\` | ${gates['Tests']} |
+| Runtime verification | repo verify | ${gates['Runtime verification']} |
+| Code review | \`code-reviewer\` agent | ${gates['Code review']} |
+| Code review (built-in) | \`/code-review\` skill | ${gates['Code review (built-in)']} |
+| Security | \`security-auditor\` agent | ${gates['Security']} |
+| Security (built-in) | \`/security-review\` skill | ${gates['Security (built-in)']} |
+| Performance | \`perf-audit\` agent | ${gates['Performance']} |
+| Docs | \`doc-sync\` agent | ${gates['Docs']} |
+
+**Simplify pre-pass:** ${simplify}
+
+All gates ran clean on the final commit.
+
+## Changes
+
+${changes}
+
+### CLI
+- Added \`--json\` flag to \`status\` command.
+
+## Testing
+
+1. Run \`node --test\`
+2. Run \`node cli.js status --json\`
+
+## Screenshots / Output
+
+${output}
+
+## Notes for Reviewers
+
+**Needs human review:** ${needsHumanReview}
+
+### Unresolved findings
+
+${unresolved}
+
+## Checklist
+
+- [x] Tests added/updated for changed logic
+- [x] Documentation updated (if public API changed)
+- [x] No secrets or credentials in the diff or this description
+- [x] Breaking changes noted (if any)
+`;
+}
+
+// --- verify-risk-level tests ---
+
+test('computeRiskLevel: two-way door with all PASS is LOW', () => {
+  const res = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates(),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'LOW');
+});
+
+test('computeRiskLevel: minor gaps keep two-way door at MEDIUM', () => {
+  for (const override of [
+    { Docs: 'NOT RUN' },
+    { Performance: 'NOT RUN' },
+    { 'Runtime verification': 'NOT RUN' },
+    { 'Code review (built-in)': 'N/A' },
+    { 'Code review': 'NOT RUN' }, // built-in still PASS
+    { 'Security (built-in)': 'NOT RUN' }, // security-auditor still PASS
+    { 'Security (built-in)': 'N/A' },
+  ]) {
+    const res = computeRiskLevel({
+      reversibility: 'two-way',
+      gates: allPassGates(override),
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.level, 'MEDIUM', `Expected MEDIUM for ${JSON.stringify(override)}`);
+  }
+});
+
+test('computeRiskLevel: LOW-only findings keep two-way door at MEDIUM', () => {
+  const res = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates({ Docs: 'ISSUES (LOW)', 'Runtime verification': 'NOT RUN' }),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'MEDIUM');
+});
+
+test('computeRiskLevel: Tests NOT RUN -> HIGH (unverified)', () => {
+  const res = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates({ Tests: 'NOT RUN' }),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'HIGH (unverified)');
+});
+
+test('computeRiskLevel: all dimensions NOT RUN on two-way door -> HIGH (unverified), not CRITICAL', () => {
+  const res = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates({
+      Tests: 'NOT RUN',
+      'Runtime verification': 'NOT RUN',
+      'Code review': 'NOT RUN',
+      'Code review (built-in)': 'NOT RUN',
+      Security: 'NOT RUN',
+      'Security (built-in)': 'NOT RUN',
+      Performance: 'NOT RUN',
+      Docs: 'NOT RUN',
+    }),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'HIGH (unverified)');
+});
+
+test('computeRiskLevel: Security NOT RUN -> HIGH (unverified) even when Security (built-in) PASS', () => {
+  const res = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates({ Security: 'NOT RUN', 'Security (built-in)': 'PASS' }),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'HIGH (unverified)');
+});
+
+test('computeRiskLevel: both code-review gates NOT RUN/N/A -> HIGH (unverified)', () => {
+  const res = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates({
+      'Code review': 'NOT RUN',
+      'Code review (built-in)': 'N/A',
+    }),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'HIGH (unverified)');
+});
+
+test('computeRiskLevel: unresolved MEDIUM or HIGH with no significant gap -> HIGH (findings)', () => {
+  const res = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates({
+      'Runtime verification': 'NOT RUN',
+      'Code review': 'ISSUES (MEDIUM)',
+    }),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'HIGH (findings)');
+});
+
+test('computeRiskLevel: significant gap + unresolved MEDIUM/HIGH -> HIGH (findings, unverified)', () => {
+  const res = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates({
+      Tests: 'NOT RUN',
+      'Code review': 'ISSUES (MEDIUM)',
+    }),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'HIGH (findings, unverified)');
+});
+
+test('computeRiskLevel: one-way door with clean checks -> HIGH (unverified)', () => {
+  const res = computeRiskLevel({
+    reversibility: 'one-way',
+    gates: allPassGates(),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'HIGH (unverified)');
+});
+
+test('computeRiskLevel: one-way door with any gap or finding -> CRITICAL', () => {
+  const withGap = computeRiskLevel({
+    reversibility: 'one-way',
+    gates: allPassGates({ Docs: 'NOT RUN' }),
+  });
+  assert.equal(withGap.level, 'CRITICAL');
+
+  const withLow = computeRiskLevel({
+    reversibility: 'one-way',
+    gates: allPassGates({ Docs: 'ISSUES (LOW)' }),
+  });
+  assert.equal(withLow.level, 'CRITICAL');
+});
+
+test('computeRiskLevel: failing tests, introduced CRITICAL, skipped gates, serious perf -> CRITICAL', () => {
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'two-way',
+      gates: allPassGates({ Tests: 'ISSUES (HIGH)' }),
+    }).level,
+    'CRITICAL'
+  );
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'two-way',
+      gates: allPassGates({ Security: 'ISSUES (CRITICAL)' }),
+    }).level,
+    'CRITICAL'
+  );
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'two-way',
+      gates: allPassGates(),
+      skippedGates: true,
+    }).level,
+    'CRITICAL'
+  );
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'two-way',
+      gates: allPassGates(),
+      seriousPerfRegression: true,
+    }).level,
+    'CRITICAL'
+  );
+});
+
+test('computeRiskLevel: existing CRITICAL security only raises to CRITICAL outside ship mode', () => {
+  const inShip = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates(),
+    existingCriticalSecurity: true,
+  });
+  assert.equal(inShip.level, 'LOW');
+
+  const standalone = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates(),
+    existingCriticalSecurity: true,
+    outsideShipMode: true,
+  });
+  assert.equal(standalone.level, 'CRITICAL');
+});
+
+test('computeRiskLevel: rejects N/A on non-built-in gates', () => {
+  const res = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates({ Tests: 'N/A' }),
+  });
+  assert.equal(res.ok, false);
+  assert.match(res.errors[0], /cannot be N\/A/);
+});
+
+// --- check-pr-body tests ---
+
+test('checkPrBody: clean LOW PR description passes', () => {
+  const body = buildPrBody();
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
+  assert.equal(res.computedRiskLevel, 'LOW');
+  assert.equal(res.needsHumanReviewLabel, false);
+});
+
+test('checkPrBody: catches .env secret leaks without printing the secret value', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-env-'));
+  try {
+    const secretVal = 'super_secret_token_987654321';
+    fs.writeFileSync(path.join(tmp, '.env'), `API_TOKEN=${secretVal}\nPORT=3000\n`);
+    fs.writeFileSync(path.join(tmp, '.env.example'), 'API_TOKEN=example_not_real_12345\n');
+
+    const bodyWithLeak = buildPrBody({
+      output: `\`\`\`console\n{"token": "${secretVal}"}\n\`\`\``,
+    });
+    const issues = scanForSecrets(bodyWithLeak, tmp);
+    assert.equal(issues.length, 1);
+    assert.match(issues[0], /API_TOKEN/);
+    assert.match(issues[0], /\.env/);
+    assert.ok(!issues[0].includes(secretVal), 'Secret value must NEVER appear in output');
+
+    // .env.example value should be skipped
+    const bodyWithExample = buildPrBody({
+      output: '```console\n{"token": "example_not_real_12345"}\n```',
+    });
+    assert.deepEqual(scanForSecrets(bodyWithExample, tmp), []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkPrBody: catches common secret patterns and allows redacted placeholders', () => {
+  const leakyBody = buildPrBody({
+    output: [
+      '```console',
+      'token=sk-test-4f9a2c71e8b3',
+      'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123',
+      'https://admin:hunter2pass@db.internal/app',
+      '```',
+    ].join('\n'),
+  });
+  const issues = scanForSecrets(leakyBody, null);
+  assert.ok(issues.length >= 3, `Expected >=3 secret issues, got: ${JSON.stringify(issues)}`);
+  for (const issue of issues) {
+    assert.ok(!issue.includes('sk-test-4f9a2c71e8b3'));
+    assert.ok(!issue.includes('hunter2pass'));
+    assert.ok(!issue.includes('eyJhbGciOiJIUzI1NiJ9'));
+  }
+
+  const safeBody = buildPrBody({
+    output: [
+      '```console',
+      'Authorization: Bearer <redacted>',
+      'X-Api-Key: $API_TOKEN',
+      'https://user:<redacted>@db.internal/app',
+      '```',
+    ].join('\n'),
+  });
+  assert.deepEqual(scanForSecrets(safeBody, null), []);
+});
+
+test('checkPrBody: catches .claude/dev/ trace', () => {
+  const body = buildPrBody({
+    changes: '**New behavior:** Added JSON output (tracked in `.claude/dev/features/2026-12-05-json/`).',
+  });
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /\.claude\/dev/.test(e)));
+});
+
+test('checkPrBody: catches Risk Level mismatch with table', () => {
+  const body = buildPrBody({
+    riskLevel: 'MEDIUM',
+    gates: allPassGates({ Tests: 'NOT RUN' }),
+    needsHumanReview: 'Tests gate was NOT RUN',
+  });
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /Risk Level mismatch.*HIGH \(unverified\)/.test(e)));
+});
+
+test('checkPrBody: catches Risk table / Unresolved findings mismatch', () => {
+  const body = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM finding from code-reviewer',
+    unresolved: 'None',
+  });
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /Risk table \/ Unresolved mismatch/.test(e)));
+});
+
+test('checkPrBody: enforces private wording on unresolved security findings', () => {
+  const badBody = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ Security: 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM security finding',
+    unresolved: '- [MEDIUM] (security-auditor) `src/auth.js:42` — SQL injection — not contained: contract — breaks API',
+  });
+  const badRes = checkPrBody(badBody, { repoDir: os.tmpdir() });
+  assert.equal(badRes.ok, false);
+  assert.ok(badRes.errors.some((e) => /file:line/.test(e)));
+  assert.ok(badRes.errors.some((e) => /neutral wording/.test(e)));
+
+  const goodBody = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ Security: 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM security finding (details shared privately)',
+    unresolved: '- [MEDIUM] (security-auditor) — security finding, details shared privately',
+  });
+  const goodRes = checkPrBody(goodBody, { repoDir: os.tmpdir() });
+  assert.equal(goodRes.ok, true, `Unexpected errors: ${goodRes.errors.join('; ')}`);
+});
+
+test('checkPrBody: rejects bare N/A in Screenshots / Output', () => {
+  const body = buildPrBody({ output: 'N/A' });
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /bare "N\/A"/.test(e)));
+});
+
+test('checkPrBody: rejects "nothing beyond a normal review" when gaps or one-way door exist', () => {
+  const body = buildPrBody({
+    riskLevel: 'MEDIUM',
+    gates: allPassGates({ 'Runtime verification': 'NOT RUN' }),
+    needsHumanReview: 'nothing beyond a normal review',
+  });
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /nothing beyond a normal review/.test(e)));
+});
+
+test('isHarnessFile identifies instruction files, harness dirs, and lint configs', () => {
+  assert.equal(isHarnessFile('AGENTS.md'), true);
+  assert.equal(isHarnessFile('packages/api/AGENTS.md'), true);
+  assert.equal(isHarnessFile('.agents/rules/testing.md'), true);
+  assert.equal(isHarnessFile('.claude/settings.json'), true);
+  assert.equal(isHarnessFile('.github/copilot-instructions.md'), true);
+  assert.equal(isHarnessFile('eslint.config.mjs'), true);
+  assert.equal(isHarnessFile('ruff.toml'), true);
+  assert.equal(isHarnessFile('src/index.js'), false);
+  assert.equal(isHarnessFile('README.md'), false);
+});
+
+test('checkPrBody CLI: verifies changed harness files via --base and returns exit code 0/1', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-git-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Rules\n');
+    git(['add', 'AGENTS.md']);
+    git(['commit', '-m', 'chore: init']);
+    git(['checkout', '-b', 'feat/update-agents']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Rules\n- Run node --test\n');
+    git(['add', 'AGENTS.md']);
+    git(['commit', '-m', 'docs: add test command']);
+
+    const bodyPath = path.join(tmp, 'pr-body.md');
+    fs.writeFileSync(bodyPath, buildPrBody({ needsHumanReview: 'nothing beyond a normal review' }));
+
+    const resMissing = checkPrBody(fs.readFileSync(bodyPath, 'utf8'), {
+      repoDir: tmp,
+      baseBranch: 'main',
+    });
+    assert.equal(resMissing.ok, false);
+    assert.ok(resMissing.errors.some((e) => /AGENTS\.md/.test(e)));
+
+    fs.writeFileSync(bodyPath, buildPrBody({ needsHumanReview: 'AGENTS.md updated with test command' }));
+    const resOk = checkPrBody(fs.readFileSync(bodyPath, 'utf8'), {
+      repoDir: tmp,
+      baseBranch: 'main',
+    });
+    assert.equal(resOk.ok, true, `Unexpected errors: ${resOk.errors.join('; ')}`);
+
+    // Also test CLI invocation directly
+    const scriptPath = path.join(__dirname, 'check-pr-body.js');
+    const stdout = execFileSync(
+      process.execPath,
+      [scriptPath, '--body-file', bodyPath, '--repo', tmp, '--base', 'main'],
+      { encoding: 'utf8' }
+    );
+    assert.match(stdout, /OK: PR description passed all checks/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('parsePrBodyRisk: handles triage-failed single not-triaged line cleanly', () => {
+  const body = buildPrBody({
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({
+      'Code review': 'NOT RUN',
+      'Code review (built-in)': 'NOT RUN',
+      Security: 'NOT RUN',
+      'Security (built-in)': 'NOT RUN',
+      Performance: 'NOT RUN',
+      Docs: 'NOT RUN',
+    }),
+    needsHumanReview: 'triage failed twice, nothing graded the 3 raw findings',
+    unresolved: '- not triaged: triage failed twice (3 raw findings, in the ship report)',
+  });
+  const parsed = parsePrBodyRisk(body);
+  assert.deepEqual(parsed.errors, []);
+  const res = checkPrBody(body, { repoDir: os.tmpdir(), triageFailed: true });
+  assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
+});
+
+test('scanForSecrets: ignores short/common dev .env values, catches symlinked .env, .envrc, and quoted inline comments', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-env-edge-'));
+  const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-env-ext-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmp, '.env.test'),
+      'JWT_SECRET=test\nDB_PASSWORD=postgres\nAPI_KEY="quoted_real_secret_42" # prod comment\n'
+    );
+    fs.writeFileSync(
+      path.join(tmp, '.envrc'),
+      'export SERVICE_TOKEN=envrc_live_secret_999\n'
+    );
+    const symlinkTarget = path.join(externalDir, 'shared.env');
+    fs.writeFileSync(symlinkTarget, 'OAUTH_SECRET=symlinked_secret_abc123\n');
+    fs.symlinkSync(symlinkTarget, path.join(tmp, '.env.local'));
+
+    // Normal body containing "test" and "postgres" must NOT false-positive
+    const cleanBody = buildPrBody({
+      changes: '**New behavior:** Added postgres connection test for status output.',
+    });
+    assert.deepEqual(scanForSecrets(cleanBody, tmp), []);
+
+    // Quoted value with inline comment must be detected (without quotes)
+    const quotedLeak = buildPrBody({
+      output: '```console\nkey=quoted_real_secret_42\n```',
+    });
+    const quotedIssues = scanForSecrets(quotedLeak, tmp);
+    assert.equal(quotedIssues.length, 1);
+    assert.match(quotedIssues[0], /API_KEY/);
+    assert.ok(!quotedIssues[0].includes('quoted_real_secret_42'));
+
+    // .envrc secret must be detected
+    const envrcLeak = buildPrBody({
+      output: '```console\ntoken=envrc_live_secret_999\n```',
+    });
+    const envrcIssues = scanForSecrets(envrcLeak, tmp);
+    assert.equal(envrcIssues.length, 1);
+    assert.match(envrcIssues[0], /SERVICE_TOKEN/);
+    assert.match(envrcIssues[0], /\.envrc/);
+
+    // Symlinked .env.local secret must be detected
+    const symlinkLeak = buildPrBody({
+      output: '```console\nsecret=symlinked_secret_abc123\n```',
+    });
+    const symlinkIssues = scanForSecrets(symlinkLeak, tmp);
+    assert.equal(symlinkIssues.length, 1);
+    assert.match(symlinkIssues[0], /OAUTH_SECRET/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(externalDir, { recursive: true, force: true });
+  }
+});
+
+test('checkPrBody: allows free-form reviewer notes (including bullets) after ### Unresolved findings', () => {
+  const afterNone = buildPrBody({
+    unresolved: [
+      'None',
+      '',
+      'Reviewer notes:',
+      '- Intentionally kept legacy flag for one release.',
+      '- Follow-up work tracked in #99.',
+    ].join('\n'),
+  });
+  const resNone = checkPrBody(afterNone, { repoDir: os.tmpdir() });
+  assert.equal(resNone.ok, true, `Unexpected errors: ${resNone.errors.join('; ')}`);
+
+  const afterFinding = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM finding from code-reviewer',
+    unresolved: [
+      '- [MEDIUM] (code-reviewer) `src/cli.js:14` — missing retry — not contained: scope — out of scope for #12',
+      '',
+      'Other notes for reviewers:',
+      '- Kept existing exit codes unchanged.',
+    ].join('\n'),
+  });
+  const resFinding = checkPrBody(afterFinding, { repoDir: os.tmpdir() });
+  assert.equal(resFinding.ok, true, `Unexpected errors: ${resFinding.errors.join('; ')}`);
+});
+
+test('checkPrBody: failing Tests row requires Needs human review', () => {
+  const body = buildPrBody({
+    riskLevel: 'CRITICAL',
+    gates: allPassGates({ Tests: 'ISSUES (HIGH)' }),
+    needsHumanReview: 'nothing beyond a normal review',
+  });
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /Tests gate is ISSUES \(HIGH\)/.test(e)));
+});
+
+test('checkPrBody: fails closed on unknown sources in Unresolved findings', () => {
+  const body = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM finding',
+    unresolved:
+      '- [MEDIUM] (code_reviewer) `src/cli.js:14` — bug — not contained: scope — out of scope for #12',
+  });
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /unknown source "code_reviewer"/.test(e)));
+});
+
+test('checkPrBody: rejects security finding that leaks class or path alongside neutral phrase', () => {
+  const leaky = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ Security: 'ISSUES (HIGH)' }),
+    needsHumanReview: 'Unresolved HIGH security finding (details shared privately)',
+    unresolved:
+      '- [HIGH] (security-auditor) SQL injection in auth.py — security finding, details shared privately',
+  });
+  const res = checkPrBody(leaky, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /only the neutral wording/.test(e)));
+});
+
+test('scanForSecrets: catches all widened patterns and hybrid .env values without prose false positives', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-hybrid-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmp, '.env.test'),
+      'JWT_SECRET=test\nDB_PASSWORD=postgres\nADMIN_PASS=hunter2\n'
+    );
+
+    // Prose with "test" and "postgres" must pass
+    const proseBody = buildPrBody({
+      changes: '**New behavior:** Added postgres migration test suite.',
+    });
+    assert.deepEqual(scanForSecrets(proseBody, tmp), []);
+
+    // Mixed-alnum >=6 char value ("hunter2") caught even bare; short/common values caught in secret contexts
+    const contextLeaks = [
+      '```console\nJWT_SECRET=test\n```',
+      '```console\n{"password": "postgres"}\n```',
+      '```console\nredis://:postgres@localhost:6379\n```',
+      '```console\noutput: hunter2\n```',
+    ];
+    for (const out of contextLeaks) {
+      const issues = scanForSecrets(buildPrBody({ output: out }), tmp);
+      assert.ok(issues.length >= 1, `Expected leak for: ${out}`);
+    }
+
+    // All 6 widened secret patterns
+    const patternCases = [
+      ['sk_test_', 'key=sk_test_4f9a2c71e8b3'],
+      ['xoxc-', 'token=xoxc-1234567890-abcdef'],
+      ['xoxe-', 'token=xoxe-1234567890-abcdef'],
+      ['PGP block', '-----BEGIN PGP PRIVATE KEY BLOCK-----'],
+      ['redis empty user', 'redis://:s3cr3tpass@redis.internal:6379'],
+      ['JSON auth header', '{"Authorization": "Basic dXNlcjpwYXNz"}'],
+      ['lowercase bearer', 'authorization: bearer abcdef1234567890'],
+    ];
+    for (const [label, sample] of patternCases) {
+      const issues = scanForSecrets(buildPrBody({ output: `\`\`\`\n${sample}\n\`\`\`` }), null);
+      assert.ok(issues.length >= 1, `Expected secret pattern hit for ${label}: ${sample}`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('extractNeedsHumanReview & checkPrBody: rejects empty line and reads multi-line paragraph', () => {
+  const emptyBody = buildPrBody({ needsHumanReview: '' });
+  assert.equal(extractNeedsHumanReview(emptyBody), null);
+  const emptyRes = checkPrBody(emptyBody, { repoDir: os.tmpdir() });
+  assert.equal(emptyRes.ok, false);
+  assert.ok(emptyRes.errors.some((e) => /Missing `\*\*Needs human review:\*\*`/.test(e)));
+
+  const multiLine = buildPrBody({
+    needsHumanReview: 'Tests gate was NOT RUN;\npackages/api/AGENTS.md updated with test command.',
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({ Tests: 'NOT RUN' }),
+  });
+  const extracted = extractNeedsHumanReview(multiLine);
+  assert.match(extracted, /packages\/api\/AGENTS\.md/);
+});
+
+test('checkPrBody: handles wrapped Unresolved findings and wrapped not-triaged lines', () => {
+  const wrappedFinding = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM finding',
+    unresolved: [
+      '- [MEDIUM] (code-reviewer) `src/cli.js:14` — missing retry on transient error',
+      '  — not contained: scope — out of scope for #12',
+    ].join('\n'),
+  });
+  const resFinding = checkPrBody(wrappedFinding, { repoDir: os.tmpdir() });
+  assert.equal(resFinding.ok, true, `Unexpected errors: ${resFinding.errors.join('; ')}`);
+
+  const wrappedNotTriaged = buildPrBody({
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({
+      'Code review': 'NOT RUN',
+      'Code review (built-in)': 'NOT RUN',
+      Security: 'NOT RUN',
+      'Security (built-in)': 'NOT RUN',
+      Performance: 'NOT RUN',
+      Docs: 'NOT RUN',
+    }),
+    needsHumanReview: 'triage failed twice, nothing graded the 3 raw findings',
+    unresolved: [
+      '- not triaged: triage failed twice (3 raw findings, in the ship',
+      '  report)',
+    ].join('\n'),
+  });
+  const resNotTriaged = checkPrBody(wrappedNotTriaged, {
+    repoDir: os.tmpdir(),
+    triageFailed: true,
+  });
+  assert.equal(resNotTriaged.ok, true, `Unexpected errors: ${resNotTriaged.errors.join('; ')}`);
+});
+
+test('isHarnessFile: detects nested agent dirs, .clinerules/, .golangci.toml, tslint.json, rustfmt.toml', () => {
+  assert.equal(isHarnessFile('packages/api/.claude/rules/testing.md'), true);
+  assert.equal(isHarnessFile('packages/api/.agents/rules/testing.md'), true);
+  assert.equal(isHarnessFile('packages/api/.cursor/rules/style.mdc'), true);
+  assert.equal(isHarnessFile('.clinerules/project.md'), true);
+  assert.equal(isHarnessFile('.golangci.toml'), true);
+  assert.equal(isHarnessFile('tslint.json'), true);
+  assert.equal(isHarnessFile('rustfmt.toml'), true);
+});
+
+test('checkPrBody: requires full nested harness path, detects renamed harness files, fails on bad --base or missing --repo', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-nested-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.mkdirSync(path.join(tmp, 'packages/api'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Root\n');
+    fs.writeFileSync(path.join(tmp, 'packages/api/AGENTS.md'), '# API\n');
+    fs.writeFileSync(path.join(tmp, '.env'), 'LIVE_API_SECRET=root_env_secret_987654\n');
+    git(['add', 'AGENTS.md', 'packages/api/AGENTS.md']);
+    git(['commit', '-m', 'chore: init']);
+
+    git(['checkout', '-b', 'feat/rename-and-nested']);
+    fs.writeFileSync(path.join(tmp, 'packages/api/AGENTS.md'), '# API\n- Updated\n');
+    fs.mkdirSync(path.join(tmp, 'docs'), { recursive: true });
+    git(['mv', 'AGENTS.md', 'docs/notes.md']);
+    git(['add', 'packages/api/AGENTS.md']);
+    git(['commit', '-m', 'docs: move root agents and edit nested agents']);
+
+    // Mentioning only root AGENTS.md must NOT satisfy packages/api/AGENTS.md
+    const onlyBasename = buildPrBody({
+      needsHumanReview: 'AGENTS.md moved to docs/notes.md',
+    });
+    const resBaseOnly = checkPrBody(onlyBasename, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resBaseOnly.ok, false);
+    assert.ok(
+      resBaseOnly.errors.some((e) => e.includes('packages/api/AGENTS.md')),
+      `Expected nested path error, got: ${resBaseOnly.errors.join('; ')}`
+    );
+
+    // Mentioning both full paths (even wrapped across lines) passes
+    const fullPaths = buildPrBody({
+      needsHumanReview: 'AGENTS.md renamed to docs/notes.md;\npackages/api/AGENTS.md updated',
+    });
+    const resBoth = checkPrBody(fullPaths, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resBoth.ok, true, `Unexpected errors: ${resBoth.errors.join('; ')}`);
+
+    // Bad --base ref must fail closed (error, not warning)
+    const badBase = checkPrBody(fullPaths, { repoDir: tmp, baseBranch: 'nonexistent-ref-xyz' });
+    assert.equal(badBase.ok, false);
+    assert.ok(badBase.errors.some((e) => /Could not diff against base/.test(e)));
+
+    // CLI from subdirectory resolves repo root and finds root .env
+    const leakyBodyPath = path.join(tmp, 'leaky.md');
+    fs.writeFileSync(
+      leakyBodyPath,
+      buildPrBody({ output: '```console\nval=root_env_secret_987654\n```' })
+    );
+    const subRes = checkPrBodyMain([
+      '--body-file',
+      leakyBodyPath,
+      '--repo',
+      path.join(tmp, 'packages/api'),
+    ]);
+    assert.equal(subRes, 1);
+
+    // Nonexistent --repo exits 2
+    assert.equal(
+      checkPrBodyMain(['--body-file', leakyBodyPath, '--repo', path.join(tmp, 'does-not-exist')]),
+      2
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('verify-risk-level main(): CLI entry point handles flags, body-file, and errors', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-risk-cli-'));
+  try {
+    assert.equal(verifyRiskMain(['--help']), 0);
+    assert.equal(verifyRiskMain([]), 2);
+    assert.equal(verifyRiskMain(['--unknown-flag']), 2);
+    assert.equal(
+      verifyRiskMain([
+        '--reversibility',
+        'two-way',
+        '--gate',
+        'Tests=PASS',
+        '--gate',
+        'Runtime verification=PASS',
+        '--gate',
+        'Code review=PASS',
+        '--gate',
+        'Code review (built-in)=PASS',
+        '--gate',
+        'Security=PASS',
+        '--gate',
+        'Security (built-in)=PASS',
+        '--gate',
+        'Performance=PASS',
+        '--gate',
+        'Docs=PASS',
+        '--json',
+      ]),
+      0
+    );
+
+    const bodyPath = path.join(tmp, 'body.md');
+    fs.writeFileSync(bodyPath, buildPrBody());
+    assert.equal(verifyRiskMain(['--body-file', bodyPath]), 0);
+
+    // Risk level must match the rubric exactly: stating CRITICAL on a LOW PR fails
+    const higherPath = path.join(tmp, 'higher.md');
+    fs.writeFileSync(higherPath, buildPrBody({ riskLevel: 'CRITICAL' }));
+    assert.equal(verifyRiskMain(['--body-file', higherPath]), 1);
+
+    // Stating a level below the rubric (MEDIUM when Tests NOT RUN -> HIGH) fails
+    const lowerPath = path.join(tmp, 'lower.md');
+    fs.writeFileSync(
+      lowerPath,
+      buildPrBody({ riskLevel: 'MEDIUM', gates: allPassGates({ Tests: 'NOT RUN' }) })
+    );
+    assert.equal(verifyRiskMain(['--body-file', lowerPath]), 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('computeRiskLevel: one-way door with all dimensions NOT RUN or N/A is HIGH (unverified), not CRITICAL', () => {
+  const allNotRun = {
+    Tests: 'NOT RUN',
+    'Runtime verification': 'NOT RUN',
+    'Code review': 'NOT RUN',
+    'Code review (built-in)': 'NOT RUN',
+    Security: 'NOT RUN',
+    'Security (built-in)': 'NOT RUN',
+    Performance: 'NOT RUN',
+    Docs: 'NOT RUN',
+  };
+  const res = computeRiskLevel({ reversibility: 'one-way', gates: allNotRun });
+  assert.equal(res.ok, true);
+  assert.equal(res.level, 'HIGH (unverified)');
+
+  // Built-in dimensions N/A + all other dimensions NOT RUN is still no verification evidence -> HIGH (unverified)
+  const withNaBuiltins = computeRiskLevel({
+    reversibility: 'one-way',
+    gates: {
+      ...allNotRun,
+      'Code review (built-in)': 'N/A',
+      'Security (built-in)': 'N/A',
+    },
+  });
+  assert.equal(withNaBuiltins.ok, true);
+  assert.equal(withNaBuiltins.level, 'HIGH (unverified)');
+
+  // Partial verification (some PASS, some NOT RUN) on a one-way door is still CRITICAL
+  const partial = computeRiskLevel({
+    reversibility: 'one-way',
+    gates: { ...allNotRun, Tests: 'PASS' },
+  });
+  assert.equal(partial.level, 'CRITICAL');
+
+  // Skipped gates on a one-way door is still CRITICAL
+  const skipped = computeRiskLevel({
+    reversibility: 'one-way',
+    gates: allNotRun,
+    skippedGates: true,
+  });
+  assert.equal(skipped.level, 'CRITICAL');
+});
+
+test('checkPrBody: requires exact Risk Level match (rejects both higher and dropped qualifiers)', () => {
+  // Clean two-way PR (computed LOW) stating HIGH (findings) must fail
+  const inflated = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+  });
+  const resInflated = checkPrBody(inflated, { repoDir: os.tmpdir() });
+  assert.equal(resInflated.ok, false);
+  assert.ok(resInflated.errors.some((e) => /Risk Level mismatch.*rubric computes "LOW"/.test(e)));
+
+  // Floor is HIGH (findings, unverified); stating only HIGH (unverified) drops `findings`
+  const droppedQual = buildPrBody({
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({ Tests: 'NOT RUN', 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Tests NOT RUN and unresolved MEDIUM finding',
+    unresolved:
+      '- [MEDIUM] (code-reviewer) `src/a.js:1` — bug — not contained: scope — out of scope for #1',
+  });
+  const resDropped = checkPrBody(droppedQual, { repoDir: os.tmpdir() });
+  assert.equal(resDropped.ok, false);
+  assert.ok(resDropped.errors.some((e) => /Risk Level mismatch.*HIGH \(findings, unverified\)/.test(e)));
+});
+
+test('scanForSecrets: catches non-word-boundary tokens, skips .env.*.example, allows Bearer prose & redacted Set-Cookie', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-patterns-'));
+  try {
+    fs.writeFileSync(path.join(tmp, '.env.local.example'), 'API_SECRET=example_value_999999\n');
+
+    // .env.local.example must be skipped; Bearer prose and redacted Set-Cookie must pass
+    const cleanBody = buildPrBody({
+      changes: '**New behavior:** Adds Bearer token support and Bearer auth header parsing.',
+      output: [
+        '```console',
+        'Set-Cookie: session=<redacted>; HttpOnly; Path=/',
+        'Cookie: sid=<redacted>',
+        'example_value_999999',
+        '```',
+      ].join('\n'),
+    });
+    assert.deepEqual(scanForSecrets(cleanBody, tmp), []);
+
+    // Unredacted Set-Cookie must fail
+    const badCookie = buildPrBody({
+      output: '```console\nSet-Cookie: session=real_session_987654; HttpOnly\n```',
+    });
+    assert.ok(scanForSecrets(badCookie, null).length >= 1);
+
+    // Non-word-boundary prefixed secrets must be caught
+    const boundaryLeaks = [
+      '\\nghp_1234567890abcdef',
+      'token%3Dghp_1234567890abcdef',
+      'MY_TOKEN_ghp_1234567890abcdef',
+      'url?k=AKIAIOSFODNN7EXAMPLE',
+      'key%3Dsk-1234567890abcdef',
+    ];
+    for (const sample of boundaryLeaks) {
+      const issues = scanForSecrets(buildPrBody({ output: `\`\`\`\n${sample}\n\`\`\`` }), null);
+      assert.ok(issues.length >= 1, `Expected pattern match for: ${sample}`);
+    }
+
+    // Ordinary words containing "sk-" must NOT false-positive
+    const safeWords = buildPrBody({
+      changes: '**New behavior:** Added disk-image and task-runner support.',
+    });
+    assert.deepEqual(scanForSecrets(safeWords, null), []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkPrBody: never echoes raw body text containing secrets in malformed-line error messages', () => {
+  const secret = 'TOP_SECRET_LEAK_TOKEN_XYZ987';
+  const malformed = buildPrBody({
+    reversibility: `custom ${secret}`,
+    simplify: `weird ${secret}`,
+    unresolved: `not-a-bullet ${secret}`,
+  });
+  const res = checkPrBody(malformed, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  for (const err of res.errors) {
+    assert.ok(!err.includes(secret), `Error message leaked raw body text: ${err}`);
+  }
+});
+
+test('checkPrBody: stops Unresolved findings at blank line, supports --outside-ship-mode, Runtime ISSUES (LOW), and .claude/dev-setup.md', () => {
+  // Existing `- [LOW]` finding after a blank line must NOT be parsed as an unresolved finding
+  const withExistingAfterBlank = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM finding',
+    unresolved: [
+      '- [MEDIUM] (code-reviewer) `src/a.js:1` — bug — not contained: scope — out of scope for #1',
+      '',
+      '- [LOW] (perf-audit) `src/old.js:5` — pre-existing allocation (tracked in #9)',
+    ].join('\n'),
+  });
+  const resExisting = checkPrBody(withExistingAfterBlank, { repoDir: os.tmpdir() });
+  assert.equal(resExisting.ok, true, `Unexpected errors: ${resExisting.errors.join('; ')}`);
+
+  // --outside-ship-mode skips ship-mode Risk table <-> Unresolved exact-match and fix-loop reasons
+  const standalone = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Code review reported a MEDIUM finding',
+    unresolved: '- [MEDIUM] (code-reviewer) `src/a.js:1` — standalone summary without fix-loop tag',
+  });
+  assert.equal(checkPrBody(standalone, { repoDir: os.tmpdir(), outsideShipMode: true }).ok, true);
+  assert.equal(checkPrBody(standalone, { repoDir: os.tmpdir(), outsideShipMode: false }).ok, false);
+
+  // Runtime verification ISSUES (LOW) does NOT force Needs human review or label, and accepts (verify) source
+  const runtimeLow = buildPrBody({
+    riskLevel: 'MEDIUM',
+    gates: allPassGates({ 'Runtime verification': 'ISSUES (LOW)' }),
+    needsHumanReview: 'nothing beyond a normal review',
+    unresolved:
+      '- [LOW] (verify) `cli.js:12` — minor warning on empty input — no change recommended by triage — non-blocking',
+  });
+  const resRuntimeLow = checkPrBody(runtimeLow, { repoDir: os.tmpdir() });
+  assert.equal(resRuntimeLow.ok, true, `Unexpected errors: ${resRuntimeLow.errors.join('; ')}`);
+  assert.equal(resRuntimeLow.needsHumanReviewLabel, false);
+
+  // .claude/dev-setup.md must NOT trigger dev-tasks leak
+  const devSetup = buildPrBody({
+    needsHumanReview: 'Updated `.claude/dev-setup.md` with setup instructions',
+  });
+  const resDevSetup = checkPrBody(devSetup, { repoDir: os.tmpdir() });
+  assert.equal(resDevSetup.ok, true, `Unexpected errors: ${resDevSetup.errors.join('; ')}`);
+  assert.equal(resDevSetup.needsHumanReviewLabel, true);
+});
+
+test('checkPrBody: supports --head for release ranges and validates expanded lint configs & required sections', () => {
+  assert.equal(isHarnessFile('.swiftlint.yml'), true);
+  assert.equal(isHarnessFile('.pre-commit-config.yaml'), true);
+  assert.equal(isHarnessFile('.clang-tidy'), true);
+
+  // Missing required section, missing Simplify pre-pass, missing New behavior
+  const incomplete = buildPrBody({ changes: '- Changed something without behavior lead.' })
+    .replace(/\*\*Simplify pre-pass:\*\*.*\n/, '')
+    .replace(/## Testing[\s\S]*?(?=## Screenshots)/, '');
+  const resIncomplete = checkPrBody(incomplete, { repoDir: os.tmpdir() });
+  assert.equal(resIncomplete.ok, false);
+  assert.ok(resIncomplete.errors.some((e) => /Missing required section: `## Testing`/.test(e)));
+  assert.ok(resIncomplete.errors.some((e) => /Missing `\*\*Simplify pre-pass:\*\*`/.test(e)));
+  assert.ok(resIncomplete.errors.some((e) => /`## Changes` must lead with/.test(e)));
+
+  // --head diffs base...head rather than base...HEAD
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-head-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# root\n');
+    fs.writeFileSync(path.join(tmp, 'app.js'), '1;\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+
+    // Release branch `dev` only touches app.js (no harness change)
+    git(['checkout', '-b', 'dev']);
+    fs.writeFileSync(path.join(tmp, 'app.js'), '2;\n');
+    git(['add', 'app.js']);
+    git(['commit', '-m', 'feat: update app']);
+
+    // Local HEAD is on an unrelated feature branch that touched AGENTS.md
+    git(['checkout', '-b', 'feat/other']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# root\n- extra\n');
+    git(['add', 'AGENTS.md']);
+    git(['commit', '-m', 'docs: update agents']);
+
+    const releaseBody = buildPrBody({ needsHumanReview: 'nothing beyond a normal review' });
+    // Diffing main...HEAD demands AGENTS.md, but diffing main...dev does not!
+    assert.equal(checkPrBody(releaseBody, { repoDir: tmp, baseBranch: 'main' }).ok, false);
+    assert.equal(
+      checkPrBody(releaseBody, { repoDir: tmp, baseBranch: 'main', headRef: 'dev' }).ok,
+      true
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkPrBody: enforces security privacy after blank lines, even under --outside-ship-mode', () => {
+  const afterNoneLeak = buildPrBody({
+    unresolved: [
+      'None',
+      '',
+      '- [HIGH] (security-auditor) `src/auth/login.js:42` — SQL injection in login query',
+    ].join('\n'),
+  });
+  for (const outsideShipMode of [false, true]) {
+    const res = checkPrBody(afterNoneLeak, { repoDir: os.tmpdir(), outsideShipMode });
+    assert.equal(res.ok, false, `Expected failure for outsideShipMode=${outsideShipMode}`);
+    assert.ok(res.errors.some((e) => /neutral wording/.test(e)));
+    assert.ok(res.errors.some((e) => /file:line/.test(e)));
+  }
+
+  // Neutral security line after blank line does not trigger privacy failure
+  const afterNoneNeutral = buildPrBody({
+    unresolved: [
+      'None',
+      '',
+      '- [HIGH] (security-auditor) — security finding, details shared privately',
+    ].join('\n'),
+  });
+  assert.equal(
+    checkPrBody(afterNoneNeutral, { repoDir: os.tmpdir(), outsideShipMode: true }).ok,
+    true
+  );
+});
+
+test('checkPrBody: matches changed harness files as whole path tokens (sub/AGENTS.md does not satisfy AGENTS.md)', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-token-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.mkdirSync(path.join(tmp, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# root\n');
+    fs.writeFileSync(path.join(tmp, 'sub/AGENTS.md'), '# sub\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+
+    git(['checkout', '-b', 'feat/both-agents']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# root v2\n');
+    fs.writeFileSync(path.join(tmp, 'sub/AGENTS.md'), '# sub v2\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'docs: update both agents']);
+
+    // Naming only sub/AGENTS.md must NOT satisfy root AGENTS.md
+    const onlySub = buildPrBody({ needsHumanReview: 'Updated sub/AGENTS.md.' });
+    const resOnlySub = checkPrBody(onlySub, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resOnlySub.ok, false);
+    assert.ok(resOnlySub.errors.some((e) => /"AGENTS\.md"/.test(e)));
+
+    // Naming both (including with trailing sentence period) passes
+    const both = buildPrBody({ needsHumanReview: 'Updated sub/AGENTS.md and AGENTS.md.' });
+    const resBoth = checkPrBody(both, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resBoth.ok, true, `Unexpected errors: ${resBoth.errors.join('; ')}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('scanForSecrets: linear performance on long token-like lines (no regex backtracking hang)', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-perf-'));
+  try {
+    fs.writeFileSync(path.join(tmp, '.env.test'), 'JWT_SECRET=test\nDB_PASSWORD=postgres\n');
+    const longLine = `${'token_key_secret_'.repeat(2000)}test`;
+    const body = buildPrBody({
+      output: `\`\`\`console\n${longLine}\n${'a'.repeat(32000)}\n\`\`\``,
+    });
+    const t0 = Date.now();
+    const issues = scanForSecrets(body, tmp);
+    const elapsedMs = Date.now() - t0;
+    assert.deepEqual(issues, []);
+    assert.ok(elapsedMs < 1000, `scanForSecrets took too long: ${elapsedMs}ms`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkPrBody: never leaks secrets inside Risk table cells or invalid Risk Level into errors or --json', () => {
+  const secret = 'SUPER_SECRET_CELL_998877';
+  const badCell = buildPrBody({
+    riskLevel: secret,
+    gates: allPassGates({
+      Tests: `NOT RUN (${secret})`,
+      'Code review': `NOT RUN (${secret})`,
+    }),
+    needsHumanReview: 'nothing beyond a normal review',
+    unresolved:
+      '- [MEDIUM] (code-reviewer) `src/a.js:1` — bug — not contained: scope — out of scope for #1',
+  });
+  const res = checkPrBody(badCell, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.equal(res.statedRiskLevel, null);
+  for (const err of res.errors) {
+    assert.ok(!err.includes(secret), `Error echoed raw cell text: ${err}`);
+  }
+});
+
+test('scanForSecrets: ignores mid-word secret prefixes and ordinary Bearer / auth / cookie prose', () => {
+  const safeProse = buildPrBody({
+    changes: [
+      '**New behavior:**',
+      '- Renamed task_test_helpers.py and disk_live_migration utilities.',
+      '- Added weighs_ThresholdValue comparator.',
+      '- Fixes authorization: users are redirected when unauthenticated.',
+      '- The session cookie: now expires after 24 hours.',
+      '- Set-Cookie: header now sets HttpOnly by default.',
+      '- Bearer JWTs are now validated on all protected routes.',
+    ].join('\n'),
+  });
+  assert.deepEqual(scanForSecrets(safeProse, null), []);
+});
+
+test('checkPrBody: accepts gate-level sources (tests, verify, runtime-verification) and maps them to their rows', () => {
+  const withTestsSource = buildPrBody({
+    riskLevel: 'CRITICAL',
+    gates: allPassGates({ Tests: 'ISSUES (HIGH)' }),
+    needsHumanReview: 'Failing test in test/export.test.js (author chose to proceed)',
+    unresolved:
+      '- [HIGH] (tests) `test/export.test.js:12` — CSV header mismatch — author chose to proceed',
+  });
+  const resTests = checkPrBody(withTestsSource, { repoDir: os.tmpdir() });
+  assert.equal(resTests.ok, true, `Unexpected errors: ${resTests.errors.join('; ')}`);
+
+  // Mismatch: (tests) entry when Tests row reads PASS must fail
+  const mismatchedTests = buildPrBody({
+    riskLevel: 'CRITICAL',
+    gates: allPassGates({ Tests: 'PASS' }),
+    needsHumanReview: 'Failing test',
+    unresolved:
+      '- [HIGH] (tests) `test/export.test.js:12` — CSV header mismatch — author chose to proceed',
+  });
+  const resMismatch = checkPrBody(mismatchedTests, { repoDir: os.tmpdir() });
+  assert.equal(resMismatch.ok, false);
+  assert.ok(resMismatch.errors.some((e) => /Risk table \/ Unresolved mismatch.*"Tests"/.test(e)));
+});

@@ -59,13 +59,20 @@ the reasoning and the rejected options are what nobody remembers.
 To create a task:
 
 1. Choose a category (see [Choosing a Category](#choosing-a-category)).
-2. Get today's UTC date by running `date -u +%Y-%m-%d` — always run it; don't
-   take the date from session context, which may be local time.
-3. Build the path `.claude/dev/<category>/<YYYY-MM-DD>-<slug>/` where `<slug>`
-   is a kebab-case description of the work. When the work has a GitHub issue,
-   use `<YYYY-MM-DD>-gh-<N>-<slug>/` instead (see
-   [Directory Structure](#directory-structure)).
-4. Create `plan.md`, `context.md`, and `tasks.md` in that folder.
+2. Build and validate the UTC-dated folder path with the bundled script
+   in this skill's directory (`<skill-dir>` is the directory holding
+   this `SKILL.md`):
+
+   ```bash
+   node <skill-dir>/scripts/dev-tasks.js folder-path --category <category> --slug <slug> [--issue <N>]
+   ```
+
+   It uses today's UTC date (`YYYY-MM-DD`), validates kebab-case
+   `[a-z0-9-]+` slugs and digits-only issue numbers, and inserts
+   `gh-<N>-` when `--issue` is given. (If `node` is unavailable, run
+   `date -u +%Y-%m-%d` and build
+   `.claude/dev/<category>/<YYYY-MM-DD>-[gh-<N>-]<slug>/` manually.)
+3. Create `plan.md`, `context.md`, and `tasks.md` in that folder.
 
 ## Directory Structure
 
@@ -80,7 +87,8 @@ Categories (default set): `features/`, `refactors/`, `fixes/`, `chores/`, `resea
 
 - `<YYYY-MM-DD>` is the **folder creation date, set once and never changed**.
   Do not rename folders as time passes — the date records when the task began.
-  Get it with `date -u +%Y-%m-%d`.
+  Obtain it via `dev-tasks.js folder-path` (or `date -u +%Y-%m-%d` if
+  `node` is unavailable).
 - `<slug>` is a kebab-case description of the work (e.g. `datetime-package`).
 - When the work comes from a GitHub issue, insert `gh-<N>-` between the date
   and the slug: `<YYYY-MM-DD>-gh-<N>-<slug>`. The `gh-` prefix matters —
@@ -308,21 +316,27 @@ place — do not forcibly migrate them.
 At every session start, even when resuming a different task, also surface
 pending release work:
 
-- Find the open and unreleased folders in one local call:
+- Scan all task folders in one local call using the bundled script in
+  this skill's directory when `node` is available:
+  `node <skill-dir>/scripts/dev-tasks.js status`
+  (covers both the category layout and legacy flat folders, checks
+  `.gitignore` coverage, validates each `Status:` line, extracts open
+  `## Release Steps`, and reports each folder's pending `release PR open
+  (#N)`). If `node` is unavailable, find open and unreleased folders with
   `grep -rE --include=tasks.md '^Status: (PR open|merged to)' .claude/dev/`
-  (covers both the category layout and legacy flat folders)
+  and read each `merged to` folder's pending release PR — the most recent
+  `release PR open (#N)` in its Session Log with no matching
+  `release PR closed (#N)` after it — with
+  `grep -oE 'release PR (open|closed) \(#[0-9]+\)' <folder>/context.md`.
 - List every folder whose status is still `merged to <base> (<sha>), not
   released`, with its base branch and open release steps, so work waiting
   on a release stays visible.
-- Only if that found anything, reconcile with GitHub in one call,
+- Only if that found any `PR open (#N)` or `merged to` folders, reconcile
+  with GitHub in one call,
   `gh pr list --state all --limit 100 --json number,state,mergedAt,mergeCommit,baseRefName`,
-  joined locally by PR number. It covers the `PR open (#N)` folders and
-  each `merged to` folder's pending release PR: the most recent
-  `release PR open (#N)` in its Session Log with no matching
-  `release PR closed (#N)` after it. Read those only from the folders the
-  grep above returned (`grep -oE 'release PR (open|closed) \(#[0-9]+\)'
-  <folder>/context.md`), keeping which folder each came from. Check a
-  number missing from the result with `gh pr view <N>`.
+  joined locally by PR number (covering each `PR open (#N)` folder and
+  each `merged to` folder's pending release PR reported by `status`).
+  Check a number missing from the result with `gh pr view <N>`.
   Apply the matching transition from
   [Status and Release Tracking](#status-and-release-tracking) to any PR
   that has since merged or closed. A merged release PR, or a feature PR
@@ -377,18 +391,29 @@ branch to the default branch opens or merges, or when a feature PR merges
 straight into the default branch. This section is the folder
 side of the release; the PR side lives in that skill.
 
-1. **Map each PR in the release to its folder**, in this order: the
-   `gh-<N>-` in the PR's branch name (`<type>/gh-<N>-<slug>`) matches the
-   folder named `<YYYY-MM-DD>-gh-<N>-<slug>`; else a same-repo issue the
-   PR closes matches a folder's `gh-<N>-`; else a folder whose Session Log
-   has `status: PR open (#<that PR>)` (back-references such as
-   `gate fix: PR #N` don't count). Example: PR #41 from `feat/gh-31-password-reset` maps
-   to `.claude/dev/features/2026-10-04-gh-31-password-reset/`. A PR with
-   no folder is listed as "no task folder, release steps unknown" and the
-   user is asked about it; so is a PR that matches more than one folder.
-   A folder still `merged to <integration> ...,
-   not released` that no PR in the release maps to is reported to the
-   user (never in the PR text): it may have been reverted or missed.
+1. **Map each PR in the release to its folder** using the bundled
+   script in this skill's directory when `node` is available (pass a
+   JSON array of `{ number, title, headRefName, closesIssues }` objects
+   via `--prs-json <file|-> --integration <branch>`, where `closesIssues`
+   elements are same-repo integers like `31`, `"#31"` strings, or `gh`
+   `{ number }` objects — cross-repo refs like `"other/lib#12"` are
+   skipped):
+
+   ```bash
+   node <skill-dir>/scripts/dev-tasks.js map-prs --prs-json <file> --integration <branch>
+   ```
+
+   Whether using the script or mapping by hand when `node` is
+   unavailable, apply this exact priority order: `gh-<N>-` in the PR's
+   branch name (`<type>/gh-<N>-<slug>`) matches the folder named
+   `<YYYY-MM-DD>-gh-<N>-<slug>`; else a same-repo issue the PR closes
+   matches a folder's `gh-<N>-`; else a folder whose Session Log has
+   `status: PR open (#<that PR>)` (back-references such as
+   `gate fix: PR #N` don't count). Extract each mapped folder's
+   `## Release Steps`, list PRs with no folder ("no task folder,
+   release steps unknown") or multiple matches to ask the user about,
+   and report any `merged to <integration> ..., not released` folder
+   that no PR mapped to (for the user only, never in the PR text).
 2. **Gather** each mapped folder's `## Release Steps` and the issues its
    PR closes, for the release PR description.
 3. **After the release PR merges**, for each folder: mark each release
@@ -437,7 +462,8 @@ Before ending a session or switching tasks:
 - Never delete session log entries — they're a breadcrumb trail
 - Timestamp session notes (`context.md`) and completed tasks (`tasks.md`) in **UTC
   ISO 8601** (e.g. `2026-06-28T14:30:00Z`); obtain it with `date -u +%Y-%m-%dT%H:%M:%SZ`,
-  and convert any relative dates to absolute. Folder date prefixes use `date -u +%Y-%m-%d`.
+  and convert any relative dates to absolute. Folder date prefixes come from
+  `dev-tasks.js folder-path` (or `date -u +%Y-%m-%d` when `node` is unavailable).
 - If the user says "catch me up" or "what were we working on", read the dev
   task files and summarize
 - `.claude/dev/` is gitignored (working notes, not project artifacts). The relationship
