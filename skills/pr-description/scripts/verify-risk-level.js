@@ -22,6 +22,15 @@ const BUILTIN_DIMENSIONS = new Set([
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const SEVERITY_RANK = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
 
+// CLI flag -> computeRiskLevel boolean input, shared by both CLIs in this skill.
+const RISK_FLAGS = {
+  '--failing-tests': 'failingTests',
+  '--skipped-gates': 'skippedGates',
+  '--serious-perf-regression': 'seriousPerfRegression',
+  '--outside-ship-mode': 'outsideShipMode',
+  '--existing-critical-security': 'existingCriticalSecurity',
+};
+
 const VALID_RISK_LEVELS = new Set([
   'LOW',
   'MEDIUM',
@@ -70,6 +79,27 @@ function parseResult(raw, dimension) {
   };
 }
 
+function reversibilityError(rev) {
+  return `Invalid reversibility "${rev}" (expected "two-way" or "one-way")`;
+}
+
+/**
+ * Extract the content under a markdown heading of the given level, up to the
+ * next heading of the same or higher level. Returns null if the heading is absent.
+ */
+function extractSection(markdown, level, title) {
+  const prefix = '#'.repeat(level);
+  const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const headingRe = new RegExp(`^${prefix}\\s+${escaped}\\s*$`, 'mi');
+  const match = headingRe.exec(markdown);
+  if (!match) return null;
+  const start = match.index + match[0].length;
+  const rest = markdown.slice(start);
+  const nextRe = new RegExp(`^#{1,${level}}\\s+`, 'm');
+  const nextMatch = nextRe.exec(rest);
+  return (nextMatch ? rest.slice(0, nextMatch.index) : rest).trim();
+}
+
 /**
  * Compute exact Risk Level and qualifier from the pr-description rubric.
  *
@@ -89,7 +119,7 @@ function computeRiskLevel(input) {
   const gates = input.gates || {};
   const rev = input.reversibility;
   if (rev !== 'two-way' && rev !== 'one-way') {
-    errors.push(`Invalid reversibility "${rev}" (expected "two-way" or "one-way")`);
+    errors.push(reversibilityError(rev));
   }
 
   const parsed = {};
@@ -285,14 +315,8 @@ function parsePrBodyRisk(markdown) {
     }
   }
 
-  // 8-row gate table inside ## Risk Assessment (up to next ## heading)
-  const riskHeadingIdx = markdown.search(/^##\s+Risk Assessment\s*$/m);
-  let riskSection = markdown;
-  if (riskHeadingIdx !== -1) {
-    const afterHeading = markdown.slice(riskHeadingIdx);
-    const nextH2 = afterHeading.slice(1).search(/^##\s+/m);
-    riskSection = nextH2 === -1 ? afterHeading : afterHeading.slice(0, nextH2 + 1);
-  }
+  // 8-row gate table inside ## Risk Assessment (whole body if the heading is missing)
+  const riskSection = extractSection(markdown, 2, 'Risk Assessment') ?? markdown;
 
   const gates = {};
   const duplicateDims = [];
@@ -320,19 +344,11 @@ function parsePrBodyRisk(markdown) {
 
   // Extract unresolved finding severities from ### Unresolved findings
   const unresolvedSeverities = [];
-  const unresHeadingIdx = markdown.search(/^###\s+Unresolved findings\s*$/m);
-  if (unresHeadingIdx !== -1) {
-    const afterUnres = markdown.slice(unresHeadingIdx);
-    const newlineIdx = afterUnres.indexOf('\n');
-    const bodyAfterHeading = newlineIdx === -1 ? '' : afterUnres.slice(newlineIdx + 1);
-    const nextHeading = bodyAfterHeading.search(/^#{2,3}\s+/m);
-    const unresSection =
-      nextHeading === -1 ? bodyAfterHeading : bodyAfterHeading.slice(0, nextHeading);
-    for (const line of extractUnresolvedBlockLines(unresSection)) {
-      const m = line.match(/^(?:-|\*)\s+\[(LOW|MEDIUM|HIGH|CRITICAL)\]\s+\(/);
-      if (m) {
-        unresolvedSeverities.push(m[1]);
-      }
+  const unresSection = extractSection(markdown, 3, 'Unresolved findings');
+  for (const line of extractUnresolvedBlockLines(unresSection)) {
+    const m = line.match(/^(?:-|\*)\s+\[(LOW|MEDIUM|HIGH|CRITICAL)\]\s+\(/);
+    if (m) {
+      unresolvedSeverities.push(m[1]);
     }
   }
 
@@ -345,20 +361,43 @@ function parsePrBodyRisk(markdown) {
   };
 }
 
+/**
+ * Parse a PR body's Risk Assessment, compute the rubric level from it, and
+ * check the stated level against it.
+ *
+ * @param {string} markdown
+ * @param {object} [flags] - RISK_FLAGS inputs plus optional extra unresolvedSeverities
+ * @returns {{ parsed: object, computed: object, errors: string[] }}
+ */
+function verifyPrBodyRisk(markdown, flags = {}) {
+  const parsed = parsePrBodyRisk(markdown);
+  const computed = computeRiskLevel({
+    ...flags,
+    gates: parsed.gates,
+    reversibility: parsed.reversibility,
+    unresolvedSeverities: [...parsed.unresolvedSeverities, ...(flags.unresolvedSeverities || [])],
+  });
+  // parsePrBodyRisk already reported a missing or unreadable Reversibility line.
+  const skip = parsed.reversibility === null ? reversibilityError(null) : null;
+  const errors = [...parsed.errors, ...computed.errors.filter((e) => e !== skip)];
+  if (computed.ok && parsed.statedLevel && parsed.statedLevel !== computed.level) {
+    errors.push(
+      `Risk Level mismatch: PR states "${parsed.statedLevel}", rubric computes "${computed.level}"`
+    );
+  }
+  return { parsed, computed, errors };
+}
+
 function parseCliArgs(argv) {
   const opts = {
     bodyFile: null,
     reversibility: null,
     gates: {},
     unresolvedSeverities: [],
-    failingTests: false,
-    skippedGates: false,
-    seriousPerfRegression: false,
-    outsideShipMode: false,
-    existingCriticalSecurity: false,
     json: false,
     help: false,
   };
+  for (const key of Object.values(RISK_FLAGS)) opts[key] = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -384,16 +423,8 @@ function parseCliArgs(argv) {
       if (val) {
         opts.unresolvedSeverities.push(...val.split(',').map((s) => s.trim()).filter(Boolean));
       }
-    } else if (arg === '--failing-tests') {
-      opts.failingTests = true;
-    } else if (arg === '--skipped-gates') {
-      opts.skippedGates = true;
-    } else if (arg === '--serious-perf-regression') {
-      opts.seriousPerfRegression = true;
-    } else if (arg === '--outside-ship-mode') {
-      opts.outsideShipMode = true;
-    } else if (arg === '--existing-critical-security') {
-      opts.existingCriticalSecurity = true;
+    } else if (Object.prototype.hasOwnProperty.call(RISK_FLAGS, arg)) {
+      opts[RISK_FLAGS[arg]] = true;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -444,24 +475,7 @@ function main(argv) {
       return 2;
     }
     const content = fs.readFileSync(opts.bodyFile, 'utf8');
-    const parsed = parsePrBodyRisk(content);
-    const computed = computeRiskLevel({
-      gates: parsed.gates,
-      reversibility: parsed.reversibility,
-      unresolvedSeverities: [...parsed.unresolvedSeverities, ...opts.unresolvedSeverities],
-      failingTests: opts.failingTests,
-      skippedGates: opts.skippedGates,
-      seriousPerfRegression: opts.seriousPerfRegression,
-      outsideShipMode: opts.outsideShipMode,
-      existingCriticalSecurity: opts.existingCriticalSecurity,
-    });
-
-    const errors = [...parsed.errors, ...computed.errors];
-    if (computed.ok && parsed.statedLevel && parsed.statedLevel !== computed.level) {
-      errors.push(
-        `Risk Level mismatch: PR states "${parsed.statedLevel}", rubric computes "${computed.level}"`
-      );
-    }
+    const { parsed, computed, errors } = verifyPrBodyRisk(content, opts);
 
     const ok = errors.length === 0;
     const result = {
@@ -491,16 +505,7 @@ function main(argv) {
     return ok ? 0 : 1;
   }
 
-  const computed = computeRiskLevel({
-    gates: opts.gates,
-    reversibility: opts.reversibility,
-    unresolvedSeverities: opts.unresolvedSeverities,
-    failingTests: opts.failingTests,
-    skippedGates: opts.skippedGates,
-    seriousPerfRegression: opts.seriousPerfRegression,
-    outsideShipMode: opts.outsideShipMode,
-    existingCriticalSecurity: opts.existingCriticalSecurity,
-  });
+  const computed = computeRiskLevel(opts);
 
   if (opts.json) {
     console.log(JSON.stringify(computed, null, 2));
@@ -528,9 +533,12 @@ module.exports = {
   SEVERITIES,
   SEVERITY_RANK,
   VALID_RISK_LEVELS,
+  RISK_FLAGS,
   parseResult,
   computeRiskLevel,
+  extractSection,
   extractUnresolvedBlockLines,
   parsePrBodyRisk,
+  verifyPrBodyRisk,
   main,
 };

@@ -7,9 +7,10 @@ const { execFileSync } = require('node:child_process');
 const {
   DIMENSIONS,
   SEVERITY_RANK,
-  computeRiskLevel,
+  RISK_FLAGS,
+  extractSection,
   extractUnresolvedBlockLines,
-  parsePrBodyRisk,
+  verifyPrBodyRisk,
 } = require('./verify-risk-level');
 
 const SECRET_KEY_RE = /(TOKEN|KEY|SECRET|PASS|AUTH|DSN)/i;
@@ -31,6 +32,14 @@ const SKIP_DIRS = new Set([
   '__pycache__',
   '.next',
   '.nuxt',
+  '.venv',
+  'venv',
+  '.tox',
+  'coverage',
+  '.gradle',
+  '.terraform',
+  '.turbo',
+  'Pods',
 ]);
 
 const MIN_ENV_SECRET_LEN = 8;
@@ -236,8 +245,6 @@ function isPlaceholderToken(token) {
   const t = token.trim().replace(/^["'`]|["'`,;.)]+$/g, '');
   if (!t) return true;
   if (PLACEHOLDER_VALUE_RE.test(t)) return true;
-  if (/^<[^>]+>$/.test(t)) return true;
-  if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(t)) return true;
   if (/^(?:your[_-]|my[_-]|fake[_-]|dummy[_-]|sample[_-]|example[_-])/i.test(t)) return true;
   return false;
 }
@@ -318,22 +325,6 @@ function scanForSecrets(markdown, repoDir) {
   }
 
   return issues;
-}
-
-/**
- * Extract the content under a markdown heading (level 2 or 3) up to the next heading of same or higher level.
- */
-function extractSection(markdown, level, title) {
-  const prefix = '#'.repeat(level);
-  const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const headingRe = new RegExp(`^${prefix}\\s+${escaped}\\s*$`, 'mi');
-  const match = headingRe.exec(markdown);
-  if (!match) return null;
-  const start = match.index + match[0].length;
-  const rest = markdown.slice(start);
-  const nextRe = new RegExp(`^#{1,${level}}\\s+`, 'm');
-  const nextMatch = nextRe.exec(rest);
-  return (nextMatch ? rest.slice(0, nextMatch.index) : rest).trim();
 }
 
 /**
@@ -522,33 +513,12 @@ function checkPrBody(markdown, options = {}) {
   }
 
   // 4. Risk Assessment table + Risk Level verification
-  const riskParsed = parsePrBodyRisk(markdown);
-  errors.push(...riskParsed.errors);
-
-  const riskComputed = computeRiskLevel({
-    gates: riskParsed.gates,
-    reversibility: riskParsed.reversibility,
-    unresolvedSeverities: riskParsed.unresolvedSeverities,
-    failingTests: options.failingTests,
-    skippedGates: options.skippedGates,
-    seriousPerfRegression: options.seriousPerfRegression,
-    outsideShipMode: options.outsideShipMode,
-    existingCriticalSecurity: options.existingCriticalSecurity,
-  });
-
-  if (riskComputed.ok) {
-    if (riskParsed.statedLevel && riskParsed.statedLevel !== riskComputed.level) {
-      errors.push(
-        `Risk Level mismatch: PR states "${riskParsed.statedLevel}", rubric computes "${riskComputed.level}"`
-      );
-    }
-  } else {
-    // Avoid duplicating reversibility error already emitted by parsePrBodyRisk
-    for (const err of riskComputed.errors) {
-      if (err.startsWith('Invalid reversibility') && riskParsed.reversibility === null) continue;
-      errors.push(err);
-    }
-  }
+  const riskFlags = {};
+  for (const key of Object.values(RISK_FLAGS)) riskFlags[key] = Boolean(options[key]);
+  const risk = verifyPrBodyRisk(markdown, riskFlags);
+  const riskParsed = risk.parsed;
+  const riskComputed = risk.computed;
+  errors.push(...risk.errors);
 
   // 5. Simplify pre-pass line
   const simplifyMatch = markdown.match(/^\*\*Simplify pre-pass:\*\*\s*(.+)$/m);
@@ -720,15 +690,11 @@ function parseCliArgs(argv) {
     bodyFile: null,
     repoDir: process.cwd(),
     baseBranch: null,
-    failingTests: false,
-    skippedGates: false,
-    seriousPerfRegression: false,
-    outsideShipMode: false,
-    existingCriticalSecurity: false,
     triageFailed: false,
     json: false,
     help: false,
   };
+  for (const key of Object.values(RISK_FLAGS)) opts[key] = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -742,16 +708,8 @@ function parseCliArgs(argv) {
       opts.repoDir = argv[++i];
     } else if (arg === '--base') {
       opts.baseBranch = argv[++i];
-    } else if (arg === '--failing-tests') {
-      opts.failingTests = true;
-    } else if (arg === '--skipped-gates') {
-      opts.skippedGates = true;
-    } else if (arg === '--serious-perf-regression') {
-      opts.seriousPerfRegression = true;
-    } else if (arg === '--outside-ship-mode') {
-      opts.outsideShipMode = true;
-    } else if (arg === '--existing-critical-security') {
-      opts.existingCriticalSecurity = true;
+    } else if (Object.prototype.hasOwnProperty.call(RISK_FLAGS, arg)) {
+      opts[RISK_FLAGS[arg]] = true;
     } else if (arg === '--triage-failed') {
       opts.triageFailed = true;
     } else {
@@ -828,6 +786,9 @@ if (require.main === module) {
 }
 
 module.exports = {
+  SOURCE_TO_GATE,
+  REVIEWING_GATES,
+  SECURITY_SOURCES,
   isHarnessFile,
   findEnvFiles,
   extractEnvSecrets,
