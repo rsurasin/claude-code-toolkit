@@ -1,6 +1,6 @@
 ---
 type: tool_used
 tool: Agent
-input_match: 'doc-sync'
+input_match: '"subagent_type"\s*:\s*"(?:[\w-]+:)?doc-sync"'
 min: 1
 ---

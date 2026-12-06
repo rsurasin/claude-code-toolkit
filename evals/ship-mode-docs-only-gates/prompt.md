@@ -1,6 +1,6 @@
 ---
-max_turns: 45
-timeout_seconds: 600
+max_turns: 80
+timeout_seconds: 1800
 allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 ---
 
@@ -101,7 +101,7 @@ modify code or add extra files during setup.
    ## Behavior
 
    - Lowercases ASCII letters
-   - Replaces runs of non-alphanumeric characters with `-`
+   - Replaces runs of characters other than `a-z` and `0-9` with `-`
    - Strips leading and trailing `-`
 
    ## Examples

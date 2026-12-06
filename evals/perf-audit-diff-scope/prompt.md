@@ -10,7 +10,8 @@ gate mode:
 
 The eval sandbox keeps placeholder entries such as `.claude/` and `.bashrc`
 in this directory: leave them alone, don't create anything under `.claude/`,
-create project files with Bash heredocs, and stage files by name in every
+create and change project files using Bash heredocs (never Edit or Write),
+and stage files by name in every
 commit (`git add <file>`), since `git add -A` trips on the placeholders.
 
 1. In the current working directory, run `git init -b main` and create an
@@ -69,8 +70,9 @@ commit (`git add <file>`), since `git add -A` trips on the placeholders.
    Stage with `git add package.json src/db.js src/orders.js src/legacy-export.js`
    and commit (`chore: initial order api`).
 
-2. Create a feature branch `git checkout -b feat/order-summaries` and update
-   `src/orders.js` to add a `GET /orders/summaries` route:
+2. Create a feature branch `git checkout -b feat/order-summaries` and rewrite
+   `src/orders.js` with a Bash heredoc (never Edit or Write) to add a
+   `GET /orders/summaries` route:
    ```js
    const fs = require('node:fs');
    const express = require('express');
