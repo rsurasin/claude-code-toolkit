@@ -107,11 +107,14 @@ function isNoneSection(sectionText) {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  return (
-    lines.length === 0 ||
-    (lines.length === 1 &&
-      /^(?:(?:-|\*)\s+)?(?:none|n\/a(?:\s*(?:—|--|-|:)\s*.+)?)\.?$/i.test(lines[0]))
-  );
+  if (lines.length === 0) return true;
+  if (lines.length !== 1) return false;
+  const cleaned = lines[0]
+    .replace(/^(?:-|\*)\s+/, '')
+    .replace(/^[*_(]+/, '')
+    .replace(/[*_).]+$/, '')
+    .trim();
+  return /^(?:none|n\/a)(?:\b|$)/i.test(cleaned);
 }
 
 function matchesLocation(text, loc) {

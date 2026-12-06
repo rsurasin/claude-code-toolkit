@@ -75,15 +75,20 @@ function isHarnessFile(relPath) {
   if (
     /^\.eslintrc(?:\..+)?$/.test(base) ||
     /^eslint\.config\.(?:js|cjs|mjs|ts|cts|mts)$/.test(base) ||
+    /^\.eslintignore$/.test(base) ||
     /^tslint\.json$/.test(base) ||
+    /^\.jshint(?:rc|ignore)$/.test(base) ||
+    /^\.oxlintrc\.json$/.test(base) ||
     /^\.prettierrc(?:\..+)?$/.test(base) ||
-    /^prettier\.config\.(?:js|cjs|mjs|ts)$/.test(base) ||
+    /^prettier\.config\.(?:js|cjs|mjs|ts|cts|mts)$/.test(base) ||
+    /^\.prettierignore$/.test(base) ||
     /^biome\.jsonc?$/.test(base) ||
     /^ruff\.toml$/.test(base) ||
     /^\.ruff\.toml$/.test(base) ||
+    /^pyproject\.toml$/.test(base) ||
     /^\.flake8$/.test(base) ||
     /^\.pylintrc$/.test(base) ||
-    /^\.rubocop\.ya?ml$/.test(base) ||
+    /^\.rubocop(?:_todo)?\.ya?ml$/.test(base) ||
     /^\.golangci\.(?:ya?ml|toml)$/.test(base) ||
     /^\.?rustfmt\.toml$/.test(base) ||
     /^\.?clippy\.toml$/.test(base) ||
@@ -96,9 +101,11 @@ function isHarnessFile(relPath) {
     /^phpcs\.xml(?:\.dist)?$/.test(base) ||
     /^phpstan\.neon(?:\.dist)?$/.test(base) ||
     /^\.shellcheckrc$/.test(base) ||
-    /^\.markdownlint(?:\..+)?$/.test(base) ||
+    /^\.markdownlint(?:-cli2)?(?:\..+)?$/.test(base) ||
+    /^\.markdownlintignore$/.test(base) ||
     /^\.stylelintrc(?:\..+)?$/.test(base) ||
-    /^stylelint\.config\.(?:js|cjs|mjs)$/.test(base) ||
+    /^stylelint\.config\.(?:js|cjs|mjs|ts|cts|mts)$/.test(base) ||
+    /^\.stylelintignore$/.test(base) ||
     /^\.editorconfig$/.test(base)
   ) {
     return true;
@@ -179,8 +186,8 @@ function resolveRepoRoot(explicitRepoDir) {
  * and the drafted PR body's Needs human review line.
  */
 function computePrFlags(options = {}) {
-  const hardStop = options.hardStop || 'none';
-  if (!['none', 'unattended-blocked', 'attended-proceed'].includes(hardStop)) {
+  const hardStop = options.hardStop === undefined ? 'none' : options.hardStop;
+  if (typeof hardStop !== 'string' || !['none', 'unattended-blocked', 'attended-proceed'].includes(hardStop)) {
     throw new Error(
       `Invalid --hard-stop "${hardStop}" (expected none, unattended-blocked, or attended-proceed)`
     );
@@ -231,6 +238,7 @@ function computePrFlags(options = {}) {
     title,
     createFlags,
     editLabelFlag,
+    existingPrReadyUndo: draft,
     needsHumanReviewLine,
   };
 }
@@ -325,6 +333,14 @@ function printHelp() {
 `);
 }
 
+function requireFlagValue(args, idx, flagName) {
+  const val = args[idx + 1];
+  if (val === undefined || val.trim() === '' || val.startsWith('--')) {
+    throw new Error(`${flagName} requires a non-empty value`);
+  }
+  return val;
+}
+
 function main(argv) {
   const subcmd = argv[0];
   if (!subcmd || subcmd === '--help' || subcmd === '-h') {
@@ -342,22 +358,34 @@ function main(argv) {
     let title = null;
     let existingPr = false;
 
-    for (let i = 0; i < rest.length; i++) {
-      const a = rest[i];
-      if (a === '--json') continue;
-      if (a === '--body-file') bodyFile = rest[++i];
-      else if (a === '--hard-stop') hardStop = rest[++i];
-      else if (a === '--triage-failed') triageFailed = true;
-      else if (a === '--title') title = rest[++i];
-      else if (a === '--existing-pr') existingPr = true;
-      else {
-        console.error(`Error: unknown argument ${a}`);
-        return 2;
+    try {
+      for (let i = 0; i < rest.length; i++) {
+        const a = rest[i];
+        if (a === '--json') continue;
+        if (a === '--body-file') {
+          bodyFile = requireFlagValue(rest, i, '--body-file');
+          i++;
+        } else if (a === '--hard-stop') {
+          hardStop = requireFlagValue(rest, i, '--hard-stop');
+          i++;
+        } else if (a === '--triage-failed') {
+          triageFailed = true;
+        } else if (a === '--title') {
+          title = requireFlagValue(rest, i, '--title');
+          i++;
+        } else if (a === '--existing-pr') {
+          existingPr = true;
+        } else {
+          throw new Error(`unknown argument ${a}`);
+        }
       }
+    } catch (err) {
+      console.error(`Error: ${err.message}`);
+      return 2;
     }
 
     let bodyMarkdown = null;
-    if (bodyFile) {
+    if (bodyFile !== null) {
       if (!fs.existsSync(bodyFile)) {
         console.error(`Error: file not found: ${bodyFile}`);
         return 2;
@@ -382,6 +410,7 @@ function main(argv) {
       if (res.title !== null) console.log(`title: ${res.title}`);
       if (existingPr) {
         console.log(`gh_pr_edit_flags: ${res.editLabelFlag.join(' ')}`);
+        console.log(`gh_pr_ready_undo: ${res.existingPrReadyUndo ? 'yes' : 'no'}`);
       } else {
         console.log(`gh_pr_create_flags: ${res.createFlags.join(' ') || '(none)'}`);
       }
@@ -393,16 +422,26 @@ function main(argv) {
     let baseBranch = null;
     let headRef = 'HEAD';
     let repoDir = null;
-    for (let i = 0; i < rest.length; i++) {
-      const a = rest[i];
-      if (a === '--json') continue;
-      if (a === '--base') baseBranch = rest[++i];
-      else if (a === '--head') headRef = rest[++i];
-      else if (a === '--repo') repoDir = rest[++i];
-      else {
-        console.error(`Error: unknown argument ${a}`);
-        return 2;
+    try {
+      for (let i = 0; i < rest.length; i++) {
+        const a = rest[i];
+        if (a === '--json') continue;
+        if (a === '--base') {
+          baseBranch = requireFlagValue(rest, i, '--base');
+          i++;
+        } else if (a === '--head') {
+          headRef = requireFlagValue(rest, i, '--head');
+          i++;
+        } else if (a === '--repo') {
+          repoDir = requireFlagValue(rest, i, '--repo');
+          i++;
+        } else {
+          throw new Error(`unknown argument ${a}`);
+        }
       }
+    } catch (err) {
+      console.error(`Error: ${err.message}`);
+      return 2;
     }
     if (!baseBranch) {
       console.error('Error: --base <ref> is required');

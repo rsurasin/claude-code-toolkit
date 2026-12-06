@@ -211,15 +211,20 @@ function isHarnessFile(relPath) {
   if (
     /^\.eslintrc(?:\..+)?$/.test(base) ||
     /^eslint\.config\.(?:js|cjs|mjs|ts|cts|mts)$/.test(base) ||
+    /^\.eslintignore$/.test(base) ||
     /^tslint\.json$/.test(base) ||
+    /^\.jshint(?:rc|ignore)$/.test(base) ||
+    /^\.oxlintrc\.json$/.test(base) ||
     /^\.prettierrc(?:\..+)?$/.test(base) ||
-    /^prettier\.config\.(?:js|cjs|mjs|ts)$/.test(base) ||
+    /^prettier\.config\.(?:js|cjs|mjs|ts|cts|mts)$/.test(base) ||
+    /^\.prettierignore$/.test(base) ||
     /^biome\.jsonc?$/.test(base) ||
     /^ruff\.toml$/.test(base) ||
     /^\.ruff\.toml$/.test(base) ||
+    /^pyproject\.toml$/.test(base) ||
     /^\.flake8$/.test(base) ||
     /^\.pylintrc$/.test(base) ||
-    /^\.rubocop\.ya?ml$/.test(base) ||
+    /^\.rubocop(?:_todo)?\.ya?ml$/.test(base) ||
     /^\.golangci\.(?:ya?ml|toml)$/.test(base) ||
     /^\.?rustfmt\.toml$/.test(base) ||
     /^\.?clippy\.toml$/.test(base) ||
@@ -232,9 +237,11 @@ function isHarnessFile(relPath) {
     /^phpcs\.xml(?:\.dist)?$/.test(base) ||
     /^phpstan\.neon(?:\.dist)?$/.test(base) ||
     /^\.shellcheckrc$/.test(base) ||
-    /^\.markdownlint(?:\..+)?$/.test(base) ||
+    /^\.markdownlint(?:-cli2)?(?:\..+)?$/.test(base) ||
+    /^\.markdownlintignore$/.test(base) ||
     /^\.stylelintrc(?:\..+)?$/.test(base) ||
-    /^stylelint\.config\.(?:js|cjs|mjs)$/.test(base) ||
+    /^stylelint\.config\.(?:js|cjs|mjs|ts|cts|mts)$/.test(base) ||
+    /^\.stylelintignore$/.test(base) ||
     /^\.editorconfig$/.test(base)
   ) {
     return true;

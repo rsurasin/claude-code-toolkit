@@ -202,7 +202,7 @@ saying why.
 
    ```bash
    node <pr-description-skill-dir>/scripts/check-pr-body.js \
-     --body-file <description-file> --base <default> --head origin/<integration> \
+     --body-file <description-file> --base <release-point> --head origin/<integration> \
      [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
      [--existing-critical-security] [--triage-failed]
 
@@ -227,7 +227,9 @@ saying why.
    If a release PR from `<integration>` to `<default>` is already open,
    update it the same way, rescanning first, with
    `gh pr edit <N> --body-file <description-file>` instead of opening
-   another. When more PRs merge into `<integration>`
+   another (matching Ship Mode Step 5's existing-PR rules: update the
+   label, and on a hard stop run `gh pr ready <N> --undo` and update
+   `--title` with `[BLOCKED] ` on an unattended run). When more PRs merge into `<integration>`
    while it is open, rerun steps 2–5 to regenerate the body. If `gh`
    isn't available, give the compare URL
    (`.../compare/<default>...<integration>`) and the drafted body, and

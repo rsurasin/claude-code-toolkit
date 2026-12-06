@@ -551,7 +551,9 @@ PR can't be opened and the description is only drafted:
      `.clinerules`, `.github/copilot-instructions.md`,
      `.github/instructions/`), everything under `.agents/`, `.claude/`,
      `.gemini/` and `.cursor/` (rules, skills, agents, commands,
-     settings), and lint config. What the fix loop may change in one
+     settings), and lint config. The lint-config list in `ship-context.js`
+     and `check-pr-body.js` is a minimum: also name any other repo-specific
+     lint or formatter config changed in the diff. What the fix loop may change in one
      is set in `fix-loop.md`, Fix rounds, item 3.
      An existing CRITICAL security finding is written as Step 3's
      neutral sentence, nothing more. After a failed triage (Step 2b)
@@ -657,8 +659,13 @@ update the PR description's risk assessment and Screenshots / Output
 with the latest gate results and runtime output. Re-apply the
 `pr-description` redaction rule and re-run `check-pr-body.js` (or the
 `grep -F -f` fallback if `node` is unavailable) against the updated body
-file, then run `gh pr edit <number> --body-file <description-file>`
-(same rule).
+file, then run `ship-context.js flags --existing-pr` (with the current
+`--hard-stop`, `[--triage-failed]`, and `--title`) and update the PR with
+`gh pr edit <number> --body-file <description-file>` (plus the label flag
+above). If this re-ship hit a hard stop, never leave the existing PR
+ready to merge under its normal title: convert it back to a draft with
+`gh pr ready <number> --undo` and pass `--title '<title-from-flags>'` on
+`gh pr edit` so an unattended hard stop adds the `[BLOCKED] ` prefix.
 
 Task status: before `gh pr create`, make sure the active dev-tasks
 folder's `## Release Steps` lists anything the release will need (deploy

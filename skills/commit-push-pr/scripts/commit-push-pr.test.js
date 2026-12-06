@@ -447,7 +447,7 @@ test('inspectDiff: detects simplify requirement, harness files, and nested AGENT
 
 // Each skill ships self-contained, so these tables and isHarnessFile are copied
 // from pr-description's scripts rather than imported. Fail when the copies drift.
-test('sync: shared tables and isHarnessFile match pr-description copies', () => {
+test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-description copies', () => {
   const prDir = path.join(__dirname, '..', '..', 'pr-description', 'scripts');
   const prBody = require(path.join(prDir, 'check-pr-body'));
   const prRisk = require(path.join(prDir, 'verify-risk-level'));
@@ -459,6 +459,10 @@ test('sync: shared tables and isHarnessFile match pr-description copies', () => 
   assert.deepEqual([...triage.REVIEWING_GATES].sort(), [...prBody.REVIEWING_GATES].sort());
   assert.deepEqual(triage.SEVERITY_RANK, prRisk.SEVERITY_RANK);
   assert.equal(shipContext.isHarnessFile.toString(), prBody.isHarnessFile.toString());
+  assert.equal(
+    shipContext.extractNeedsHumanReview.toString(),
+    prBody.extractNeedsHumanReview.toString()
+  );
 });
 
 test('validateTriage: ignores non-path dotted tokens in security findings when checking Triage changes', () => {
@@ -670,4 +674,63 @@ test('ship-context: supports --head for release ranges and detects expanded lint
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('ship-context: rejects empty, missing, or flag-like values for value flags (exit 2)', () => {
+  assert.throws(() => computePrFlags({ hardStop: '' }), /Invalid --hard-stop/);
+  assert.equal(shipContextMain(['flags', '--hard-stop', '', '--title', 'feat: x']), 2);
+  assert.equal(shipContextMain(['flags', '--hard-stop']), 2);
+  assert.equal(shipContextMain(['flags', '--hard-stop', '--title', 'feat: x']), 2);
+  assert.equal(shipContextMain(['flags', '--title', '']), 2);
+  assert.equal(shipContextMain(['flags', '--body-file', '']), 2);
+  assert.equal(shipContextMain(['flags', '--body-file', '--hard-stop', 'none']), 2);
+  assert.equal(shipContextMain(['diff-info', '--base', '']), 2);
+  assert.equal(shipContextMain(['diff-info', '--base', '--head', 'HEAD']), 2);
+});
+
+test('ship-context: handles wrapped Needs human review line, expanded lint configs, and existing-PR hard stop', () => {
+  const wrapped = computePrFlags({
+    bodyMarkdown: '**Needs human review:** nothing beyond a normal\nreview\n\n### Unresolved findings\nNone\n',
+    hardStop: 'none',
+    title: 'feat: wrapped line',
+  });
+  assert.equal(wrapped.needsHumanReviewLine, 'nothing beyond a normal review');
+  assert.equal(wrapped.needsHumanReviewLabel, false);
+  assert.deepEqual(wrapped.createFlags, []);
+  assert.deepEqual(wrapped.editLabelFlag, ['--remove-label', 'needs-human-review']);
+  assert.equal(wrapped.existingPrReadyUndo, false);
+
+  const hardStopExisting = computePrFlags({
+    bodyMarkdown: '**Needs human review:** failing test on branch\n',
+    hardStop: 'unattended-blocked',
+    title: 'feat: existing pr',
+  });
+  assert.equal(hardStopExisting.draft, true);
+  assert.equal(hardStopExisting.existingPrReadyUndo, true);
+  assert.equal(hardStopExisting.title, '[BLOCKED] feat: existing pr');
+  assert.deepEqual(hardStopExisting.editLabelFlag, ['--add-label', 'needs-human-review']);
+
+  for (const lintFile of [
+    '.markdownlint-cli2.yaml',
+    '.jshintrc',
+    '.eslintignore',
+    '.oxlintrc.json',
+    'stylelint.config.ts',
+    '.rubocop_todo.yml',
+    'pyproject.toml',
+  ]) {
+    assert.equal(isHarnessFile(lintFile), true, `Expected harness file: ${lintFile}`);
+  }
+});
+
+test('validateTriage: accepts None / N/A variants with prose, parentheticals, or emphasis', () => {
+  const report = buildTriageReport({
+    introduced: 'None — no introduced findings.',
+    existing: 'None (first triage)',
+    verified: 'N/A (first triage)',
+    dropped: '(none)',
+    triageChanges: '_None_',
+  });
+  const res = validateTriage(report);
+  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
 });
