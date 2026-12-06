@@ -119,7 +119,9 @@ saying why.
    Steps 1a and 1b: the base is the default branch by definition, and
    `/simplify` never runs here, because its fixes would be commits on
    `<integration>` (the release PR's Simplify pre-pass line reads
-   `Skipped — release PR`). (A two-tree
+   `Skipped — release PR`). A release always runs in full gate scope:
+   Step 2's docs-only scoping never applies, so no gate records
+   `N/A — docs-only diff`, even when the release brings in only docs. (A two-tree
    diff against `origin/<default>` would show hotfixes made only on the
    default branch as reverted.) Each feature was gated on its own, but
    not together with the others. A migration or other one-way step among
