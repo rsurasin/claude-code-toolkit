@@ -169,7 +169,13 @@ runs all 8 gates below.
    or output bodies. Step 5 (Open PR) passes this to `pr-description`
    for its Screenshots / Output section.
 3. **`code-reviewer` agent** — review the branch diff (pass
-   `<base>...HEAD`). Always runs, including on docs-only diffs.
+   `<base>...HEAD`). Always runs, including on docs-only diffs. Pass
+   `skip: Security, Performance` when both `security-auditor` and
+   `perf-audit` are running in parallel (more generally, skip Subagent 3
+   (Security) when `security-auditor` is running and Subagent 4
+   (Performance) when `perf-audit` is running, or both on a docs-only
+   diff where those surfaces are inapplicable), keeping Subagents 1, 2,
+   and 5 so dedicated gates aren't duplicated.
 4. **`security-auditor` agent** — on a docs-only diff, skip and record
    `N/A — docs-only diff`. Otherwise, security audit of the branch diff
    (pass `<base>...HEAD`), in gate mode (it records questions under
