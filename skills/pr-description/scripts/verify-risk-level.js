@@ -245,15 +245,24 @@ function extractUnresolvedBlockLines(sectionText) {
   if (i >= rawLines.length) return [];
 
   const first = rawLines[i].trim();
+  const isBullet = (s) => /^(?:-|\*)\s+/.test(s);
   const isFindingStart = (s) =>
     /^(?:-|\*)\s+(?:\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]|not triaged:)/i.test(s);
+
+  const pushOrJoin = (out, trimmed) => {
+    if (!isBullet(trimmed) && out.length > 0 && isBullet(out[out.length - 1])) {
+      out[out.length - 1] += ` ${trimmed}`;
+    } else {
+      out.push(trimmed);
+    }
+  };
 
   // If the section opens with "None" or a single "not triaged" line, collect up
   // to the first blank line; anything after a blank line is free-form notes.
   if (/^none\.?$/i.test(first) || /^(?:-|\*)\s+not triaged:/i.test(first)) {
     const out = [];
     while (i < rawLines.length && rawLines[i].trim() !== '') {
-      out.push(rawLines[i].trim());
+      pushOrJoin(out, rawLines[i].trim());
       i++;
     }
     return out;
@@ -273,7 +282,7 @@ function extractUnresolvedBlockLines(sectionText) {
       }
       break;
     }
-    out.push(trimmed);
+    pushOrJoin(out, trimmed);
     i++;
   }
   return out;

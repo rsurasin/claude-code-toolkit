@@ -10,11 +10,14 @@ const { execFileSync } = require('node:child_process');
 const {
   computeRiskLevel,
   parsePrBodyRisk,
+  main: verifyRiskMain,
 } = require('./verify-risk-level');
 const {
   isHarnessFile,
   scanForSecrets,
+  extractNeedsHumanReview,
   checkPrBody,
+  main: checkPrBodyMain,
 } = require('./check-pr-body');
 
 function allPassGates(overrides = {}) {
@@ -610,4 +613,235 @@ test('checkPrBody: fails closed on unknown sources in Unresolved findings', () =
   const res = checkPrBody(body, { repoDir: os.tmpdir() });
   assert.equal(res.ok, false);
   assert.ok(res.errors.some((e) => /unknown source "code_reviewer"/.test(e)));
+});
+
+test('checkPrBody: rejects security finding that leaks class or path alongside neutral phrase', () => {
+  const leaky = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ Security: 'ISSUES (HIGH)' }),
+    needsHumanReview: 'Unresolved HIGH security finding (details shared privately)',
+    unresolved:
+      '- [HIGH] (security-auditor) SQL injection in auth.py — security finding, details shared privately',
+  });
+  const res = checkPrBody(leaky, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /only the neutral wording/.test(e)));
+});
+
+test('scanForSecrets: catches all widened patterns and hybrid .env values without prose false positives', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-hybrid-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmp, '.env.test'),
+      'JWT_SECRET=test\nDB_PASSWORD=postgres\nADMIN_PASS=hunter2\n'
+    );
+
+    // Prose with "test" and "postgres" must pass
+    const proseBody = buildPrBody({
+      changes: '**New behavior:** Added postgres migration test suite.',
+    });
+    assert.deepEqual(scanForSecrets(proseBody, tmp), []);
+
+    // Mixed-alnum >=6 char value ("hunter2") caught even bare; short/common values caught in secret contexts
+    const contextLeaks = [
+      '```console\nJWT_SECRET=test\n```',
+      '```console\n{"password": "postgres"}\n```',
+      '```console\nredis://:postgres@localhost:6379\n```',
+      '```console\noutput: hunter2\n```',
+    ];
+    for (const out of contextLeaks) {
+      const issues = scanForSecrets(buildPrBody({ output: out }), tmp);
+      assert.ok(issues.length >= 1, `Expected leak for: ${out}`);
+    }
+
+    // All 6 widened secret patterns
+    const patternCases = [
+      ['sk_test_', 'key=sk_test_4f9a2c71e8b3'],
+      ['xoxc-', 'token=xoxc-1234567890-abcdef'],
+      ['xoxe-', 'token=xoxe-1234567890-abcdef'],
+      ['PGP block', '-----BEGIN PGP PRIVATE KEY BLOCK-----'],
+      ['redis empty user', 'redis://:s3cr3tpass@redis.internal:6379'],
+      ['JSON auth header', '{"Authorization": "Basic dXNlcjpwYXNz"}'],
+      ['lowercase bearer', 'authorization: bearer abcdef1234567890'],
+    ];
+    for (const [label, sample] of patternCases) {
+      const issues = scanForSecrets(buildPrBody({ output: `\`\`\`\n${sample}\n\`\`\`` }), null);
+      assert.ok(issues.length >= 1, `Expected secret pattern hit for ${label}: ${sample}`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('extractNeedsHumanReview & checkPrBody: rejects empty line and reads multi-line paragraph', () => {
+  const emptyBody = buildPrBody({ needsHumanReview: '' });
+  assert.equal(extractNeedsHumanReview(emptyBody), null);
+  const emptyRes = checkPrBody(emptyBody, { repoDir: os.tmpdir() });
+  assert.equal(emptyRes.ok, false);
+  assert.ok(emptyRes.errors.some((e) => /Missing `\*\*Needs human review:\*\*`/.test(e)));
+
+  const multiLine = buildPrBody({
+    needsHumanReview: 'Tests gate was NOT RUN;\npackages/api/AGENTS.md updated with test command.',
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({ Tests: 'NOT RUN' }),
+  });
+  const extracted = extractNeedsHumanReview(multiLine);
+  assert.match(extracted, /packages\/api\/AGENTS\.md/);
+});
+
+test('checkPrBody: handles wrapped Unresolved findings and wrapped not-triaged lines', () => {
+  const wrappedFinding = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM finding',
+    unresolved: [
+      '- [MEDIUM] (code-reviewer) `src/cli.js:14` — missing retry on transient error',
+      '  — not contained: scope — out of scope for #12',
+    ].join('\n'),
+  });
+  const resFinding = checkPrBody(wrappedFinding, { repoDir: os.tmpdir() });
+  assert.equal(resFinding.ok, true, `Unexpected errors: ${resFinding.errors.join('; ')}`);
+
+  const wrappedNotTriaged = buildPrBody({
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({
+      'Code review': 'NOT RUN',
+      'Code review (built-in)': 'NOT RUN',
+      Security: 'NOT RUN',
+      'Security (built-in)': 'NOT RUN',
+      Performance: 'NOT RUN',
+      Docs: 'NOT RUN',
+    }),
+    needsHumanReview: 'triage failed twice, nothing graded the 3 raw findings',
+    unresolved: [
+      '- not triaged: triage failed twice (3 raw findings, in the ship',
+      '  report)',
+    ].join('\n'),
+  });
+  const resNotTriaged = checkPrBody(wrappedNotTriaged, {
+    repoDir: os.tmpdir(),
+    triageFailed: true,
+  });
+  assert.equal(resNotTriaged.ok, true, `Unexpected errors: ${resNotTriaged.errors.join('; ')}`);
+});
+
+test('isHarnessFile: detects nested agent dirs, .clinerules/, .golangci.toml, tslint.json, rustfmt.toml', () => {
+  assert.equal(isHarnessFile('packages/api/.claude/rules/testing.md'), true);
+  assert.equal(isHarnessFile('packages/api/.agents/rules/testing.md'), true);
+  assert.equal(isHarnessFile('packages/api/.cursor/rules/style.mdc'), true);
+  assert.equal(isHarnessFile('.clinerules/project.md'), true);
+  assert.equal(isHarnessFile('.golangci.toml'), true);
+  assert.equal(isHarnessFile('tslint.json'), true);
+  assert.equal(isHarnessFile('rustfmt.toml'), true);
+});
+
+test('checkPrBody: requires full nested harness path, detects renamed harness files, fails on bad --base or missing --repo', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-nested-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.mkdirSync(path.join(tmp, 'packages/api'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Root\n');
+    fs.writeFileSync(path.join(tmp, 'packages/api/AGENTS.md'), '# API\n');
+    fs.writeFileSync(path.join(tmp, '.env'), 'LIVE_API_SECRET=root_env_secret_987654\n');
+    git(['add', 'AGENTS.md', 'packages/api/AGENTS.md']);
+    git(['commit', '-m', 'chore: init']);
+
+    git(['checkout', '-b', 'feat/rename-and-nested']);
+    fs.writeFileSync(path.join(tmp, 'packages/api/AGENTS.md'), '# API\n- Updated\n');
+    fs.mkdirSync(path.join(tmp, 'docs'), { recursive: true });
+    git(['mv', 'AGENTS.md', 'docs/notes.md']);
+    git(['add', 'packages/api/AGENTS.md']);
+    git(['commit', '-m', 'docs: move root agents and edit nested agents']);
+
+    // Mentioning only root AGENTS.md must NOT satisfy packages/api/AGENTS.md
+    const onlyBasename = buildPrBody({
+      needsHumanReview: 'AGENTS.md moved to docs/notes.md',
+    });
+    const resBaseOnly = checkPrBody(onlyBasename, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resBaseOnly.ok, false);
+    assert.ok(
+      resBaseOnly.errors.some((e) => e.includes('packages/api/AGENTS.md')),
+      `Expected nested path error, got: ${resBaseOnly.errors.join('; ')}`
+    );
+
+    // Mentioning both full paths (even wrapped across lines) passes
+    const fullPaths = buildPrBody({
+      needsHumanReview: 'AGENTS.md renamed to docs/notes.md;\npackages/api/AGENTS.md updated',
+    });
+    const resBoth = checkPrBody(fullPaths, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resBoth.ok, true, `Unexpected errors: ${resBoth.errors.join('; ')}`);
+
+    // Bad --base ref must fail closed (error, not warning)
+    const badBase = checkPrBody(fullPaths, { repoDir: tmp, baseBranch: 'nonexistent-ref-xyz' });
+    assert.equal(badBase.ok, false);
+    assert.ok(badBase.errors.some((e) => /Could not diff against base/.test(e)));
+
+    // CLI from subdirectory resolves repo root and finds root .env
+    const leakyBodyPath = path.join(tmp, 'leaky.md');
+    fs.writeFileSync(
+      leakyBodyPath,
+      buildPrBody({ output: '```console\nval=root_env_secret_987654\n```' })
+    );
+    const subRes = checkPrBodyMain([
+      '--body-file',
+      leakyBodyPath,
+      '--repo',
+      path.join(tmp, 'packages/api'),
+    ]);
+    assert.equal(subRes, 1);
+
+    // Nonexistent --repo exits 2
+    assert.equal(
+      checkPrBodyMain(['--body-file', leakyBodyPath, '--repo', path.join(tmp, 'does-not-exist')]),
+      2
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('verify-risk-level main(): CLI entry point handles flags, body-file, and errors', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-risk-cli-'));
+  try {
+    assert.equal(verifyRiskMain(['--help']), 0);
+    assert.equal(verifyRiskMain([]), 2);
+    assert.equal(verifyRiskMain(['--unknown-flag']), 2);
+    assert.equal(
+      verifyRiskMain([
+        '--reversibility',
+        'two-way',
+        '--gate',
+        'Tests=PASS',
+        '--gate',
+        'Runtime verification=PASS',
+        '--gate',
+        'Code review=PASS',
+        '--gate',
+        'Code review (built-in)=PASS',
+        '--gate',
+        'Security=PASS',
+        '--gate',
+        'Security (built-in)=PASS',
+        '--gate',
+        'Performance=PASS',
+        '--gate',
+        'Docs=PASS',
+        '--json',
+      ]),
+      0
+    );
+
+    const bodyPath = path.join(tmp, 'body.md');
+    fs.writeFileSync(bodyPath, buildPrBody());
+    assert.equal(verifyRiskMain(['--body-file', bodyPath]), 0);
+
+    const mismatchPath = path.join(tmp, 'bad.md');
+    fs.writeFileSync(mismatchPath, buildPrBody({ riskLevel: 'CRITICAL' }));
+    assert.equal(verifyRiskMain(['--body-file', mismatchPath]), 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

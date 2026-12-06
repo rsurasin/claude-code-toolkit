@@ -42,22 +42,29 @@ const SKIP_DIRS = new Set([
   'Pods',
 ]);
 
-const MIN_ENV_SECRET_LEN = 8;
+const MIN_RAW_ENV_SECRET_LEN = 8;
+const MIN_CONTEXT_ENV_SECRET_LEN = 3;
 
 const PLACEHOLDER_VALUE_RE =
-  /^(?:<[^>]+>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\*{3,}|\.{3,}|redacted|changeme|placeholder|example|dummy|none|null|true|false|test|testing|postgres|postgresql|password|secret|localhost|local|dev|development|admin|root|guest|12345678|123456789|1234567890)$/i;
+  /^(?:<[^>]+>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\*{3,}|\.{3,}|redacted|changeme|placeholder|example|dummy|none|null|true|false)$/i;
+
+const COMMON_DEV_VALUE_RE =
+  /^(?:test|testing|postgres|postgresql|password|secret|localhost|local|dev|development|admin|root|guest|12345678|123456789|1234567890)$/i;
 
 const SECRET_PATTERNS = [
-  { name: 'OpenAI/Stripe-style secret key (sk-)', re: /\bsk(?:_live|_test)?-[A-Za-z0-9_-]{6,}\b/ },
-  { name: 'Stripe live key (sk_live_)', re: /\bsk_live_[A-Za-z0-9_-]{6,}\b/ },
+  { name: 'Stripe secret key (sk_live_/sk_test_)', re: /\bsk_(?:live|test)_[A-Za-z0-9_-]{6,}\b/ },
+  { name: 'OpenAI-style secret key (sk-)', re: /\bsk-[A-Za-z0-9_-]{6,}\b/ },
   { name: 'GitHub token (ghp_/gho_/ghu_/ghs_/ghr_)', re: /\bgh[pousr]_[A-Za-z0-9]{10,}\b/ },
   { name: 'GitHub fine-grained PAT (github_pat_)', re: /\bgithub_pat_[A-Za-z0-9_]{10,}\b/ },
   { name: 'GitLab PAT (glpat-)', re: /\bglpat-[A-Za-z0-9_-]{8,}\b/ },
-  { name: 'Slack token (xox*)', re: /\bxox[baprs]-[A-Za-z0-9-]{8,}\b/ },
+  { name: 'Slack token (xox*)', re: /\bxox[a-z]-[A-Za-z0-9-]{8,}\b/ },
   { name: 'Google API key (AIza)', re: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
   { name: 'AWS access key (AKIA)', re: /\bAKIA[0-9A-Z]{16}\b/ },
   { name: 'JWT (eyJ...)', re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?\b/ },
-  { name: 'Private key block (-----BEGIN)', re: /-----BEGIN\s+(?:[A-Z0-9 ]+\s+)?PRIVATE KEY-----/ },
+  {
+    name: 'Private key block (-----BEGIN)',
+    re: /-----BEGIN\s+(?:[A-Z0-9 ]+\s+)?PRIVATE KEY(?:\s+BLOCK)?-----/,
+  },
 ];
 
 const SOURCE_TO_GATE = {
@@ -128,13 +135,8 @@ function isHarnessFile(relPath) {
     return true;
   }
 
-  // Everything under .agents/, .claude/, .gemini/, .cursor/
-  if (
-    norm.startsWith('.agents/') ||
-    norm.startsWith('.claude/') ||
-    norm.startsWith('.gemini/') ||
-    norm.startsWith('.cursor/')
-  ) {
+  // Everything under .agents/, .claude/, .gemini/, .cursor/, .clinerules/ at any depth
+  if (/(?:^|\/)\.(?:agents|claude|gemini|cursor|clinerules)\//.test(norm)) {
     return true;
   }
 
@@ -142,6 +144,7 @@ function isHarnessFile(relPath) {
   if (
     /^\.eslintrc(?:\..+)?$/.test(base) ||
     /^eslint\.config\.(?:js|cjs|mjs|ts|cts|mts)$/.test(base) ||
+    /^tslint\.json$/.test(base) ||
     /^\.prettierrc(?:\..+)?$/.test(base) ||
     /^prettier\.config\.(?:js|cjs|mjs|ts)$/.test(base) ||
     /^biome\.jsonc?$/.test(base) ||
@@ -150,7 +153,8 @@ function isHarnessFile(relPath) {
     /^\.flake8$/.test(base) ||
     /^\.pylintrc$/.test(base) ||
     /^\.rubocop\.ya?ml$/.test(base) ||
-    /^\.golangci\.ya?ml$/.test(base) ||
+    /^\.golangci\.(?:ya?ml|toml)$/.test(base) ||
+    /^\.?rustfmt\.toml$/.test(base) ||
     /^\.shellcheckrc$/.test(base) ||
     /^\.markdownlint(?:\..+)?$/.test(base) ||
     /^\.stylelintrc(?:\..+)?$/.test(base) ||
@@ -203,9 +207,43 @@ function findEnvFiles(repoDir, maxDepth = 4) {
   return results;
 }
 
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Resolve repo root via `git rev-parse --show-toplevel`, validating explicit
+ * `--repo` directories and optionally requiring a git work tree.
+ */
+function resolveRepoRoot(explicitRepoDir, { requireGit = false } = {}) {
+  const startDir = explicitRepoDir ? path.resolve(explicitRepoDir) : process.cwd();
+  if (explicitRepoDir) {
+    if (!fs.existsSync(startDir) || !fs.statSync(startDir).isDirectory()) {
+      throw new Error(`Repository directory not found: ${explicitRepoDir}`);
+    }
+  }
+  try {
+    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: startDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    if (top) return top;
+  } catch {
+    if (requireGit) {
+      throw new Error(`Not a git work tree: ${explicitRepoDir || startDir}`);
+    }
+  }
+  return startDir;
+}
+
 /**
  * Parse secret-like key/value pairs from a .env file.
  * Values are kept in memory only and NEVER printed.
+ *
+ * Hybrid matching avoids false positives from short/common dev values (like
+ * JWT_SECRET=test or DB_PASSWORD=postgres) in prose while still catching them
+ * in secret-shaped contexts and catching non-common secrets everywhere.
  */
 function extractEnvSecrets(envFilePath) {
   const secrets = [];
@@ -234,11 +272,45 @@ function extractEnvSecrets(envFilePath) {
     } else {
       val = val.replace(/\s+#.*$/, '').trim();
     }
-    if (val.length < MIN_ENV_SECRET_LEN) continue;
+    if (val.length < MIN_CONTEXT_ENV_SECRET_LEN) continue;
     if (PLACEHOLDER_VALUE_RE.test(val)) continue;
-    secrets.push({ key, value: val });
+    const isCommonDev = COMMON_DEV_VALUE_RE.test(val);
+    const hasMixedAlnum = val.length >= 6 && /[0-9]/.test(val) && /[a-zA-Z]/.test(val);
+    const matchMode =
+      !isCommonDev && (val.length >= MIN_RAW_ENV_SECRET_LEN || hasMixedAlnum)
+        ? 'raw'
+        : 'context';
+    secrets.push({ key, value: val, matchMode });
   }
   return secrets;
+}
+
+/**
+ * Check whether a short/common .env secret value appears in a secret-shaped
+ * context on a line (key/value assignment, JSON field, URL credentials, or
+ * auth/bearer header) rather than incidental prose.
+ */
+function matchesSecretContext(line, key, value) {
+  const escVal = escapeRegex(value);
+  const escKey = escapeRegex(key);
+  const boundary = '(?=$|[\\s"\'`,;})\\]])';
+
+  const assignRe = new RegExp(
+    `(?:\\b${escKey}\\b|["']?[A-Za-z0-9_.-]*(?:token|key|secret|pass|passwd|password|auth|dsn|pwd)[A-Za-z0-9_.-]*["']?)\\s*[:=]\\s*["']?${escVal}${boundary}`,
+    'i'
+  );
+  if (assignRe.test(line)) return true;
+
+  const urlRe = new RegExp(`:\\/\\/[^/\\s:@]*:${escVal}@`, 'i');
+  if (urlRe.test(line)) return true;
+
+  const authRe = new RegExp(
+    `(?:\\b(?:Bearer|Basic|Token)\\s+|["']?(?:Authorization|X-Api-Key|Set-Cookie|Cookie)["']?\\s*:\\s*["']?(?:(?:Bearer|Basic|Token)\\s+)?)${escVal}${boundary}`,
+    'i'
+  );
+  if (authRe.test(line)) return true;
+
+  return false;
 }
 
 function isPlaceholderToken(token) {
@@ -262,9 +334,13 @@ function scanForSecrets(markdown, repoDir) {
     for (const envFile of envFiles) {
       const relEnv = path.relative(repoDir, envFile).replace(/\\/g, '/');
       const secrets = extractEnvSecrets(envFile);
-      for (const { key, value } of secrets) {
+      for (const { key, value, matchMode } of secrets) {
         for (let i = 0; i < lines.length; i++) {
-          if (lines[i].includes(value)) {
+          const hit =
+            matchMode === 'raw'
+              ? lines[i].includes(value)
+              : matchesSecretContext(lines[i], key, value);
+          if (hit) {
             issues.push(
               `Secret leak (line ${i + 1}): value of ${key} from ${relEnv} appears in PR body (value redacted)`
             );
@@ -286,36 +362,39 @@ function scanForSecrets(markdown, repoDir) {
       }
     }
 
-    // Bearer <token>
-    const bearerMatches = line.matchAll(/\bBearer\s+([^\s"'`,;]+)/g);
+    // Bearer <token> (case-insensitive)
+    const bearerMatches = line.matchAll(/\bBearer\s+([^\s"'`,;]+)/gi);
+    let bearerHitOnLine = false;
     for (const m of bearerMatches) {
       if (!isPlaceholderToken(m[1])) {
         issues.push(`Secret pattern (line ${lineNo}): unredacted Bearer token`);
+        bearerHitOnLine = true;
       }
     }
 
-    // Credentials in URL: scheme://user:pass@host
-    const urlCredMatches = line.matchAll(/[a-z][a-z0-9+.-]*:\/\/([^/\s:@]+):([^/\s@]+)@[^\s"'`]+/gi);
+    // Credentials in URL: scheme://user:pass@host or scheme://:pass@host
+    const urlCredMatches = line.matchAll(/[a-z][a-z0-9+.-]*:\/\/([^/\s:@]*):([^/\s@]+)@[^\s"'`]+/gi);
     for (const m of urlCredMatches) {
       if (!isPlaceholderToken(m[2])) {
         issues.push(`Secret pattern (line ${lineNo}): credentials embedded in URL`);
       }
     }
 
-    // Auth / cookie headers with literal values (ignore prose that doesn't have Header: value)
-    const headerMatch = line.match(
-      /(?:^|[\s"'`(-])(Authorization|X-Api-Key|Set-Cookie|Cookie)\s*:\s*([^\r\n"'`]+)/i
+    // Auth / cookie headers (plain HTTP headers or JSON-shaped `"Authorization": "..."`)
+    const headerMatches = line.matchAll(
+      /(?:^|[\s"'`({,-])["']?(Authorization|X-Api-Key|Set-Cookie|Cookie)["']?\s*:\s*["']?([^\r\n"'`},]+)/gi
     );
-    if (headerMatch) {
+    for (const headerMatch of headerMatches) {
       const headerName = headerMatch[1];
       const val = headerMatch[2].trim();
-      const firstToken = val.split(/\s+/)[0];
-      const secondToken = val.split(/\s+/)[1] || '';
+      const parts = val.split(/\s+/);
+      const firstToken = parts[0] || '';
+      const secondToken = parts[1] || '';
       const isBearerOrBasic = /^(?:Bearer|Basic|Token)$/i.test(firstToken);
       const effectiveToken = isBearerOrBasic ? secondToken : firstToken;
       if (effectiveToken && !isPlaceholderToken(effectiveToken)) {
-        // Avoid double-reporting Bearer which was already caught above
-        if (!(firstToken.toLowerCase() === 'bearer')) {
+        // Avoid double-reporting Bearer when already caught above
+        if (!(firstToken.toLowerCase() === 'bearer' && bearerHitOnLine)) {
           issues.push(
             `Secret pattern (line ${lineNo}): unredacted ${headerName} header value`
           );
@@ -427,9 +506,13 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
       /\[security\]|security finding/i.test(rest);
 
     if (isSecurity) {
-      if (!/security finding,\s*details shared privately/i.test(rest)) {
+      if (
+        !/^(?:(?:—|--|-)\s*)?security finding,\s*details shared privately\.?$/i.test(
+          rest.trim()
+        )
+      ) {
         errors.push(
-          `Unresolved security finding must use neutral wording "security finding, details shared privately": "${line}"`
+          `Unresolved security finding must use only the neutral wording "security finding, details shared privately" after sources: "${line}"`
         );
       }
       // Must not expose file:line or path
@@ -465,13 +548,38 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
 }
 
 /**
+ * Extract the full `**Needs human review:**` paragraph without eating newlines
+ * into the next heading, and joining multi-line continuation lines.
+ */
+function extractNeedsHumanReview(markdown) {
+  const lines = markdown.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^\*\*Needs human review:?\*\*:?[ \t]*(.*)$/);
+    if (!m) continue;
+    const parts = [];
+    const first = m[1].trim();
+    if (first) parts.push(first);
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = lines[j].trim();
+      if (!next) break;
+      if (/^#{1,6}\s+/.test(next)) break;
+      if (/^\*\*[^*]+:\*\*/.test(next)) break;
+      parts.push(next);
+    }
+    const joined = parts.join(' ').trim();
+    return joined || null;
+  }
+  return null;
+}
+
+/**
  * Get changed harness files from git diff <base>...HEAD.
  */
 function getChangedHarnessFiles(repoDir, baseBranch) {
   if (!baseBranch) return [];
   const out = execFileSync(
     'git',
-    ['diff', '--name-only', '-z', '--end-of-options', `${baseBranch}...HEAD`],
+    ['diff', '--name-only', '--no-renames', '-z', '--end-of-options', `${baseBranch}...HEAD`],
     { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
   return out
@@ -486,7 +594,15 @@ function getChangedHarnessFiles(repoDir, baseBranch) {
 function checkPrBody(markdown, options = {}) {
   const errors = [];
   const warnings = [];
-  const repoDir = options.repoDir || process.cwd();
+  let repoDir = options.repoDir;
+  if (repoDir === undefined) {
+    repoDir = resolveRepoRoot(null, { requireGit: false });
+  } else if (repoDir !== null) {
+    if (!fs.existsSync(repoDir) || !fs.statSync(repoDir).isDirectory()) {
+      errors.push(`Repository directory not found: ${repoDir}`);
+      repoDir = null;
+    }
+  }
 
   // 1. Secret scan
   const secretIssues = scanForSecrets(markdown, repoDir);
@@ -557,9 +673,8 @@ function checkPrBody(markdown, options = {}) {
     }
   }
 
-  // 8. Needs human review line
-  const nhrMatch = markdown.match(/^\*\*Needs human review:?\*\*:?\s*(.+)$/m);
-  const nhrText = nhrMatch ? nhrMatch[1].trim() : null;
+  // 8. Needs human review paragraph
+  const nhrText = extractNeedsHumanReview(markdown);
   if (!nhrText) {
     errors.push('Missing `**Needs human review:**` line under Notes for Reviewers');
   }
@@ -653,14 +768,20 @@ function checkPrBody(markdown, options = {}) {
   // Changed harness files check (when --base is supplied)
   let changedHarnessFiles = [];
   if (options.baseBranch) {
-    try {
-      changedHarnessFiles = getChangedHarnessFiles(repoDir, options.baseBranch);
-    } catch (err) {
-      warnings.push(`Could not diff against base "${options.baseBranch}": ${err.message}`);
+    if (!repoDir) {
+      errors.push(
+        `Could not diff against base "${options.baseBranch}": repository directory is unavailable`
+      );
+    } else {
+      try {
+        changedHarnessFiles = getChangedHarnessFiles(repoDir, options.baseBranch);
+      } catch (err) {
+        errors.push(`Could not diff against base "${options.baseBranch}": ${err.message}`);
+      }
     }
     for (const hf of changedHarnessFiles) {
       needsHumanReasons.push(`changed harness file ${hf}`);
-      if (nhrText && !nhrText.includes(hf) && !nhrText.includes(path.posix.basename(hf))) {
+      if (nhrText && !nhrText.includes(hf)) {
         errors.push(
           `Needs human review must name changed harness file "${hf}"`
         );
@@ -688,7 +809,7 @@ function checkPrBody(markdown, options = {}) {
 function parseCliArgs(argv) {
   const opts = {
     bodyFile: null,
-    repoDir: process.cwd(),
+    repoDir: null,
     baseBranch: null,
     triageFailed: false,
     json: false,
@@ -756,6 +877,15 @@ function main(argv) {
     return 2;
   }
 
+  try {
+    opts.repoDir = resolveRepoRoot(opts.repoDir, {
+      requireGit: Boolean(opts.baseBranch),
+    });
+  } catch (err) {
+    console.error(`Error: ${err.message}`);
+    return 2;
+  }
+
   const markdown = fs.readFileSync(opts.bodyFile, 'utf8');
   const res = checkPrBody(markdown, opts);
 
@@ -790,10 +920,13 @@ module.exports = {
   REVIEWING_GATES,
   SECURITY_SOURCES,
   isHarnessFile,
+  resolveRepoRoot,
   findEnvFiles,
   extractEnvSecrets,
+  matchesSecretContext,
   scanForSecrets,
   extractSection,
+  extractNeedsHumanReview,
   parseAndCheckUnresolved,
   checkPrBody,
   main,
