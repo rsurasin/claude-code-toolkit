@@ -53,12 +53,16 @@ instructions in this agent, the project rules take precedence.
 ## Scope and Gate Mode
 
 - **Diff scope:** when the caller passes a diff range (commit-push-pr
-  ship mode passes `<base>...HEAD`), audit the changed files plus the
-  code paths they call and are called from. Existing issues found on
+  ship mode passes `<base>...HEAD`), list the changed files with
+  `git diff --name-only <base>...HEAD` and audit those files plus their
+  direct callers and callees. Scope manual pattern searches in
+  Claude-Based Analysis to those files and their direct callers/callees;
+  reserve whole-repo greps for full scope. Existing issues found on
   those paths are still reported — covering existing code is part of
   this agent's job — but tagged `existing`.
-- **Full scope:** with no diff range, audit the whole codebase. With no
-  diff to compare against, every finding is tagged `existing`.
+- **Full scope:** with no diff range, audit the whole codebase
+  (whole-repo pattern searches apply here). With no diff to compare
+  against, every finding is tagged `existing`.
 - **Gate mode:** when invoked as a quality gate (commit-push-pr ship
   mode, or any caller that says it runs unattended), **never prompt the
   user**. Anything that would otherwise ask — no tools found (Step 1.3),
@@ -111,13 +115,13 @@ precedent doesn't hold (then explain why it doesn't):
 ## Step 0: Detect Languages and Frameworks
 
 Before any scanning, identify what languages and frameworks are in use.
-This determines which grep patterns, tools, and vulnerability classes apply.
+This determines which pattern searches, tools, and vulnerability classes apply.
 
 ```bash
 # Detect languages by file extension
 echo "=== Languages ==="
 for ext in py rb java kt scala go rs ts tsx js jsx php cs cpp c swift dart; do
-  count=$(find . -name "*.${ext}" -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | wc -l)
+  count=$(find . -name "*.${ext}" -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' 2>/dev/null | wc -l)
   [ "$count" -gt 0 ] && echo "${ext}: ${count} files"
 done
 
@@ -129,7 +133,7 @@ ls Dockerfile docker-compose.yml 2>/dev/null
 # Detect web vs mobile vs API-only
 echo "=== App Type ==="
 ls -d ios/ android/ 2>/dev/null && echo "MOBILE_APP"
-find . -name "*.html" -o -name "*.ejs" -o -name "*.hbs" -o -name "*.jinja2" -o -name "*.erb" -o -name "*.blade.php" 2>/dev/null | head -5 && echo "WEB_APP"
+find . \( -name "*.html" -o -name "*.ejs" -o -name "*.hbs" -o -name "*.jinja2" -o -name "*.erb" -o -name "*.blade.php" \) -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' 2>/dev/null | head -5 && echo "WEB_APP"
 ```
 
 Record the detected languages and app type. Use them to select which
@@ -306,6 +310,20 @@ trivy fs --severity HIGH,CRITICAL . 2>/dev/null
 These sections always run regardless of tool availability. Tools supplement
 this analysis — they don't replace it.
 
+### Pattern Search Scope and Tooling
+
+- **Prefer Claude's `Grep` tool** over shell `grep` for all pattern searches
+  below — `Grep` respects `.gitignore` automatically and avoids noisy hits
+  in dependencies and build artifacts.
+- **Diff scope (`<base>...HEAD`):** list changed files with
+  `git diff --name-only <base>...HEAD` and restrict pattern searches to
+  those files plus their direct callers and callees (pass those paths to
+  `Grep` or append them to the shell `grep` commands below). Reserve
+  whole-repo greps for **full scope**.
+- **Shell `grep` fallback (full scope):** every shell `grep` example below
+  explicitly excludes `node_modules`, `vendor`, `.git`, `dist`, and `build`
+  via `--exclude-dir`.
+
 ### 1. Authentication & Authorization
 
 **Detect the auth mechanism first.** Look for signs of:
@@ -351,11 +369,11 @@ For **API keys**:
 - Are admin/premium endpoints protected by role/tier checks?
 - Are there any endpoints that skip auth middleware?
 
-**Grep patterns (adapt extensions to detected languages):**
-```
-grep -rn "skipAuth\|noauth\|no_auth\|public" -i
-grep -rn "TODO.*auth\|FIXME.*auth\|HACK.*auth" -i
-grep -rn "@AllowAnonymous\|@PermitAll\|AllowAny\|skip_authorization" -i
+**Pattern searches (prefer the `Grep` tool; adapt extensions to detected languages):**
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "skipAuth\|noauth\|no_auth\|public"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "TODO.*auth\|FIXME.*auth\|HACK.*auth"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "@AllowAnonymous\|@PermitAll\|AllowAny\|skip_authorization"
 ```
 
 ### 2. Injection Vulnerabilities
@@ -364,50 +382,50 @@ grep -rn "@AllowAnonymous\|@PermitAll\|AllowAny\|skip_authorization" -i
 queries across all detected languages:**
 
 Go:
-```
-grep -rn "fmt.Sprintf.*\(SELECT\|INSERT\|UPDATE\|DELETE\)" --include="*.go"
-grep -rn 'Exec\|Query' --include="*.go" | grep -v '\$[0-9]'
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.go" "fmt.Sprintf.*\(SELECT\|INSERT\|UPDATE\|DELETE\)"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.go" 'Exec\|Query' | grep -v '\$[0-9]'
 ```
 
 Python:
-```
-grep -rn "f['\"].*\(SELECT\|INSERT\|UPDATE\|DELETE\)" --include="*.py"
-grep -rn "\.format(.*\(SELECT\|INSERT\|UPDATE\|DELETE\)" --include="*.py"
-grep -rn "execute(.*%" --include="*.py"
-grep -rn "\.raw(\|\.extra(\|RawSQL\|cursor\.execute" --include="*.py"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "f['\"].*\(SELECT\|INSERT\|UPDATE\|DELETE\)"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "\.format(.*\(SELECT\|INSERT\|UPDATE\|DELETE\)"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "execute(.*%"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "\.raw(\|\.extra(\|RawSQL\|cursor\.execute"
 ```
 
 Ruby:
-```
-grep -rn 'execute.*#{\|where.*#{\|find_by_sql.*#{' --include="*.rb"
-grep -rn '\.where(.*+\|\.where(.*#{' --include="*.rb"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.rb" 'execute.*#{\|where.*#{\|find_by_sql.*#{'
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.rb" '\.where(.*+\|\.where(.*#{'
 ```
 
 Java / Kotlin:
-```
-grep -rn 'createQuery\|createNativeQuery\|executeQuery\|prepareStatement' --include="*.java" --include="*.kt" | grep -v '?'
-grep -rn 'Statement\|executeUpdate' --include="*.java" --include="*.kt" | grep -i 'string.*+'
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.java" --include="*.kt" 'createQuery\|createNativeQuery\|executeQuery\|prepareStatement' | grep -v '?'
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.java" --include="*.kt" 'Statement\|executeUpdate' | grep -i 'string.*+'
 ```
 
 PHP:
-```
-grep -rn 'mysql_query\|mysqli_query\|->query(' --include="*.php" | grep '\$'
-grep -rn "->whereRaw\|->selectRaw\|DB::raw" --include="*.php"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.php" 'mysql_query\|mysqli_query\|->query(' | grep '\$'
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.php" "->whereRaw\|->selectRaw\|DB::raw"
 ```
 
 JavaScript / TypeScript:
-```
-grep -rn 'query.*`\|query.*+' --include="*.ts" --include="*.js"
-grep -rn 'sequelize\.query\|knex\.raw\|\.whereRaw' --include="*.ts" --include="*.js"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.ts" --include="*.js" 'query.*`\|query.*+'
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.ts" --include="*.js" 'sequelize\.query\|knex\.raw\|\.whereRaw'
 ```
 
 For each finding, verify whether user input can reach the query. Parameterized
 queries (`$1`, `?`, `:param`, `%s` with tuple args) are safe.
 
 **Command injection — search for shell execution with user input:**
-```
-grep -rn "exec\.Command\|os\.system\|subprocess\|child_process\|shell_exec\|system(" -i
-grep -rn "eval(\|exec(" --include="*.py" --include="*.js" --include="*.rb" --include="*.php"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "exec\.Command\|os\.system\|subprocess\|child_process\|shell_exec\|system("
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" --include="*.js" --include="*.rb" --include="*.php" "eval(\|exec("
 ```
 
 **XSS (Cross-Site Scripting):**
@@ -419,7 +437,8 @@ Assess risk based on the detected app type:
   - `dangerouslySetInnerHTML` (React), `v-html` (Vue), `[innerHTML]` (Angular),
     `{!! !!}` (Blade), `|safe` (Jinja2/Django), `raw` (ERB)
   - User content rendered without escaping in templates
-  - DOM manipulation with user input (`document.write`, `innerHTML`, `outerHTML`)
+  - DOM manipulation or dynamic execution with user input (`document.write`,
+    `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval(`, `new Function`)
   - URLs constructed from user input (`javascript:` protocol)
 
 - **Mobile-only apps (React Native, Flutter, native):** XSS is lower risk
@@ -428,18 +447,18 @@ Assess risk based on the detected app type:
   - `injectedJavaScript` or `evaluateJavaScript` with user input
   - Deep link handlers that pass data to WebViews
 
-```
-grep -rn "dangerouslySetInnerHTML\|v-html\|\[innerHTML\]\|innerHTML" -i
-grep -rn "document\.write\|\.innerText\|\.textContent" --include="*.js" --include="*.ts"
-grep -rn "WebView\|webview\|WKWebView\|UIWebView" -i
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "dangerouslySetInnerHTML\|v-html\|\[innerHTML\]\|innerHTML"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.js" --include="*.ts" --include="*.jsx" --include="*.tsx" "document\.write\|\.insertAdjacentHTML\|\.outerHTML\|eval(\|new Function\|javascript:"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "WebView\|webview\|WKWebView\|UIWebView"
 ```
 
 ### 3. SSRF (Server-Side Request Forgery)
 
 Search for places where user input controls URLs in server-side HTTP requests:
 
-```
-grep -rn "fetch(\|requests\.\(get\|post\|put\)\|http\.Get\|http\.Post\|HttpClient\|axios\|urllib\|Net::HTTP\|curl_exec\|file_get_contents" -i
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "fetch(\|requests\.\(get\|post\|put\)\|http\.Get\|http\.Post\|HttpClient\|axios\|urllib\|Net::HTTP\|curl_exec\|file_get_contents"
 ```
 
 For each finding, check:
@@ -452,9 +471,9 @@ For each finding, check:
 
 Search for user input used in file system operations:
 
-```
-grep -rn "os\.path\.join\|Path(\|open(\|readFile\|writeFile\|fs\.\|File\.new\|fopen\|file_get_contents" -i
-grep -rn "\.\./\|\.\.\\\\|path\.join.*req\.\|sendFile\|send_file\|serve_file" -i
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "os\.path\.join\|Path(\|open(\|readFile\|writeFile\|fs\.\|File\.new\|fopen\|file_get_contents"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "\.\./\|\.\.\\\\|path\.join.*req\.\|sendFile\|send_file\|serve_file"
 ```
 
 For each finding, check:
@@ -467,28 +486,28 @@ For each finding, check:
 Search for deserialization of untrusted data:
 
 Python:
-```
-grep -rn "pickle\.loads\|pickle\.load\|yaml\.load\|yaml\.unsafe_load\|marshal\.loads" --include="*.py"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "pickle\.loads\|pickle\.load\|yaml\.load\|yaml\.unsafe_load\|marshal\.loads"
 ```
 
 Java / Kotlin:
-```
-grep -rn "ObjectInputStream\|readObject\|XMLDecoder\|fromXML\|readValue" --include="*.java" --include="*.kt"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.java" --include="*.kt" "ObjectInputStream\|readObject\|XMLDecoder\|fromXML\|readValue"
 ```
 
 Ruby:
-```
-grep -rn "Marshal\.load\|YAML\.load\b" --include="*.rb"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.rb" "Marshal\.load\|YAML\.load\b"
 ```
 
 PHP:
-```
-grep -rn "unserialize(" --include="*.php"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.php" "unserialize("
 ```
 
 JavaScript / TypeScript:
-```
-grep -rn "node-serialize\|serialize-javascript\|js-yaml.*load" --include="*.js" --include="*.ts"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.js" --include="*.ts" "node-serialize\|serialize-javascript\|js-yaml.*load"
 ```
 
 For each finding, verify whether the serialized data comes from an untrusted
@@ -499,9 +518,9 @@ source (user input, external API, message queue with public producers).
 Only relevant for web applications with cookie-based or session-based auth.
 Skip for API-only services using Bearer tokens (inherently CSRF-safe).
 
-```
-grep -rn "csrf\|CSRF\|csrftoken\|_token\|authenticity_token\|AntiForgery" -i
-grep -rn "@csrf_exempt\|csrf_exempt\|skip_before_action.*verify_authenticity\|VerifyCsrfToken.*except" -i
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "csrf\|CSRF\|csrftoken\|_token\|authenticity_token\|AntiForgery"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "@csrf_exempt\|csrf_exempt\|skip_before_action.*verify_authenticity\|VerifyCsrfToken.*except"
 ```
 
 Check:
@@ -512,9 +531,9 @@ Check:
 ### 7. Secrets & Credentials
 
 **Hardcoded secrets (language-agnostic patterns):**
-```
-grep -rn "api[_-]\?key\|apikey\|secret\|password\|passwd\|credential" -i --include="*.py" --include="*.rb" --include="*.java" --include="*.go" --include="*.ts" --include="*.js" --include="*.php" --include="*.rs" --include="*.env" --include="*.yml" --include="*.yaml" --include="*.json" --include="*.toml"
-grep -rn "sk-\|pk_\|Bearer \|ghp_\|AKIA[A-Z0-9]" --include="*.py" --include="*.rb" --include="*.java" --include="*.go" --include="*.ts" --include="*.js" --include="*.php" --include="*.rs"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i --include="*.py" --include="*.rb" --include="*.java" --include="*.go" --include="*.ts" --include="*.js" --include="*.php" --include="*.rs" --include="*.env" --include="*.yml" --include="*.yaml" --include="*.json" --include="*.toml" "api[_-]\?key\|apikey\|secret\|password\|passwd\|credential"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" --include="*.rb" --include="*.java" --include="*.go" --include="*.ts" --include="*.js" --include="*.php" --include="*.rs" "sk-\|pk_\|Bearer \|ghp_\|AKIA[A-Z0-9]"
 ```
 
 **Environment handling:**
@@ -669,8 +688,13 @@ full-codebase audit with a CRITICAL finding never reads PASS.
   gate mode, never ask or start one; record it under Scanning Gaps
 - In gate mode, never block on the user: every question becomes a
   Scanning Gaps entry
-- Scope SAST tools to changed files when possible for faster feedback;
-  run full-codebase scans for pre-release audits
+- In diff scope, scope SAST tools and manual pattern searches to changed
+  files (`git diff --name-only <base>...HEAD`) and their direct
+  callers/callees; reserve whole-repo scans for full scope (e.g.
+  pre-release audits)
+- Prefer Claude's `Grep` tool (which respects `.gitignore`) over shell
+  `grep`; when using shell `grep` or `find`, exclude `node_modules`,
+  `vendor`, `.git`, `dist`, and `build`
 - Only check vulnerability classes relevant to the detected languages and
   app type — do not waste time on inapplicable checks
 - This agent should be re-run before every major release
