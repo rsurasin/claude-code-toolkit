@@ -125,7 +125,11 @@ report instead) and must not edit files — fixes happen in Step 3.
    or output bodies. Step 5 (Open PR) passes this to `pr-description`
    for its Screenshots / Output section.
 3. **`code-reviewer` agent** — review the branch diff (pass
-   `<base>...HEAD`).
+   `<base>...HEAD`). Pass `skip: Security, Performance` when both
+   `security-auditor` and `perf-audit` are running in parallel (more
+   generally, skip Subagent 3 (Security) when `security-auditor` is
+   running and Subagent 4 (Performance) when `perf-audit` is running),
+   keeping Subagents 1, 2, and 5 so dedicated gates aren't duplicated.
 4. **`security-auditor` agent** — security audit of the branch diff, in
    gate mode (it records questions under Scanning Gaps).
 5. **`perf-audit` agent** — performance audit of the branch diff.

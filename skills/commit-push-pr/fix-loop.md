@@ -61,8 +61,13 @@ each round:
    `code-reviewer` and `security-auditor`, whether or not they raised
    one of those findings, so every fix commit gets a code read and a
    security read (a fix for a non-security finding can still open a
-   security hole). A gate that is neither is not re-run. Each re-run
-   still passes `<base>...HEAD` as its range and reference point (so an
+   security hole). A gate that is neither is not re-run. When re-running
+   `code-reviewer`, pass `skip: Security, Performance` if `perf-audit`
+   is also re-running in this round, or `skip: Security` otherwise
+   (since `security-auditor` always re-runs, while `code-reviewer`'s
+   Performance axis still checks the fix when `perf-audit` does not).
+   Each re-run still passes `<base>...HEAD` as its range and reference
+   point (so an
    incomplete fix stays `introduced`, and `/code-review`'s range check
    holds); the fix commits' files and the flagged locations are its
    *focus*, not its range (`security-auditor` skips DAST and
@@ -107,8 +112,9 @@ ran, if any introduced LOW marked **contained** is still open:
 2. Re-run Tests and runtime verification. If a test fails, revert the
    cleanup commit that broke it
 3. **Closing review.** No commit ships unreviewed: dispatch
-   `code-reviewer` and `security-auditor` once more, each told to
-   review only what the cleanup commits changed
+   `code-reviewer` (with `skip: Security`, since `security-auditor` runs
+   and `perf-audit` does not) and `security-auditor` once more, each
+   told to review only what the cleanup commits changed
    (`git diff <commit before the cleanup pass>..HEAD`) and to report
    only defects those changes introduce. Don't re-run the other gates
 4. Re-triage once more, with the cleanup commits and the closing
