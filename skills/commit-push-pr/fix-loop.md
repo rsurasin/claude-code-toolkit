@@ -62,10 +62,13 @@ each round:
    one of those findings, so every fix commit gets a code read and a
    security read (a fix for a non-security finding can still open a
    security hole). While the full diff stays within Step 2's docs-only
-   gate scope, skip `security-auditor` and `Runtime verification` (and
-   `Tests` if the repo defines none), and pass
-   `skip: Security, Performance` to `code-reviewer`; if a fix commit
-   touches any file outside that boundary, run the full gate set. A gate
+   gate scope, `code-reviewer`'s Security axis gives that security read
+   in place of `security-auditor`: skip `security-auditor` and
+   `Runtime verification` (and `Tests` if the repo defines none), and
+   pass `skip: Performance` to `code-reviewer`, but re-run
+   `security-auditor` too when a fixed finding is security-tagged; if a
+   fix commit touches any file outside that boundary, run the full gate
+   set. A gate
    that is neither is not re-run. On full-scope re-runs, when re-running
    `code-reviewer`, pass `skip: Security, Performance` if `perf-audit`
    is also re-running in this round, or `skip: Security` otherwise
@@ -120,9 +123,10 @@ ran, if any introduced LOW marked **contained** is still open:
    `code-reviewer` and `security-auditor` once more — passing
    `skip: Security` to `code-reviewer` on a full-scope diff (since
    `security-auditor` runs and `perf-audit` does not), or skipping
-   `security-auditor` and passing `skip: Security, Performance` to
-   `code-reviewer` while the branch diff including cleanup commits stays
-   within Step 2's docs-only gate scope — each told to review only what
+   `security-auditor` and passing `skip: Performance` to
+   `code-reviewer` (its Security axis gives the security read) while the
+   branch diff including cleanup commits stays within Step 2's docs-only
+   gate scope — each told to review only what
    the cleanup commits changed
    (`git diff <commit before the cleanup pass>..HEAD`) and to report
    only defects those changes introduce. Don't re-run the other gates

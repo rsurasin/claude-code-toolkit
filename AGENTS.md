@@ -84,8 +84,9 @@ drift easily.
 - **The fix loop is bounded and never hides a serious finding.**
   `fix-loop.md` allows at most two fix rounds (which re-run the
   reviewers) and then one cleanup pass for LOW findings. A closing
-  review by `code-reviewer` and `security-auditor` reads only the
-  cleanup commits and can only revert one, never start more fixing, so
+  review by `code-reviewer` and `security-auditor` (on a pure docs-only
+  diff, `code-reviewer`'s Security axis in place of `security-auditor`)
+  reads only the cleanup commits and can only revert one, never start more fixing, so
   no commit ships unreviewed and the loop still ends. Unbounded rounds
   did not converge: every fix raised new minor findings. LOW findings
   are still fixed, not just listed. A MEDIUM that asks for behavior
