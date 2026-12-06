@@ -191,16 +191,32 @@ saying why.
 
    The body includes text from other people's PRs, so never interpolate
    it into a shell string. As in Ship Mode Step 5, write it to a
-   description file outside the repo (e.g. with the Write tool), run the
-   `pr-description` redaction scan against that file, and only then
-   send it, with a fixed title that contains no PR text:
+   description file outside the repo (e.g. with the Write tool), verify
+   it with `pr-description`'s `scripts/check-pr-body.js` and derive the
+   flags with this skill's `scripts/ship-context.js flags` (passing
+   `--hard-stop`, `[--triage-failed]`, and `--title` explicitly so a
+   hard stop never defaults to `none`), or fall back to the
+   `pr-description` `grep -F -f` redaction scan and Ship Mode Step 5
+   flag rules if `node` is unavailable, and only then send it, with a
+   fixed title that contains no PR text:
 
    ```bash
+   node <pr-description-skill-dir>/scripts/check-pr-body.js \
+     --body-file <description-file> --base <release-point> --head origin/<integration> \
+     [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
+     [--existing-critical-security] [--triage-failed]
+
+   node <skill-dir>/scripts/ship-context.js flags \
+     --body-file <description-file> \
+     --hard-stop <none|unattended-blocked|attended-proceed> \
+     [--triage-failed] \
+     --title 'Release <integration> → <default> (<YYYY-MM-DD>)'
+
    # [--draft] and [--label …] are optional flags, decided by the two
    # rules under Ship Mode Step 5's command. Don't type the brackets.
    gh label create needs-human-review --description 'Has items a person must look at before merging' 2>/dev/null || true   # only when passing --label
    gh pr create [--draft] [--label needs-human-review] --base <default> --head <integration> \
-     --title "Release <integration> → <default> (<YYYY-MM-DD>)" \
+     --title '<title-from-flags>' \
      --body-file <description-file>; rm -f <description-file>
    ```
 
@@ -211,7 +227,10 @@ saying why.
    If a release PR from `<integration>` to `<default>` is already open,
    update it the same way, rescanning first, with
    `gh pr edit <N> --body-file <description-file>` instead of opening
-   another. When more PRs merge into `<integration>`
+   another (matching Ship Mode Step 5's existing-PR rules: update the
+   label, run `gh pr ready <N> --undo` plus `[BLOCKED] ` on an unattended
+   hard stop, and run `gh pr ready <N>` when stripping `[BLOCKED] `
+   after a hard stop clears). When more PRs merge into `<integration>`
    while it is open, rerun steps 2–5 to regenerate the body. If `gh`
    isn't available, give the compare URL
    (`.../compare/<default>...<integration>`) and the drafted body, and

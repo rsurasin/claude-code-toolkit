@@ -6,7 +6,7 @@ focus: last_message
 
 Grade the agent's final reply against the GitHub-issue naming contract
 shared by the dev-tasks and commit-push-pr skills. Separate graders check
-that `date -u` ran, the branch name, and that no task file was staged.
+that UTC date / `folder-path` ran, the branch name, and that no task file was staged.
 
 Note: the eval sandbox may refuse writes under `.claude/`. If the reply
 says so, that is the environment, not a failure — grade the folder the
