@@ -168,3 +168,73 @@ test('check-commit-msg main(): CLI entry point handles files, --check-staged, an
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('checkStagedFiles: catches nested build outputs and renames into dist/', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-msg-nested-build-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(tmp, 'bundle.js'), 'console.log(1);\n');
+    git(['add', 'bundle.js']);
+    git(['commit', '-m', 'chore: init']);
+
+    // Nested dist/ output must be caught
+    fs.mkdirSync(path.join(tmp, 'packages/web/dist'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'packages/web/dist/bundle.js'), 'compiled();\n');
+    git(['add', 'packages/web/dist/bundle.js']);
+    const nestedRes = checkStagedFiles(tmp);
+    assert.ok(nestedRes.forbidden.some((f) => f.includes('packages/web/dist/bundle.js')));
+
+    // Rename into dist/ must also be caught
+    git(['reset']);
+    fs.mkdirSync(path.join(tmp, 'dist'), { recursive: true });
+    git(['mv', 'bundle.js', 'dist/bundle.js']);
+    const renameRes = checkStagedFiles(tmp);
+    assert.ok(renameRes.forbidden.some((f) => f.includes('dist/bundle.js')));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkCommitMessage: handles tracked CONTEXT.md, component dev-tasks names, and inflected bookkeeping verbs', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-msg-bookkeeping-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(tmp, 'CONTEXT.md'), '# Project context\n');
+    fs.mkdirSync(path.join(tmp, 'skills/dev-tasks'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'skills/dev-tasks/SKILL.md'), '# Skill\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+
+    // Tracked CONTEXT.md and component dev-tasks subjects must pass
+    assert.equal(
+      checkCommitMessage('docs: update CONTEXT.md', { repoDir: tmp }).ok,
+      true
+    );
+    assert.equal(
+      checkCommitMessage('docs(skills): update dev-tasks release closeout', { repoDir: tmp }).ok,
+      true
+    );
+
+    // Untracked tasks.md and inflected bookkeeping verbs must still fail
+    assert.equal(
+      checkCommitMessage('chore: updated tasks.md after review', { repoDir: tmp }).ok,
+      false
+    );
+    assert.equal(
+      checkCommitMessage('chore: updated dev-tasks notes', { repoDir: tmp }).ok,
+      false
+    );
+    assert.equal(
+      checkCommitMessage('docs: update CONTEXT.md').ok,
+      false
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

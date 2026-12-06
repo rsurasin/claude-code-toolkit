@@ -115,8 +115,9 @@ tracker IDs (real Jira keys, GitHub issues) remain fine.
    no trailing period, blank line before body, `!` with `BREAKING
    CHANGE:` footers, zero `.claude/dev/` or bookkeeping trace, and no
    forbidden staged additions/modifications (`.env`, `.envrc`,
-   `.claude/dev/`, build artifacts). Verify imperative mood by hand and
-   fix any failure before committing. (If `node` is unavailable, verify
+   `.claude/dev/`, build artifacts). Verify by hand: imperative mood, no
+   dev-tasks task IDs, and body wrapped at 72 characters; fix any
+   failure before committing. (If `node` is unavailable, verify
    all rules above by hand before committing.)
 
 ## Examples

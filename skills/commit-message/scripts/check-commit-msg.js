@@ -23,21 +23,132 @@ const HEADER_RE = new RegExp(
 
 const MAX_SUBJECT_LEN = 72;
 
-const DEV_TASKS_BOOKKEEPING_RE =
-  /\b(?:update|sync|record|log)\s+(?:dev-tasks|task\s+context|tasks\.md|context\.md)\b/i;
+const BOOKKEEPING_VERB =
+  '(?:updates?|updated|updating|syncs?|synced|syncing|records?|recorded|recording|logs?|logged|logging|marks?|marked|marking|ticks?|ticked|ticking)';
+const TASK_CONTEXT_BOOKKEEPING_RE = new RegExp(
+  `\\b${BOOKKEEPING_VERB}\\s+task\\s+context\\b`,
+  'i'
+);
+const DEV_TASKS_WORD_BOOKKEEPING_RE = new RegExp(
+  `\\b${BOOKKEEPING_VERB}\\s+dev-tasks(?:\\s+([a-z0-9_-]+))?`,
+  'i'
+);
+const DEV_TASKS_EXPLICIT_BOOKKEEPING_NOUNS = new Set([
+  'context',
+  'notes',
+  'status',
+  'state',
+  'folder',
+  'folders',
+  'file',
+  'files',
+  'tracking',
+  'log',
+  'logs',
+  'checklist',
+]);
+const DEV_TASKS_COMPONENT_NOUNS = new Set([
+  'skill',
+  'skills',
+  'script',
+  'scripts',
+  'docs',
+  'doc',
+  'documentation',
+  'release',
+  'closeout',
+  'validator',
+  'checker',
+  'cli',
+  'eval',
+  'evals',
+  'template',
+  'guide',
+  'readme',
+  'test',
+  'tests',
+  'workflow',
+]);
+const TASK_FILE_BOOKKEEPING_RE = new RegExp(
+  `\\b${BOOKKEEPING_VERB}\\s+(tasks\\.md|context\\.md)\\b`,
+  'ig'
+);
 const DEV_TASKS_LEAK_RE = /\.claude\/dev(?:\/|(?=$|[\s"'`),.:;!?\]}]))/;
 const SKIP_ENV_FILE_RE = /^\.env(?:\.[^.]+)*\.(?:example|sample|template|dist)$/i;
+
+function getRepoBookkeepingContext(repoDir) {
+  const trackedTaskFiles = new Set();
+  let hasDevTasksComponent = false;
+  if (!repoDir) {
+    return { trackedTaskFiles, hasDevTasksComponent };
+  }
+  try {
+    const out = execFileSync('git', ['ls-files', '-z'], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    for (const f of out.split('\0').filter(Boolean)) {
+      const norm = f.replace(/\\/g, '/');
+      if (norm.startsWith('.claude/dev/')) continue;
+      const baseLower = path.posix.basename(norm).toLowerCase();
+      if (baseLower === 'tasks.md' || baseLower === 'context.md') {
+        trackedTaskFiles.add(baseLower);
+      }
+      if (/(?:^|\/)dev-tasks(?:\/|\.|$)/.test(norm)) {
+        hasDevTasksComponent = true;
+      }
+    }
+  } catch {
+    // Non-git directory or git unavailable — fall back to conservative defaults
+  }
+  return { trackedTaskFiles, hasDevTasksComponent };
+}
+
+function hasDevTasksBookkeeping(line, { trackedTaskFiles, hasDevTasksComponent }) {
+  if (TASK_CONTEXT_BOOKKEEPING_RE.test(line)) return true;
+
+  const devTasksMatch = line.match(DEV_TASKS_WORD_BOOKKEEPING_RE);
+  if (devTasksMatch) {
+    const nextWord = (devTasksMatch[1] || '').toLowerCase();
+    if (DEV_TASKS_EXPLICIT_BOOKKEEPING_NOUNS.has(nextWord)) {
+      return true;
+    }
+    if (!hasDevTasksComponent && !DEV_TASKS_COMPONENT_NOUNS.has(nextWord)) {
+      return true;
+    }
+  }
+
+  for (const m of line.matchAll(TASK_FILE_BOOKKEEPING_RE)) {
+    const fname = m[1].toLowerCase();
+    if (!trackedTaskFiles.has(fname)) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 /**
  * Validate a conventional commit message against the commit-message skill rules.
  */
-function checkCommitMessage(rawMessage) {
+function checkCommitMessage(rawMessage, options = {}) {
   const errors = [];
   const warnings = [];
   const text = String(rawMessage || '').replace(/\r\n/g, '\n').trimEnd();
   if (!text.trim()) {
     return { ok: false, errors: ['Commit message is empty'], warnings };
   }
+
+  const bookkeepingCtx =
+    options.trackedTaskFiles || options.hasDevTasksComponent !== undefined
+      ? {
+          trackedTaskFiles: new Set(
+            [...(options.trackedTaskFiles || [])].map((f) => f.toLowerCase())
+          ),
+          hasDevTasksComponent: Boolean(options.hasDevTasksComponent),
+        }
+      : getRepoBookkeepingContext(options.repoDir || null);
 
   const lines = text.split('\n');
   const header = lines[0];
@@ -103,7 +214,7 @@ function checkCommitMessage(rawMessage) {
         `Dev-tasks leak (line ${i + 1}): commit message must carry zero trace of .claude/dev/`
       );
     }
-    if (DEV_TASKS_BOOKKEEPING_RE.test(lines[i])) {
+    if (hasDevTasksBookkeeping(lines[i], bookkeepingCtx)) {
       errors.push(
         `Dev-tasks bookkeeping mention (line ${i + 1}): commit message must describe the code change only`
       );
@@ -139,6 +250,30 @@ function resolveRepoRoot(explicitRepoDir) {
   }
 }
 
+function getIgnoredStagedPaths(rootDir, paths) {
+  const ignored = new Set();
+  if (paths.length === 0) return ignored;
+  try {
+    const out = execFileSync('git', ['check-ignore', '--stdin', '-z'], {
+      cwd: rootDir,
+      input: `${paths.join('\0')}\0`,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    for (const p of out.split('\0').filter(Boolean)) {
+      ignored.add(p.replace(/\\/g, '/'));
+    }
+  } catch (err) {
+    // Exit 1 means none of the paths are ignored; other errors leave set empty.
+    if (err && typeof err.stdout === 'string' && err.stdout) {
+      for (const p of err.stdout.split('\0').filter(Boolean)) {
+        ignored.add(p.replace(/\\/g, '/'));
+      }
+    }
+  }
+  return ignored;
+}
+
 /**
  * Check git staged files for forbidden paths (.env, .claude/dev/, build artifacts).
  * Excludes staged deletions (`--diff-filter=d`) so `git rm --cached .env` succeeds.
@@ -154,9 +289,9 @@ function checkStagedFiles(repoDir) {
       stdio: ['ignore', 'pipe', 'pipe'],
     }
   );
-  const addedOut = execFileSync(
+  const newOrMovedOut = execFileSync(
     'git',
-    ['diff', '--cached', '--name-only', '--diff-filter=A', '-z'],
+    ['diff', '--cached', '--name-only', '--diff-filter=ARC', '-z'],
     {
       cwd: rootDir,
       encoding: 'utf8',
@@ -166,7 +301,10 @@ function checkStagedFiles(repoDir) {
   const staged = out
     .split('\0')
     .filter(Boolean);
-  const addedSet = new Set(addedOut.split('\0').filter(Boolean).map((f) => f.replace(/\\/g, '/')));
+  const newOrMovedSet = new Set(
+    newOrMovedOut.split('\0').filter(Boolean).map((f) => f.replace(/\\/g, '/'))
+  );
+  const ignoredSet = getIgnoredStagedPaths(rootDir, staged);
   const forbidden = [];
   for (const f of staged) {
     const norm = f.replace(/\\/g, '/');
@@ -180,7 +318,11 @@ function checkStagedFiles(repoDir) {
       forbidden.push(`${norm} (secret/env file)`);
     } else if (/(?:^|\/)(?:node_modules|__pycache__)\//.test(norm)) {
       forbidden.push(`${norm} (build/dependency artifact)`);
-    } else if (/^(?:dist|build|target)\//.test(norm) && addedSet.has(norm)) {
+    } else if (
+      /(?:^|\/)(?:dist|build|target)\//.test(norm) &&
+      newOrMovedSet.has(norm) &&
+      (ignoredSet.has(norm) || !/^(?:src|lib|test|tests|spec|pkg|cmd|internal)\/build\//.test(norm))
+    ) {
       forbidden.push(`${norm} (build/dependency artifact)`);
     }
   }
@@ -242,18 +384,29 @@ function main(argv) {
     raw = message;
   }
 
-  const res = checkCommitMessage(raw);
+  let resolvedRepo = null;
+  if (checkStaged || repoDir) {
+    try {
+      resolvedRepo = resolveRepoRoot(repoDir);
+    } catch (err) {
+      if (checkStaged || repoDir) {
+        console.error(`Error: ${err.message}`);
+        return 2;
+      }
+    }
+  } else {
+    try {
+      resolvedRepo = resolveRepoRoot(null);
+    } catch {
+      resolvedRepo = null;
+    }
+  }
+
+  const res = checkCommitMessage(raw, { repoDir: resolvedRepo });
   let stagedCheck = null;
   if (checkStaged) {
-    let rootDir;
     try {
-      rootDir = resolveRepoRoot(repoDir);
-    } catch (err) {
-      console.error(`Error: ${err.message}`);
-      return 2;
-    }
-    try {
-      stagedCheck = checkStagedFiles(rootDir);
+      stagedCheck = checkStagedFiles(resolvedRepo);
       for (const f of stagedCheck.forbidden) {
         res.errors.push(`Forbidden staged file: ${f}`);
       }
