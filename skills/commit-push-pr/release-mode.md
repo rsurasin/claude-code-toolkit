@@ -202,7 +202,7 @@ saying why.
 
    ```bash
    node <pr-description-skill-dir>/scripts/check-pr-body.js \
-     --body-file <description-file> --base <default> \
+     --body-file <description-file> --base <default> --head origin/<integration> \
      [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
      [--existing-critical-security] [--triage-failed]
 

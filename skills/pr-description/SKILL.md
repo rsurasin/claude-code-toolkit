@@ -43,17 +43,23 @@ understand what changed, why, how risky it is, and how to verify it.
    holding this `SKILL.md`):
 
    ```bash
-   node <skill-dir>/scripts/check-pr-body.js --body-file <file> [--base <base>] [--outside-ship-mode]
+   node <skill-dir>/scripts/check-pr-body.js --body-file <file> \
+     [--base <base>] [--head <head>] [--outside-ship-mode] \
+     [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
+     [--existing-critical-security] [--triage-failed]
    ```
 
    Pass `--outside-ship-mode` when invoked standalone (outside
-   `commit-push-pr` ship mode), `--base <base>` when checking changed
-   harness files on the `Needs human review` line, and
-   `--triage-failed` / `--skipped-gates` / `--existing-critical-security`
-   when those conditions apply. Fix every failure it reports and re-run
-   until it exits 0; delete any scratch temp file afterwards. (If `node`
-   is unavailable, verify the template sections, risk rubric, `grep -F -f`
-   secret scan, and `Needs human review` rules below by hand.)
+   `commit-push-pr` ship mode), `--base <base>` (plus `--head <head>`
+   when diffing a ref other than `HEAD`, such as a release range) when
+   checking changed harness files on the `Needs human review` line, and
+   each floor flag (`--failing-tests`, `--skipped-gates`,
+   `--serious-perf-regression`, `--existing-critical-security`,
+   `--triage-failed`) when that condition applies. Fix every failure it
+   reports and re-run until it exits 0; delete any scratch temp file
+   afterwards. (If `node` is unavailable, verify the template sections,
+   risk rubric, `grep -F -f` secret scan, and `Needs human review` rules
+   below by hand.)
 
 ## Bundled Scripts
 
