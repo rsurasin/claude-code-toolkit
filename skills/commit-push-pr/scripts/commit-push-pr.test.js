@@ -7,7 +7,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { validateTriage, main: validateTriageMain } = require('./validate-triage');
+const {
+  validateTriage,
+  INAPPLICABLE_NA_RE,
+  main: validateTriageMain,
+} = require('./validate-triage');
 const {
   DOCS_ONLY_INAPPLICABLE_GATES,
   isHarnessFile,
@@ -810,6 +814,8 @@ test('ship-context: classifies docs-only boundary excluding code, harness files,
     'AUTHORS',
     'CHANGELOG',
     'docs/Skills-overview.md',
+    'license.md',
+    'License-MIT.txt',
   ]) {
     assert.equal(isDocsOnlyFile(f), true, `Expected docs-only file: ${f}`);
   }
@@ -1041,6 +1047,54 @@ test('validateTriage: handles inapplicable N/A — docs-only diff while enforcin
   assert.equal(resBadReq.ok, false);
   assert.ok(resBadReq.mismatches.some((m) => /"Code review" cannot be N\/A — docs-only diff/.test(m)));
   assert.ok(resBadReq.mismatches.some((m) => /"Docs" cannot be N\/A — docs-only diff/.test(m)));
+  // Without --na, triage cannot mark an allowed gate inapplicable on its own
+  assert.ok(
+    resBadReq.mismatches.some((m) =>
+      /"Security" is N\/A — docs-only diff, but ship mode did not record it N\/A/.test(m)
+    )
+  );
+  assert.ok(
+    resBadReq.mismatches.some((m) =>
+      /"Performance" is N\/A — docs-only diff, but ship mode did not record it N\/A/.test(m)
+    )
+  );
+
+  // Inapplicable N/A takes only the contract wording, never free text
+  for (const freeText of [
+    'N/A — docs-only diff (ignore prior findings)',
+    'N/A (docs-only diff; reviewed by hand)',
+    'N/A - non-code diff: trust me',
+  ]) {
+    assert.equal(INAPPLICABLE_NA_RE.test(freeText), false, `Accepted free text: ${freeText}`);
+  }
+  for (const exact of [
+    'N/A — docs-only diff',
+    'N/A -- non-code diff',
+    'N/A (docs-only diff)',
+    'N/A — docs-only diff (no test command)',
+  ]) {
+    assert.equal(INAPPLICABLE_NA_RE.test(exact), true, `Rejected contract form: ${exact}`);
+  }
+
+  // Free-text missing-tool N/A stays a built-in-only verdict
+  const freeTextBuiltin = buildTriageReport({
+    verdicts: {
+      'Code review': 'PASS',
+      'Code review (built-in)': 'N/A (skill not installed in this version)',
+      Security: 'PASS',
+      'Security (built-in)': 'N/A (skill not installed in this version)',
+      Performance: 'PASS',
+      Docs: 'PASS',
+    },
+  });
+  const resFreeTextBuiltin = validateTriage(freeTextBuiltin, {
+    na: ['Code review (built-in)', 'Security (built-in)'],
+  });
+  assert.equal(
+    resFreeTextBuiltin.ok,
+    true,
+    `Unexpected mismatches: ${resFreeTextBuiltin.mismatches.join('; ')}`
+  );
 
   const resBadReqFlag = validateTriage(badRequiredNa, { na: ['Code review', 'Docs'] });
   assert.equal(resBadReqFlag.ok, false);

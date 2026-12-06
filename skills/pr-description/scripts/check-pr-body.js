@@ -1150,6 +1150,19 @@ function checkPrBody(markdown, options = {}) {
     needsHumanReasons.push('existing critical security issue');
   }
 
+  // An inapplicable N/A row is only as good as the diff behind it, so it
+  // needs --base to check the diff is docs-only.
+  if (!options.baseBranch) {
+    for (const dim of DIMENSIONS) {
+      const parsed = parseResult(riskParsed.gates[dim] || '', dim);
+      if (parsed.valid && parsed.status === 'N/A' && parsed.inapplicable) {
+        errors.push(
+          `Gate "${dim}" uses inapplicable N/A (docs-only/non-code diff): pass --base to verify docs-only scope`
+        );
+      }
+    }
+  }
+
   // Changed harness files & docs-only gate scope check (when --base is supplied)
   let changedHarnessFiles = [];
   if (options.baseBranch) {

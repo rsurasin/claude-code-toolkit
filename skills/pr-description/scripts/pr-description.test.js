@@ -1363,11 +1363,15 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     needsHumanReview: 'nothing beyond a normal review',
   });
 
-  // Without --base: passes as LOW with no needs-human-review label
+  // Without --base: the rubric still computes LOW, but nothing verified the
+  // diff is docs-only, so every inapplicable N/A row is an error
   const resNoBase = checkPrBody(docsPrBody, { repoDir: os.tmpdir() });
-  assert.equal(resNoBase.ok, true, `Unexpected errors: ${resNoBase.errors.join('; ')}`);
+  assert.equal(resNoBase.ok, false);
   assert.equal(resNoBase.computedRiskLevel, 'LOW');
   assert.equal(resNoBase.needsHumanReviewLabel, false);
+  assert.ok(
+    resNoBase.errors.some((e) => /Gate "Security" uses inapplicable N\/A.*pass --base/.test(e))
+  );
 
   // Missing-tool N/A still requires Needs human review
   const missingToolBody = buildPrBody({
@@ -1404,6 +1408,20 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     git(['commit', '-m', 'docs: update guide']);
     const resDocs = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
     assert.equal(resDocs.ok, true, `Unexpected errors: ${resDocs.errors.join('; ')}`);
+
+    // --head names the branch to check when HEAD is elsewhere
+    git(['checkout', 'main']);
+    const resHead = checkPrBody(docsPrBody, {
+      repoDir: tmp,
+      baseBranch: 'main',
+      headRef: 'docs/update',
+    });
+    assert.equal(resHead.ok, true, `Unexpected errors: ${resHead.errors.join('; ')}`);
+
+    // An empty diff (HEAD is the base) is not docs-only
+    const resEmpty = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resEmpty.ok, false);
+    assert.ok(resEmpty.errors.some((e) => /not a docs-only diff/.test(e)));
 
     // 2. Code branch -> rejects N/A — docs-only diff rows
     git(['checkout', 'main']);

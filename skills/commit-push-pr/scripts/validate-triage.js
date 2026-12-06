@@ -28,7 +28,7 @@ const INAPPLICABLE_ALLOWED_GATES = new Set([
 
 // Must match pr-description/scripts/verify-risk-level.js (checked by sync test)
 const INAPPLICABLE_NA_RE =
-  /^N\/A\s*(?:(?:—|–|--|-)\s*(?:docs-only|non-code)\s+diff(?:\s*\([^)\n]+\))?|\(\s*(?:docs-only|non-code)\s+diff(?:\s*(?:—|–|--|-|;|:|,)\s*[^)\n]+)?\s*\))$/i;
+  /^N\/A\s*(?:(?:—|–|--|-)\s*(?:docs-only|non-code)\s+diff(?:\s+\(no test command\))?|\(\s*(?:docs-only|non-code)\s+diff\s*\))$/i;
 
 const SOURCE_TO_GATE = {
   'code-reviewer': 'Code review',
@@ -579,6 +579,15 @@ function validateTriage(markdown, options = {}) {
     if (isInapplicableNA && !INAPPLICABLE_ALLOWED_GATES.has(gate)) {
       mismatches.push(
         `Gate verdicts: "${gate}" cannot be N/A — docs-only diff (must run even on docs-only diffs)`
+      );
+      continue;
+    }
+
+    // Only ship mode, from diff-info's gate scope, decides a gate is
+    // inapplicable; triage cannot introduce one.
+    if (isInapplicableNA && !naGates.has(gate)) {
+      mismatches.push(
+        `Gate verdicts: "${gate}" is N/A — docs-only diff, but ship mode did not record it N/A (--na)`
       );
       continue;
     }

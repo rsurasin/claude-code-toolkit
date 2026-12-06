@@ -315,7 +315,9 @@ yourself instead.
    for gates recorded `N/A` — unavailable built-in gates or, on a
    docs-only diff, inapplicable reviewing gates recorded
    `N/A — docs-only diff` (`Code review (built-in)`, `Security`,
-   `Security (built-in)`, `Performance`) — `--code-review-candidates <n>`
+   `Security (built-in)`, `Performance`; the validator rejects
+   `N/A — docs-only diff` on any gate not passed in `--na`) —
+   `--code-review-candidates <n>`
    when `/code-review` reported candidates, and `--re-triage` on
    re-triages:
 

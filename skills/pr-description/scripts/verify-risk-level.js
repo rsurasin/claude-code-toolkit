@@ -28,10 +28,12 @@ const INAPPLICABLE_ALLOWED_DIMENSIONS = new Set([
   'Performance',
 ]);
 
-// Matches inapplicable-surface N/A on pure docs-only / non-code diffs:
-// e.g. "N/A — docs-only diff", "N/A (docs-only diff)", "N/A - non-code diff"
+// Matches inapplicable-surface N/A on pure docs-only / non-code diffs, in
+// exactly the contract forms and no free text: "N/A — docs-only diff",
+// "N/A — non-code diff", either with " (no test command)" (Tests), or
+// "N/A (docs-only diff)". Any dash may be —, –, --, or -.
 const INAPPLICABLE_NA_RE =
-  /^N\/A\s*(?:(?:—|–|--|-)\s*(?:docs-only|non-code)\s+diff(?:\s*\([^)\n]+\))?|\(\s*(?:docs-only|non-code)\s+diff(?:\s*(?:—|–|--|-|;|:|,)\s*[^)\n]+)?\s*\))$/i;
+  /^N\/A\s*(?:(?:—|–|--|-)\s*(?:docs-only|non-code)\s+diff(?:\s+\(no test command\))?|\(\s*(?:docs-only|non-code)\s+diff\s*\))$/i;
 
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const SEVERITY_RANK = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
@@ -485,6 +487,9 @@ function printHelp() {
     --gate "Code review=PASS" --gate "Code review (built-in)=PASS" \\
     --gate "Security=PASS" --gate "Security (built-in)=N/A" \\
     --gate "Performance=PASS" --gate "Docs=PASS" [flags]
+
+An inapplicable "N/A — docs-only diff" result is taken as given here; run
+check-pr-body.js --base <ref> to verify the diff really is docs-only.
 
 Flags:
   --unresolved <LOW,MEDIUM,...>  Additional unresolved introduced finding severities

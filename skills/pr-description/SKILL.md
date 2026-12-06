@@ -52,8 +52,10 @@ understand what changed, why, how risky it is, and how to verify it.
    Pass `--outside-ship-mode` when invoked standalone (outside
    `commit-push-pr` ship mode), `--base <base>` (plus `--head <head>`
    when diffing a ref other than `HEAD`, such as a release range) when
-   checking changed harness files on the `Needs human review` line, and
-   each floor flag (`--failing-tests`, `--skipped-gates`,
+   checking changed harness files on the `Needs human review` line
+   (always pass it when any row reads `N/A — docs-only diff`: without
+   `--base` nothing checks the diff, so the script rejects that value),
+   and each floor flag (`--failing-tests`, `--skipped-gates`,
    `--serious-perf-regression`, `--existing-critical-security`,
    `--triage-failed`) when that condition applies. Fix every failure it
    reports and re-run until it exits 0; delete any scratch temp file
@@ -75,7 +77,7 @@ in this skill's directory (resolve relative to the directory holding this
   Unresolved findings agreement and security-finding privacy wording,
   checks changed harness files against `Needs human review`, and (with
   `--base`) rejects inapplicable `N/A — docs-only diff` rows when the
-  diff is not docs-only.
+  diff is not docs-only, and rejects them outright without `--base`.
 - [`scripts/verify-risk-level.js`](scripts/verify-risk-level.js) —
   computes or verifies the exact Risk Level and qualifier from either
   `--body-file <file>` or explicit `--reversibility` + `--gate` flags.
@@ -363,8 +365,12 @@ Distinguish the three non-pass cell values:
   `ship-mode.md` Step 2).
   Allowed on `Runtime verification`, `Code review (built-in)`,
   `Security`, `Security (built-in)`, `Performance`, and `Tests` (only
-  when the repo defines no test command or qa skill) — never on
-  `Code review` or `Docs`. This is **not a verification gap**: it does
+  when the repo defines no test command or qa skill; the scripts can't
+  see a repo's test commands, so ship mode enforces this one, not
+  `check-pr-body.js`) — never on `Code review` or `Docs`. The value is
+  exactly `N/A — docs-only diff`, `N/A — non-code diff`, or
+  `N/A (docs-only diff)`, with ` (no test command)` allowed after the
+  first two on `Tests`; no other text. This is **not a verification gap**: it does
   not trigger verification-gap risk floors and does not go on
   `Needs human review`.
 
