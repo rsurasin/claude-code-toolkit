@@ -128,7 +128,9 @@ report instead) and must not edit files — fixes happen in Step 3.
    `<base>...HEAD`).
 4. **`security-auditor` agent** — security audit of the branch diff, in
    gate mode (it records questions under Scanning Gaps).
-5. **`perf-audit` agent** — performance audit of the branch diff.
+5. **`perf-audit` agent** — performance audit of the branch diff (pass
+   `<base>...HEAD`), in gate mode (report-only, unattended; it records
+   questions and missing profilers under Audit Gaps).
 6. **`doc-sync` agent** — report-only check of whether docs drifted from
    the changes; it proposes edits but applies none.
 7. **Built-in `/code-review`** — invoke the skill with an **explicit
