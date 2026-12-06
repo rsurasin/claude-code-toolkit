@@ -193,6 +193,34 @@ test('checkStagedFiles: catches nested build outputs and renames into dist/', ()
     git(['mv', 'bundle.js', 'dist/bundle.js']);
     const renameRes = checkStagedFiles(tmp);
     assert.ok(renameRes.forbidden.some((f) => f.includes('dist/bundle.js')));
+
+    // Legitimate source packages containing build/, dist/, or target/ (not gitignored) must pass
+    git(['reset', '--hard']);
+    fs.mkdirSync(path.join(tmp, 'src/main/java/com/acme/build'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'pkg/target'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'internal/dist'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'src/main/java/com/acme/build/Builder.java'), 'class Builder {}\n');
+    fs.writeFileSync(path.join(tmp, 'pkg/target/resolver.go'), 'package target\n');
+    fs.writeFileSync(path.join(tmp, 'internal/dist/calc.go'), 'package dist\n');
+    git([
+      'add',
+      'src/main/java/com/acme/build/Builder.java',
+      'pkg/target/resolver.go',
+      'internal/dist/calc.go',
+    ]);
+    assert.deepEqual(checkStagedFiles(tmp).forbidden, []);
+
+    // Force-adding a gitignored file under src/build/ MUST be caught via `git check-ignore --no-index`
+    git(['reset']);
+    fs.writeFileSync(path.join(tmp, '.gitignore'), 'src/build/out/\n');
+    fs.mkdirSync(path.join(tmp, 'src/build/out'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'src/build/out/gen.js'), 'compiled();\n');
+    git(['add', '-f', 'src/build/out/gen.js']);
+    const ignoredRes = checkStagedFiles(tmp);
+    assert.ok(
+      ignoredRes.forbidden.some((f) => f.includes('src/build/out/gen.js')),
+      `Expected gitignored src/build/out/gen.js to be caught, got: ${JSON.stringify(ignoredRes.forbidden)}`
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

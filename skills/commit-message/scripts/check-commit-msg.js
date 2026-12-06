@@ -254,7 +254,7 @@ function getIgnoredStagedPaths(rootDir, paths) {
   const ignored = new Set();
   if (paths.length === 0) return ignored;
   try {
-    const out = execFileSync('git', ['check-ignore', '--stdin', '-z'], {
+    const out = execFileSync('git', ['check-ignore', '--no-index', '--stdin', '-z'], {
       cwd: rootDir,
       input: `${paths.join('\0')}\0`,
       encoding: 'utf8',
@@ -321,7 +321,10 @@ function checkStagedFiles(repoDir) {
     } else if (
       /(?:^|\/)(?:dist|build|target)\//.test(norm) &&
       newOrMovedSet.has(norm) &&
-      (ignoredSet.has(norm) || !/^(?:src|lib|test|tests|spec|pkg|cmd|internal)\/build\//.test(norm))
+      (ignoredSet.has(norm) ||
+        /^(?:(?:packages|apps|services|libs|crates|workspaces)\/[^/]+\/)?(?:dist|build|target)\//.test(
+          norm
+        ))
     ) {
       forbidden.push(`${norm} (build/dependency artifact)`);
     }
