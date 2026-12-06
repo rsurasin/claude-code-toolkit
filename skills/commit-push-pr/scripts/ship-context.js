@@ -66,13 +66,8 @@ function isHarnessFile(relPath) {
     return true;
   }
 
-  // Everything under .agents/, .claude/, .gemini/, .cursor/
-  if (
-    norm.startsWith('.agents/') ||
-    norm.startsWith('.claude/') ||
-    norm.startsWith('.gemini/') ||
-    norm.startsWith('.cursor/')
-  ) {
+  // Everything under .agents/, .claude/, .gemini/, .cursor/, .clinerules/ at any depth
+  if (/(?:^|\/)\.(?:agents|claude|gemini|cursor|clinerules)\//.test(norm)) {
     return true;
   }
 
@@ -80,6 +75,7 @@ function isHarnessFile(relPath) {
   if (
     /^\.eslintrc(?:\..+)?$/.test(base) ||
     /^eslint\.config\.(?:js|cjs|mjs|ts|cts|mts)$/.test(base) ||
+    /^tslint\.json$/.test(base) ||
     /^\.prettierrc(?:\..+)?$/.test(base) ||
     /^prettier\.config\.(?:js|cjs|mjs|ts)$/.test(base) ||
     /^biome\.jsonc?$/.test(base) ||
@@ -88,7 +84,8 @@ function isHarnessFile(relPath) {
     /^\.flake8$/.test(base) ||
     /^\.pylintrc$/.test(base) ||
     /^\.rubocop\.ya?ml$/.test(base) ||
-    /^\.golangci\.ya?ml$/.test(base) ||
+    /^\.golangci\.(?:ya?ml|toml)$/.test(base) ||
+    /^\.?rustfmt\.toml$/.test(base) ||
     /^\.shellcheckrc$/.test(base) ||
     /^\.markdownlint(?:\..+)?$/.test(base) ||
     /^\.stylelintrc(?:\..+)?$/.test(base) ||
@@ -104,11 +101,68 @@ function isHarnessFile(relPath) {
 function isNonCodeFile(relPath) {
   const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
   const base = path.posix.basename(norm);
-  // Build/CI files are code even if yaml/json; only clear doc/media files are non-code
+  // Build/CI/dependency manifests are code even if yaml/json/txt
   if (norm.startsWith('.github/workflows/')) return false;
+  if (
+    base === 'CMakeLists.txt' ||
+    /^(?:requirements|constraints)(?:[-_.].+)?\.txt$/i.test(base)
+  ) {
+    return false;
+  }
   if (NON_CODE_BASENAMES.has(base)) return true;
   const ext = path.posix.extname(base).toLowerCase();
   return NON_CODE_EXTS.has(ext);
+}
+
+/**
+ * Extract the full `**Needs human review:**` paragraph without eating newlines
+ * into the next heading, joining wrapped continuation lines.
+ */
+function extractNeedsHumanReview(markdown) {
+  const lines = String(markdown || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^\*\*Needs human review:?\*\*:?[ \t]*(.*)$/);
+    if (!m) continue;
+    const parts = [];
+    const first = m[1].trim();
+    if (first) parts.push(first);
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = lines[j].trim();
+      if (!next) break;
+      if (/^#{1,6}\s+/.test(next)) break;
+      if (/^\*\*[^*]+:\*\*/.test(next)) break;
+      parts.push(next);
+    }
+    const joined = parts.join(' ').trim();
+    return joined || null;
+  }
+  return null;
+}
+
+/**
+ * Resolve the git repository root via `git rev-parse --show-toplevel`,
+ * throwing if the directory does not exist or is not inside a git work tree.
+ */
+function resolveRepoRoot(explicitRepoDir) {
+  const startDir = explicitRepoDir ? path.resolve(explicitRepoDir) : process.cwd();
+  if (explicitRepoDir) {
+    if (!fs.existsSync(startDir) || !fs.statSync(startDir).isDirectory()) {
+      throw new Error(`Repository directory not found: ${explicitRepoDir}`);
+    }
+  }
+  try {
+    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: startDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    if (!top) {
+      throw new Error(`Not a git work tree: ${explicitRepoDir || startDir}`);
+    }
+    return top;
+  } catch {
+    throw new Error(`Not a git work tree: ${explicitRepoDir || startDir}`);
+  }
 }
 
 /**
@@ -125,8 +179,7 @@ function computePrFlags(options = {}) {
 
   let needsHumanReviewLine = null;
   if (options.bodyMarkdown) {
-    const m = options.bodyMarkdown.match(/^\*\*Needs human review:?\*\*:?\s*(.+)$/m);
-    if (m) needsHumanReviewLine = m[1].trim();
+    needsHumanReviewLine = extractNeedsHumanReview(options.bodyMarkdown);
   }
 
   const isNormalReview =
@@ -180,10 +233,11 @@ function computePrFlags(options = {}) {
  * - which root and nested AGENTS.md / CLAUDE.md files cover changed files (Step 2 Tests)
  */
 function inspectDiff(repoDir, baseBranch) {
+  const rootDir = resolveRepoRoot(repoDir);
   const out = execFileSync(
     'git',
-    ['diff', '--name-only', '-z', '--end-of-options', `${baseBranch}...HEAD`],
-    { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    ['diff', '--name-only', '--no-renames', '-z', '--end-of-options', `${baseBranch}...HEAD`],
+    { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
   const changedFiles = out
     .split('\0')
@@ -202,17 +256,17 @@ function inspectDiff(repoDir, baseBranch) {
   const changedHarnessFiles = changedFiles.filter(isHarnessFile);
 
   // Instruction files covering changed paths (Step 2 item 1 Tests)
-  const isAgentsRepo = fs.existsSync(path.join(repoDir, 'AGENTS.md'));
+  const isAgentsRepo = fs.existsSync(path.join(rootDir, 'AGENTS.md'));
   const targetFilename = isAgentsRepo ? 'AGENTS.md' : 'CLAUDE.md';
   const instructionFilesSet = new Set();
 
   if (isAgentsRepo) {
     instructionFilesSet.add('AGENTS.md');
   } else {
-    if (fs.existsSync(path.join(repoDir, 'CLAUDE.md'))) {
+    if (fs.existsSync(path.join(rootDir, 'CLAUDE.md'))) {
       instructionFilesSet.add('CLAUDE.md');
     }
-    if (fs.existsSync(path.join(repoDir, '.claude', 'CLAUDE.md'))) {
+    if (fs.existsSync(path.join(rootDir, '.claude', 'CLAUDE.md'))) {
       instructionFilesSet.add('.claude/CLAUDE.md');
     }
   }
@@ -225,7 +279,7 @@ function inspectDiff(repoDir, baseBranch) {
     while (dir && dir !== '.' && dir !== '/' && !visitedDirs.has(dir)) {
       visitedDirs.add(dir);
       const candidate = path.posix.join(dir, targetFilename);
-      if (fs.existsSync(path.join(repoDir, candidate))) {
+      if (fs.existsSync(path.join(rootDir, candidate))) {
         instructionFilesSet.add(candidate);
       }
       dir = path.posix.dirname(dir);
@@ -320,7 +374,7 @@ function main(argv) {
 
   if (subcmd === 'diff-info') {
     let baseBranch = null;
-    let repoDir = process.cwd();
+    let repoDir = null;
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i];
       if (a === '--json') continue;
@@ -336,9 +390,17 @@ function main(argv) {
       return 2;
     }
 
+    let rootDir;
+    try {
+      rootDir = resolveRepoRoot(repoDir);
+    } catch (err) {
+      console.error(`Error: ${err.message}`);
+      return 2;
+    }
+
     let info;
     try {
-      info = inspectDiff(repoDir, baseBranch);
+      info = inspectDiff(rootDir, baseBranch);
     } catch (err) {
       console.error(`Error: ${err.message}`);
       return 1;
@@ -373,6 +435,8 @@ if (require.main === module) {
 module.exports = {
   isHarnessFile,
   isNonCodeFile,
+  extractNeedsHumanReview,
+  resolveRepoRoot,
   computePrFlags,
   inspectDiff,
   main,

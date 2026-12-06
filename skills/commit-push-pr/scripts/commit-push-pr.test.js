@@ -7,8 +7,14 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { validateTriage } = require('./validate-triage');
-const { computePrFlags, inspectDiff, main: shipContextMain } = require('./ship-context');
+const { validateTriage, main: validateTriageMain } = require('./validate-triage');
+const {
+  isHarnessFile,
+  isNonCodeFile,
+  computePrFlags,
+  inspectDiff,
+  main: shipContextMain,
+} = require('./ship-context');
 
 function buildTriageReport({
   fixLoop = 'NOT REQUIRED',
@@ -453,4 +459,127 @@ test('sync: shared tables and isHarnessFile match pr-description copies', () => 
   assert.deepEqual([...triage.REVIEWING_GATES].sort(), [...prBody.REVIEWING_GATES].sort());
   assert.deepEqual(triage.SEVERITY_RANK, prRisk.SEVERITY_RANK);
   assert.equal(shipContext.isHarnessFile.toString(), prBody.isHarnessFile.toString());
+});
+
+test('validateTriage: ignores non-path dotted tokens in security findings when checking Triage changes', () => {
+  const report = buildTriageReport({
+    existing:
+      '- **[MEDIUM]** [security] (security-auditor) src/auth.js:12 — unsafe JSON.parse (e.g. v1.0 payload). Failure: bad input → DoS. Fix: bound size.',
+    triageChanges:
+      '- Raised code-reviewer finding on lib/format.js:4 because JSON.parse (e.g. v1.0) throws on null.',
+  });
+  const res = validateTriage(report);
+  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
+});
+
+test('validateTriage: counts merged /code-review candidates via Verified and accepts numbered Verified lists', () => {
+  const report = buildTriageReport({
+    fixLoop: 'NOT REQUIRED',
+    introduced:
+      '- **[MEDIUM]** (/code-review) lib/slug.js:5 — empty/trailing slug bug. Failure: slugify("-") → "". Fix: guard empty. → contained',
+    verified: [
+      '1. lib/slug.js:5 — confirmed candidate #1 (all-punctuation input produces empty string).',
+      '2. lib/slug.js:8 — confirmed candidate #2 (trailing hyphen survives, merged into finding above).',
+    ].join('\n'),
+    verdicts: {
+      'Code review': 'PASS',
+      'Code review (built-in)': 'ISSUES (MEDIUM)',
+      Security: 'PASS',
+      'Security (built-in)': 'PASS',
+      Performance: 'PASS',
+      Docs: 'PASS',
+    },
+  });
+  const res = validateTriage(report, { codeReviewCandidates: 2 });
+  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
+});
+
+test('ship-context: treats requirements.txt and CMakeLists.txt as code and handles nested/renamed harness files from subdir', () => {
+  assert.equal(isNonCodeFile('requirements.txt'), false);
+  assert.equal(isNonCodeFile('requirements-dev.txt'), false);
+  assert.equal(isNonCodeFile('CMakeLists.txt'), false);
+  assert.equal(isNonCodeFile('docs/notes.txt'), true);
+  assert.equal(isHarnessFile('packages/api/.claude/rules/testing.md'), true);
+  assert.equal(isHarnessFile('.clinerules/rule.md'), true);
+  assert.equal(isHarnessFile('.golangci.toml'), true);
+  assert.equal(isHarnessFile('tslint.json'), true);
+  assert.equal(isHarnessFile('rustfmt.toml'), true);
+
+  // Empty Needs human review line before next heading must not capture the heading
+  const emptyNhr = computePrFlags({
+    bodyMarkdown: '**Needs human review:**\n\n### Unresolved findings\nNone\n',
+    hardStop: 'none',
+    title: 'feat: test',
+  });
+  assert.equal(emptyNhr.needsHumanReviewLine, null);
+  assert.equal(emptyNhr.needsHumanReviewLabel, true);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-ctx-subdir-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.mkdirSync(path.join(tmp, 'packages/api'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# root\n');
+    fs.writeFileSync(path.join(tmp, 'packages/api/AGENTS.md'), '# api\n');
+    fs.writeFileSync(path.join(tmp, 'requirements.txt'), 'flask==3.0.0\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+
+    git(['checkout', '-b', 'feat/deps-and-move']);
+    fs.writeFileSync(path.join(tmp, 'requirements.txt'), 'flask==3.1.0\n');
+    fs.mkdirSync(path.join(tmp, 'docs'), { recursive: true });
+    git(['mv', 'AGENTS.md', 'docs/moved.md']);
+    git(['add', 'requirements.txt']);
+    git(['commit', '-m', 'chore: bump flask and move agents']);
+
+    // Passing a subdirectory still resolves repo root and detects renamed AGENTS.md + requirements.txt
+    const info = inspectDiff(path.join(tmp, 'packages/api'), 'main');
+    assert.equal(info.simplifyRequired, true);
+    assert.ok(info.changedHarnessFiles.includes('AGENTS.md'));
+
+    // CLI main() tests for diff-info and flags
+    const bodyPath = path.join(tmp, 'body.md');
+    fs.writeFileSync(bodyPath, '**Needs human review:** nothing beyond a normal review\n');
+    assert.equal(
+      shipContextMain(['flags', '--body-file', bodyPath, '--hard-stop', 'none', '--title', 'feat: ok', '--json']),
+      0
+    );
+    assert.equal(
+      shipContextMain(['diff-info', '--base', 'main', '--repo', path.join(tmp, 'packages/api'), '--json']),
+      0
+    );
+    assert.equal(
+      shipContextMain(['diff-info', '--base', 'main', '--repo', path.join(tmp, 'missing-dir')]),
+      2
+    );
+    assert.equal(shipContextMain(['diff-info', '--base', 'main', '--repo', os.tmpdir()]), 2);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('validate-triage main(): CLI entry point exits 0 on valid report, 1 on mismatch, 2 on error', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'triage-cli-'));
+  try {
+    assert.equal(validateTriageMain(['--help']), 0);
+    assert.equal(validateTriageMain([]), 2);
+    assert.equal(validateTriageMain(['--triage-file', path.join(tmp, 'missing.md')]), 2);
+
+    const goodPath = path.join(tmp, 'good.md');
+    fs.writeFileSync(goodPath, buildTriageReport());
+    assert.equal(validateTriageMain(['--triage-file', goodPath, '--json']), 0);
+
+    const badPath = path.join(tmp, 'bad.md');
+    fs.writeFileSync(
+      badPath,
+      buildTriageReport({
+        introduced: '- **[HIGH]** (code-reviewer) a.js:1 — bug. Failure: x → y. Fix: z. → contained',
+      })
+    );
+    assert.equal(validateTriageMain(['--triage-file', badPath]), 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

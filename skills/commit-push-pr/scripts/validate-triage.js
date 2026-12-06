@@ -64,15 +64,16 @@ function extractH3Section(markdown, title) {
   return (nextMatch ? rest.slice(0, nextMatch.index) : rest).trim();
 }
 
-function getSectionBullets(sectionText) {
+function getSectionBullets(sectionText, { allowNumbered = false } = {}) {
   if (!sectionText) return { bullets: [], invalidLines: [] };
   const lines = sectionText.split(/\r?\n/);
   const bullets = [];
   const invalidLines = [];
+  const itemRe = allowNumbered ? /^(?:-|\*|\d+\.)\s+/ : /^(?:-|\*)\s+/;
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    if (/^(?:-|\*)\s+/.test(trimmed)) {
+    if (itemRe.test(trimmed)) {
       bullets.push(trimmed);
     } else if (/^\s{2,}/.test(line) && bullets.length > 0) {
       // Wrapped continuation line of the previous bullet
@@ -137,11 +138,17 @@ function parseFindingBullet(line, sectionName) {
 
   const isSecurity = hasSecurityMarker || hasSecuritySource;
 
-  // Extract file:line references for cross-checking Triage changes
+  // Extract real file:line or path/to/file.ext references for cross-checking Triage changes.
+  // Require either a path separator `/` or a `:LINE` suffix so prose/code tokens like
+  // "e.g.", "JSON.parse", or version numbers ("1.0") are never treated as file paths.
   const locations = [];
-  const locMatches = body.matchAll(/`?([A-Za-z0-9_./-]+\.[A-Za-z0-9]+(?::\d+(?:-\d+)?)?)`?/g);
+  const locMatches = body.matchAll(
+    /`?((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+(?::\d+(?:-\d+)?)?|[A-Za-z0-9_-]+\.[A-Za-z0-9]+:\d+(?:-\d+)?)`?/g
+  );
   for (const lm of locMatches) {
-    locations.push(lm[1]);
+    const candidate = lm[1];
+    if (/^\d+(?:\.\d+)+(?::\d+(?:-\d+)?)?$/.test(candidate)) continue;
+    locations.push(candidate);
   }
 
   let callType = null;
@@ -403,7 +410,8 @@ function validateTriage(markdown, options = {}) {
   // 6. Verified count + optional /code-review candidate accounting
   let verifiedCount = 0;
   if (!isNoneSection(sections['Verified'])) {
-    verifiedCount = getSectionBullets(sections['Verified']).bullets.length;
+    verifiedCount = getSectionBullets(sections['Verified'], { allowNumbered: true }).bullets
+      .length;
   }
   const openCrCount = [...introduced, ...existing].filter((f) =>
     f.sources.includes('/code-review')
@@ -415,12 +423,13 @@ function validateTriage(markdown, options = {}) {
     );
   }
   if (typeof options.codeReviewCandidates === 'number' && options.codeReviewCandidates > 0) {
-    // Use disjoint buckets (open + resolved + dropped) so carried-forward Verified
-    // entries on re-triage cannot double-count a resolved candidate.
-    const accounted = openCrCount + resolvedCrCount + droppedCodeReviewCount;
+    // Use max(Verified, open + resolved) + Dropped so:
+    // - carried-forward Verified entries on re-triage cannot double-count resolved candidates, AND
+    // - multiple /code-review candidates merged into one finding still count via Verified.
+    const accounted = Math.max(verifiedCount, openCrCount + resolvedCrCount) + droppedCodeReviewCount;
     if (accounted < options.codeReviewCandidates) {
       mismatches.push(
-        `Missing /code-review candidate(s): expected at least ${options.codeReviewCandidates} accounted for across Introduced/Existing (${openCrCount}), Resolved (${resolvedCrCount}), and Dropped (${droppedCodeReviewCount}), found ${accounted}`
+        `Missing /code-review candidate(s): expected at least ${options.codeReviewCandidates} accounted for across Verified (${verifiedCount}), Introduced/Existing (${openCrCount}), Resolved (${resolvedCrCount}), and Dropped (${droppedCodeReviewCount}), found ${accounted}`
       );
     }
   }
@@ -445,7 +454,7 @@ function validateTriage(markdown, options = {}) {
   }
 
   if (!isNoneSection(sections['Triage changes'])) {
-    for (const bullet of getSectionBullets(sections['Triage changes']).bullets) {
+    for (const bullet of getSectionBullets(sections['Triage changes'], { allowNumbered: true }).bullets) {
       const hasSecTag = /\[security\]/i.test(bullet);
       const mentionsSecSource = SECURITY_SOURCE_RE.test(bullet);
       const mentionsSecLocation = [...securityLocations].some((loc) =>
