@@ -110,12 +110,14 @@ tracker IDs (real Jira keys, GitHub issues) remain fine.
    ```
 
    It checks Conventional Commits syntax (and `Revert "..."` headers),
-   ≤72-char subject, lowercase imperative start, no trailing period,
-   blank line before body, `!` with `BREAKING CHANGE:` footers, zero
-   `.claude/dev/` or bookkeeping trace, and no forbidden staged files
-   (`.env`, `.envrc`, `.claude/dev/`, build artifacts). Fix any failure
-   before committing. (If `node` is unavailable, verify the rules above
-   by hand before committing.)
+   ≤72-char subject, lowercase start after the colon, vague-subject
+   anti-patterns (`wip`, `temp`, `stuff`), redundant `fix(bug)` scope,
+   no trailing period, blank line before body, `!` with `BREAKING
+   CHANGE:` footers, zero `.claude/dev/` or bookkeeping trace, and no
+   forbidden staged additions/modifications (`.env`, `.envrc`,
+   `.claude/dev/`, build artifacts). Verify imperative mood by hand and
+   fix any failure before committing. (If `node` is unavailable, verify
+   all rules above by hand before committing.)
 
 ## Examples
 

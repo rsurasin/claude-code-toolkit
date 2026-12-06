@@ -39,12 +39,13 @@ directory (`<skill-dir>` is the directory holding `SKILL.md` and
 node <skill-dir>/scripts/ship-context.js diff-info --base <confirmed-base>
 ```
 
-Keep its output for Steps 1b, 2, and 5: it checks whether `/simplify`
-must run vs skip (with the skip reason), which root and nested
+Keep its output for Steps 1b and 2: it checks whether `/simplify` must
+run vs skip (with the skip reason), which root and nested
 `AGENTS.md`/`CLAUDE.md` files cover the changed paths for Step 2 Tests,
-and every changed harness file that Step 5's `Needs human review` line
-must name. If `node` is unavailable, apply the rules below directly from
-`git diff --name-only <base>...HEAD`.
+and changed harness files. If Step 3 lands any fix commits, re-run
+`diff-info --base <confirmed-base>` before Step 5 so the changed harness
+files list reflects the final `HEAD`. If `node` is unavailable, apply
+the rules below directly from `git diff --name-only --no-renames <base>...HEAD`.
 
 Run the built-in `/simplify` before the gates, so cleanup (reuse,
 simplification, efficiency) lands before review rather than as review
@@ -592,11 +593,18 @@ If the user provided a title/description override, use it instead of
 generating one.
 
 ```bash
-# Write the description to a file outside the repo (e.g., with the Write tool),
-# verify it with pr-description's check-pr-body.js (or by hand if node is
-# unavailable), then derive the exact gh flags with ship-context.js (when
-# --triage-failed is passed, --hard-stop must be unattended-blocked or
-# attended-proceed):
+# Write the description to a file outside the repo (e.g., with the Write tool).
+# First verify it against the final HEAD (after any Step 3 fix commits) with
+# pr-description's check-pr-body.js, passing --base and every applicable
+# gate-state flag (or check by hand if node is unavailable):
+node <pr-description-skill-dir>/scripts/check-pr-body.js \
+  --body-file <description-file> \
+  --base <confirmed-base> \
+  [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
+  [--existing-critical-security] [--triage-failed]
+
+# Then derive the exact gh flags with ship-context.js (when --triage-failed is
+# passed, --hard-stop must be unattended-blocked or attended-proceed):
 node <skill-dir>/scripts/ship-context.js flags \
   --body-file <description-file> \
   --hard-stop <none|unattended-blocked|attended-proceed> \

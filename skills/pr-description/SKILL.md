@@ -300,15 +300,21 @@ edited out.
 - Before finishing, run the bundled checker on the drafted description
   file:
   `node <skill-dir>/scripts/check-pr-body.js --body-file <file>`
-  (pass `--repo <dir>` if cwd is not the repo root). It scans for
-  secret-like keys (`*TOKEN*`, `*KEY*`, `*SECRET*`, `*PASS*`, `*AUTH*`,
-  `*DSN*`) from the repo's `.env*` files (skipping `.env.example` /
-  `.env.sample` / `.env.template`), and for common secret shapes (`sk-`,
-  `sk_live_`, `ghp_`, `github_pat_`, `glpat-`, `xox`, `AIza`, `AKIA`,
-  `eyJ`, `Bearer `, `-----BEGIN`, `://…:…@`, auth/cookie headers),
-  without ever printing secret values or putting them on a command line.
-  Fix every hit and re-run until it passes. (Only if `node` is
-  unavailable, fall back to `grep -F -f` against the description file.)
+  (it resolves the repo root via `git rev-parse --show-toplevel`, or
+  pass `--repo <dir>` explicitly). It scans for secret-like keys
+  (`*TOKEN*`, `*KEY*`, `*SECRET*`, `*PASS*`, `*AUTH*`, `*DSN*`) from the
+  repo's `.env*` and `.envrc` files (skipping `.env.example` /
+  `.env.sample` / `.env.template` / `.env.dist`) — matching non-common
+  secrets anywhere in the body and shorter/common dev defaults (such as
+  `test` or `postgres`) in secret-shaped contexts (`KEY=val`, JSON
+  fields, URL credentials, auth headers) — plus common secret shapes
+  (`sk-`, `sk_live_`, `sk_test_`, `ghp_`, `github_pat_`, `glpat-`,
+  `xox`, `AIza`, `AKIA`, `eyJ`, case-insensitive `Bearer `, `-----BEGIN`
+  private key blocks including PGP, `://…:…@` including empty user,
+  plain and JSON auth/cookie headers), without ever printing secret
+  values or putting them on a command line. Fix every hit and re-run
+  until it passes. (Only if `node` is unavailable, fall back to
+  `grep -F -f` against the description file.)
 - If the only output available can't be made safe, leave it out and
   write `Output withheld — contains <kind of data>` with the
   verification verdict. Withholding is fine; "N/A" is not.
