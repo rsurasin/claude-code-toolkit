@@ -38,46 +38,53 @@ function checkCommitMessage(rawMessage) {
 
   const lines = text.split('\n');
   const header = lines[0];
+  const isRevert = /^Revert\s+"[^"]+"$/.test(header);
 
-  if (header.length > MAX_SUBJECT_LEN) {
+  if (!isRevert && header.length > MAX_SUBJECT_LEN) {
     errors.push(
       `Subject line is ${header.length} chars (max ${MAX_SUBJECT_LEN}): "${header}"`
     );
   }
 
-  const m = header.match(HEADER_RE);
-  if (!m) {
-    errors.push(
-      `Subject line does not follow "<type>(<scope>)[!]: <subject>" with type in [${VALID_TYPES.join(', ')}]: "${header}"`
-    );
-  } else {
-    const [, type, scope, bang, subject] = m;
-    if (/^[A-Z]/.test(subject)) {
+  if (!isRevert) {
+    const m = header.match(HEADER_RE);
+    if (!m) {
       errors.push(
-        `Subject must start with a lowercase letter after the colon: "${subject}"`
+        `Subject line does not follow "<type>(<scope>)[!]: <subject>" with type in [${VALID_TYPES.join(', ')}]: "${header}"`
       );
-    }
-    if (subject.endsWith('.')) {
-      errors.push(`Subject must not end with a period: "${subject}"`);
-    }
-    if (/^(?:wip|temp|stuff)\b/i.test(subject.trim())) {
-      errors.push(`Subject is too vague / anti-pattern: "${subject}"`);
-    }
-    if (scope && type === 'fix' && scope.toLowerCase() === 'bug') {
-      errors.push('Redundant scope "fix(bug)" — use the affected area as scope');
-    }
+    } else {
+      const [, type, scope, bang, subject] = m;
+      if (/^[A-Z]/.test(subject)) {
+        errors.push(
+          `Subject must start with a lowercase letter after the colon: "${subject}"`
+        );
+      }
+      if (subject.endsWith('.')) {
+        errors.push(`Subject must not end with a period: "${subject}"`);
+      }
+      if (
+        /^(?:wip|temp(?:\s+(?:fix|commit|change|changes|hack))?|stuff|fix\s+stuff|minor\s+changes|updates?)\s*$/i.test(
+          subject.trim()
+        )
+      ) {
+        errors.push(`Subject is too vague / anti-pattern: "${subject}"`);
+      }
+      if (scope && type === 'fix' && scope.toLowerCase() === 'bug') {
+        errors.push('Redundant scope "fix(bug)" — use the affected area as scope');
+      }
 
-    const bodyText = lines.slice(2).join('\n');
-    const hasBreakingFooter = /^BREAKING CHANGE:\s*\S/m.test(bodyText);
-    if (hasBreakingFooter && !bang) {
-      errors.push(
-        'Message has a `BREAKING CHANGE:` footer but subject is missing `!` before the colon'
-      );
-    }
-    if (bang && !hasBreakingFooter) {
-      warnings.push(
-        'Subject has `!` breaking-change marker without a `BREAKING CHANGE:` footer'
-      );
+      const bodyText = lines.slice(2).join('\n');
+      const hasBreakingFooter = /^BREAKING CHANGE:\s*\S/m.test(bodyText);
+      if (hasBreakingFooter && !bang) {
+        errors.push(
+          'Message has a `BREAKING CHANGE:` footer but subject is missing `!` before the colon'
+        );
+      }
+      if (bang && !hasBreakingFooter) {
+        warnings.push(
+          'Subject has `!` breaking-change marker without a `BREAKING CHANGE:` footer'
+        );
+      }
     }
   }
 
@@ -111,14 +118,13 @@ function checkCommitMessage(rawMessage) {
  * Check git staged files for forbidden paths (.env, .claude/dev/, build artifacts).
  */
 function checkStagedFiles(repoDir) {
-  const out = execFileSync('git', ['diff', '--cached', '--name-only'], {
+  const out = execFileSync('git', ['diff', '--cached', '--name-only', '-z'], {
     cwd: repoDir,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const staged = out
-    .split(/\r?\n/)
-    .map((l) => l.trim())
+    .split('\0')
     .filter(Boolean);
   const forbidden = [];
   for (const f of staged) {
@@ -127,7 +133,7 @@ function checkStagedFiles(repoDir) {
     if (norm.startsWith('.claude/dev/')) {
       forbidden.push(`${norm} (dev-tasks state — must stay gitignored)`);
     } else if (
-      (base === '.env' || base.startsWith('.env.')) &&
+      (base === '.env' || base.startsWith('.env.') || base === '.envrc') &&
       !/^\.env\.(?:example|sample|template|dist)$/i.test(base)
     ) {
       forbidden.push(`${norm} (secret/env file)`);
@@ -143,8 +149,9 @@ function checkStagedFiles(repoDir) {
 function printHelp() {
   console.log(`Usage:
   node check-commit-msg.js --file <path> [--check-staged] [--repo <dir>] [--json]
-  node check-commit-msg.js --message "<msg>" [--check-staged] [--repo <dir>] [--json]
-  cat msg.txt | node check-commit-msg.js --file - [--json]
+  node check-commit-msg.js --file - [--check-staged] [--repo <dir>] [--json] <<'EOF'
+  <message>
+  EOF
 `);
 }
 

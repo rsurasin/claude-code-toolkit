@@ -9,7 +9,7 @@ const { execFileSync } = require('node:child_process');
 
 const { checkCommitMessage, checkStagedFiles } = require('./check-commit-msg');
 
-test('checkCommitMessage: accepts valid conventional commits', () => {
+test('checkCommitMessage: accepts valid conventional commits, Revert commits, and specific "temp" subjects', () => {
   assert.equal(checkCommitMessage('feat(auth): add refresh token rotation').ok, true);
   assert.equal(
     checkCommitMessage(
@@ -23,6 +23,16 @@ test('checkCommitMessage: accepts valid conventional commits', () => {
     ).ok,
     true
   );
+  assert.equal(
+    checkCommitMessage(
+      'Revert "fix(cache): clean up temporary files when worker exits unexpectedly"\n\nThis reverts commit 1234567.'
+    ).ok,
+    true
+  );
+  assert.equal(
+    checkCommitMessage('fix(cache): temp directory not cleaned on exit').ok,
+    true
+  );
 });
 
 test('checkCommitMessage: rejects subject rule violations', () => {
@@ -33,6 +43,11 @@ test('checkCommitMessage: rejects subject rule violations', () => {
   assert.equal(checkCommitMessage('feat(api): add feature\nBody without blank line').ok, false);
   assert.equal(checkCommitMessage('fix(bug): resolve crash').ok, false);
   assert.equal(checkCommitMessage('feat: stuff').ok, false);
+  assert.equal(checkCommitMessage('fix: temp fix').ok, false);
+  assert.equal(
+    checkCommitMessage('Revert "feat: add feature"\n\nTouches .claude/dev/features/x/').ok,
+    false
+  );
 });
 
 test('checkCommitMessage: requires ! when BREAKING CHANGE footer is present', () => {
