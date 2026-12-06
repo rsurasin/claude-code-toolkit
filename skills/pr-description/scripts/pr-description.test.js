@@ -1228,3 +1228,225 @@ test('checkPrBody: accepts gate-level sources (tests, verify, runtime-verificati
   const resBaseFailure = checkPrBody(baseTestFailure, { repoDir: os.tmpdir() });
   assert.equal(resBaseFailure.ok, true, `Unexpected errors: ${resBaseFailure.errors.join('; ')}`);
 });
+
+test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while missing-tool N/A still is', () => {
+  const docsOnlyWithTests = {
+    Tests: 'PASS',
+    'Runtime verification': 'N/A — docs-only diff',
+    'Code review': 'PASS',
+    'Code review (built-in)': 'N/A — docs-only diff',
+    Security: 'N/A — docs-only diff',
+    'Security (built-in)': 'N/A — docs-only diff',
+    Performance: 'N/A — docs-only diff',
+    Docs: 'PASS',
+  };
+  assert.equal(
+    computeRiskLevel({ reversibility: 'two-way', gates: docsOnlyWithTests }).level,
+    'LOW'
+  );
+
+  // Tests may also be N/A — docs-only diff when repo defines no test command; variants accepted
+  const docsOnlyNoTests = {
+    Tests: 'N/A — docs-only diff (no test command)',
+    'Runtime verification': 'N/A (docs-only diff)',
+    'Code review': 'PASS',
+    'Code review (built-in)': 'N/A - non-code diff',
+    Security: 'N/A (non-code diff)',
+    'Security (built-in)': 'n/a – Docs-Only Diff',
+    Performance: 'N/A -- docs-only diff',
+    Docs: 'PASS',
+  };
+  assert.equal(
+    computeRiskLevel({ reversibility: 'two-way', gates: docsOnlyNoTests }).level,
+    'LOW'
+  );
+
+  // Missing-tool N/A on a built-in gate is still a minor verification gap -> MEDIUM
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'two-way',
+      gates: { ...docsOnlyWithTests, 'Security (built-in)': 'N/A (unavailable)' },
+    }).level,
+    'MEDIUM'
+  );
+
+  // Code review NOT RUN while Code review (built-in) is N/A — docs-only diff -> neither ran -> HIGH (unverified)
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'two-way',
+      gates: { ...docsOnlyWithTests, 'Code review': 'NOT RUN' },
+    }).level,
+    'HIGH (unverified)'
+  );
+
+  // Docs NOT RUN on a docs-only diff -> minor gap -> MEDIUM
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'two-way',
+      gates: { ...docsOnlyWithTests, Docs: 'NOT RUN' },
+    }).level,
+    'MEDIUM'
+  );
+
+  // Tests NOT RUN -> significant gap -> HIGH (unverified)
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'two-way',
+      gates: { ...docsOnlyWithTests, Tests: 'NOT RUN' },
+    }).level,
+    'HIGH (unverified)'
+  );
+
+  // N/A — docs-only diff is rejected on Code review and Docs
+  const badCodeReview = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: { ...docsOnlyWithTests, 'Code review': 'N/A — docs-only diff' },
+  });
+  assert.equal(badCodeReview.ok, false);
+  assert.match(badCodeReview.errors[0], /Code review.*cannot be N\/A/);
+
+  const badDocs = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: { ...docsOnlyWithTests, Docs: 'N/A — docs-only diff' },
+  });
+  assert.equal(badDocs.ok, false);
+  assert.match(badDocs.errors[0], /Docs.*cannot be N\/A/);
+
+  // Bare N/A on Security or Performance is still rejected
+  const bareSec = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allPassGates({ Security: 'N/A' }),
+  });
+  assert.equal(bareSec.ok, false);
+  assert.match(bareSec.errors[0], /Security.*cannot be N\/A/);
+
+  // One-way door with inapplicable N/A and clean applicable gates -> HIGH (unverified)
+  assert.equal(
+    computeRiskLevel({ reversibility: 'one-way', gates: docsOnlyWithTests }).level,
+    'HIGH (unverified)'
+  );
+  // One-way door with all applicable gates NOT RUN -> HIGH (unverified), not CRITICAL
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'one-way',
+      gates: { ...docsOnlyWithTests, Tests: 'NOT RUN', 'Code review': 'NOT RUN', Docs: 'NOT RUN' },
+    }).level,
+    'HIGH (unverified)'
+  );
+  // One-way door with partial verification -> CRITICAL
+  assert.equal(
+    computeRiskLevel({
+      reversibility: 'one-way',
+      gates: { ...docsOnlyWithTests, Docs: 'NOT RUN' },
+    }).level,
+    'CRITICAL'
+  );
+});
+
+test('checkPrBody: allows clean LOW docs-only PR without human review, and rejects docs-only N/A on non-docs diffs via --base', () => {
+  const docsOnlyGates = {
+    Tests: 'PASS',
+    'Runtime verification': 'N/A — docs-only diff',
+    'Code review': 'PASS',
+    'Code review (built-in)': 'N/A — docs-only diff',
+    Security: 'N/A — docs-only diff',
+    'Security (built-in)': 'N/A — docs-only diff',
+    Performance: 'N/A — docs-only diff',
+    Docs: 'PASS',
+  };
+  const docsPrBody = buildPrBody({
+    riskLevel: 'LOW',
+    gates: docsOnlyGates,
+    simplify: 'Skipped — docs-only diff',
+    changes: 'No behavior change.\n\n### Documentation\n- Updated setup instructions.',
+    output: 'N/A — docs-only change, nothing to run',
+    needsHumanReview: 'nothing beyond a normal review',
+  });
+
+  // Without --base: passes as LOW with no needs-human-review label
+  const resNoBase = checkPrBody(docsPrBody, { repoDir: os.tmpdir() });
+  assert.equal(resNoBase.ok, true, `Unexpected errors: ${resNoBase.errors.join('; ')}`);
+  assert.equal(resNoBase.computedRiskLevel, 'LOW');
+  assert.equal(resNoBase.needsHumanReviewLabel, false);
+
+  // Missing-tool N/A still requires Needs human review
+  const missingToolBody = buildPrBody({
+    riskLevel: 'MEDIUM',
+    gates: allPassGates({ 'Security (built-in)': 'N/A (unavailable)' }),
+    needsHumanReview: 'nothing beyond a normal review',
+  });
+  const resMissingTool = checkPrBody(missingToolBody, { repoDir: os.tmpdir() });
+  assert.equal(resMissingTool.ok, false);
+  assert.ok(resMissingTool.errors.some((e) => /gate "Security \(built-in\)" is N\/A/.test(e)));
+
+  // With --base on a real git repo
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-docs-scope-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.mkdirSync(path.join(tmp, 'docs'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'skills/demo'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'README.md'), '# Repo\n');
+    fs.writeFileSync(path.join(tmp, 'docs/guide.md'), '# Guide\n');
+    fs.writeFileSync(path.join(tmp, 'app.js'), 'module.exports = 1;\n');
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Rules\n');
+    fs.writeFileSync(path.join(tmp, 'skills/demo/SKILL.md'), '# Skill\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+
+    // 1. Pure docs-only branch -> passes with --base main
+    git(['checkout', '-b', 'docs/update']);
+    fs.writeFileSync(path.join(tmp, 'README.md'), '# Repo\nUpdated\n');
+    fs.writeFileSync(path.join(tmp, 'docs/guide.md'), '# Guide\nUpdated\n');
+    git(['add', 'README.md', 'docs/guide.md']);
+    git(['commit', '-m', 'docs: update guide']);
+    const resDocs = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resDocs.ok, true, `Unexpected errors: ${resDocs.errors.join('; ')}`);
+
+    // 2. Code branch -> rejects N/A — docs-only diff rows
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'feat/code']);
+    fs.writeFileSync(path.join(tmp, 'app.js'), 'module.exports = 2;\n');
+    git(['add', 'app.js']);
+    git(['commit', '-m', 'feat: update app']);
+    const resCode = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resCode.ok, false);
+    assert.ok(
+      resCode.errors.some((e) => /Gate "Security" cannot use inapplicable N\/A.*not a docs-only diff/.test(e))
+    );
+
+    // 3. Harness markdown branch -> rejects N/A — docs-only diff rows
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'docs/agents']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Rules\n- Added\n');
+    git(['add', 'AGENTS.md']);
+    git(['commit', '-m', 'docs: update agents']);
+    const resHarness = checkPrBody(
+      buildPrBody({
+        riskLevel: 'LOW',
+        gates: docsOnlyGates,
+        simplify: 'Skipped — docs-only diff',
+        changes: 'No behavior change.',
+        output: 'N/A — docs-only change',
+        needsHumanReview: 'AGENTS.md updated',
+      }),
+      { repoDir: tmp, baseBranch: 'main' }
+    );
+    assert.equal(resHarness.ok, false);
+    assert.ok(resHarness.errors.some((e) => /not a docs-only diff/.test(e)));
+
+    // 4. Skill prompt branch -> rejects N/A — docs-only diff rows
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'feat/skill']);
+    fs.writeFileSync(path.join(tmp, 'skills/demo/SKILL.md'), '# Skill\nUpdated\n');
+    git(['add', 'skills/demo/SKILL.md']);
+    git(['commit', '-m', 'feat: update skill']);
+    const resSkill = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resSkill.ok, false);
+    assert.ok(resSkill.errors.some((e) => /not a docs-only diff/.test(e)));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

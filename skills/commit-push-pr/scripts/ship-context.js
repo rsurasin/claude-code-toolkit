@@ -113,6 +113,36 @@ function isHarnessFile(relPath) {
   return false;
 }
 
+function isAgentOrSkillPrompt(relPath) {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  const base = path.posix.basename(norm);
+
+  // Plugin manifests and metadata at any depth
+  if (/(?:^|\/)\.claude-plugin\//.test(norm)) {
+    return true;
+  }
+
+  // Skill definitions at any depth
+  if (base === 'SKILL.md') {
+    return true;
+  }
+
+  // Top-level or plugin-scoped agent, skill, and command definition dirs
+  if (
+    /^(?:agents|skills|commands)\//.test(norm) ||
+    /^plugins\/[^/]+\/(?:agents|skills|commands)\//.test(norm)
+  ) {
+    return true;
+  }
+
+  // GitHub Copilot agent/prompt/skill definitions
+  if (/^\.github\/(?:agents|prompts|skills)\//.test(norm)) {
+    return true;
+  }
+
+  return false;
+}
+
 function isNonCodeFile(relPath) {
   const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
   const base = path.posix.basename(norm);
@@ -124,10 +154,27 @@ function isNonCodeFile(relPath) {
   ) {
     return false;
   }
-  if (NON_CODE_BASENAMES.has(base)) return true;
+  if (
+    NON_CODE_BASENAMES.has(base) ||
+    /^LICENSE(?:-[A-Za-z0-9_-]+(?:\.\d+)*)?(?:\.(?:txt|md|rst|adoc))?$/i.test(base)
+  ) {
+    return true;
+  }
   const ext = path.posix.extname(base).toLowerCase();
   return NON_CODE_EXTS.has(ext);
 }
+
+function isDocsOnlyFile(relPath) {
+  return isNonCodeFile(relPath) && !isHarnessFile(relPath) && !isAgentOrSkillPrompt(relPath);
+}
+
+const DOCS_ONLY_INAPPLICABLE_GATES = [
+  'Runtime verification',
+  'Code review (built-in)',
+  'Security',
+  'Security (built-in)',
+  'Performance',
+];
 
 /**
  * Extract the full `**Needs human review:**` paragraph without eating newlines
@@ -248,6 +295,8 @@ function computePrFlags(options = {}) {
 /**
  * Inspect diff against baseBranch to determine:
  * - whether /simplify must run (any code file changed)
+ * - whether Step 2 gates qualify for docs-only scoping (non-empty diff where
+ *   every file is plain docs/content/media, excluding harness & prompt files)
  * - which harness files changed (must go on Needs human review)
  * - which root and nested AGENTS.md / CLAUDE.md files cover changed files (Step 2 Tests)
  */
@@ -283,6 +332,11 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
         : 'Skipped — non-code diff';
     }
   }
+
+  const docsOnlyGates =
+    changedFiles.length > 0 && changedFiles.every(isDocsOnlyFile);
+  const gateScope = docsOnlyGates ? 'docs-only' : 'full';
+  const inapplicableGates = docsOnlyGates ? [...DOCS_ONLY_INAPPLICABLE_GATES] : [];
 
   const changedHarnessFiles = changedFiles.filter(isHarnessFile);
 
@@ -323,6 +377,9 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
     codeFiles,
     simplifyRequired,
     simplifySkipReason,
+    docsOnlyGates,
+    gateScope,
+    inapplicableGates,
     changedHarnessFiles,
     repoInstructionModel: isAgentsRepo ? 'AGENTS.md' : 'CLAUDE.md',
     instructionFilesForTests: [...instructionFilesSet].sort(),
@@ -334,7 +391,7 @@ function printHelp() {
   # Determine gh pr create / gh pr edit flags:
   node ship-context.js flags [--body-file <path>] [--hard-stop none|unattended-blocked|attended-proceed] [--triage-failed] [--title "<title>"] [--json]
 
-  # Inspect <base>...<head> for /simplify, changed harness files, and nested AGENTS.md/CLAUDE.md:
+  # Inspect <base>...<head> for /simplify, gate scope, changed harness files, and nested AGENTS.md/CLAUDE.md:
   node ship-context.js diff-info --base <ref> [--head <ref>] [--repo <dir>] [--json]
 `);
 }
@@ -484,6 +541,10 @@ function main(argv) {
       console.log(
         `simplify: ${info.simplifyRequired ? 'RUN' : info.simplifySkipReason}`
       );
+      console.log(`gate_scope: ${info.gateScope}`);
+      if (info.inapplicableGates.length > 0) {
+        console.log(`inapplicable_gates: ${info.inapplicableGates.join(', ')}`);
+      }
       console.log(
         `changed_harness_files: ${info.changedHarnessFiles.length > 0 ? info.changedHarnessFiles.join(', ') : 'none'}`
       );
@@ -504,8 +565,11 @@ if (require.main === module) {
 }
 
 module.exports = {
+  DOCS_ONLY_INAPPLICABLE_GATES,
   isHarnessFile,
+  isAgentOrSkillPrompt,
   isNonCodeFile,
+  isDocsOnlyFile,
   extractNeedsHumanReview,
   resolveRepoRoot,
   computePrFlags,
