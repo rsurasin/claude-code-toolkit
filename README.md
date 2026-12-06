@@ -63,9 +63,10 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > (fixed before the PR) from existing ones (reported or filed).
 > A built-in skill your Claude Code version lacks is recorded `N/A`
 > (missing-tool gap), which keeps the PR's risk above LOW and goes on
-> `Needs human review`. On a pure docs-only / non-code diff (excluding
-> code, scripts, build/CI/dependency files, harness/instruction files,
-> and agent/skill prompts), ship mode still runs `code-reviewer`,
+> `Needs human review`. On a pure docs-only diff (excluding code,
+> scripts, build/CI/dependency files, `.mdx`, `.svg`, `CODEOWNERS`,
+> harness/instruction files, anything under a dot-folder, and agent,
+> skill, and eval prompts), ship mode still runs `code-reviewer`,
 > `doc-sync`, and repo Tests (when defined), and records inapplicable
 > gates (`Runtime verification`, `perf-audit`, `security-auditor`,
 > `/security-review`, `/code-review`, and `Tests` only when no test

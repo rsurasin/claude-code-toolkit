@@ -207,6 +207,12 @@ const NON_CODE_BASENAMES = new Set([
   'CODEOWNERS',
 ]);
 
+// Non-code for the /simplify skip but never docs-only for gate scoping: MDX
+// carries JSX and imports, SVG can carry script, and CODEOWNERS decides who
+// must approve a change.
+const DOCS_ONLY_EXCLUDED_EXTS = new Set(['.mdx', '.svg']);
+const DOCS_ONLY_EXCLUDED_BASENAMES = new Set(['CODEOWNERS']);
+
 /**
  * Determine whether a repo-relative file path is a harness file per
  * pr-description / ship-mode Step 5.
@@ -284,30 +290,35 @@ function isHarnessFile(relPath) {
   return false;
 }
 
+// Fails closed: a file that may instruct an agent or configure a tool is
+// never docs-only, even when no harness yet reads that path.
 function isAgentOrSkillPrompt(relPath) {
   const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
   const base = path.posix.basename(norm);
+  const dirs = norm.split('/').slice(0, -1);
 
-  // Plugin manifests and metadata at any depth
-  if (/(?:^|\/)\.claude-plugin\//.test(norm)) {
+  // Skill definitions at any depth, in any case
+  if (base.toLowerCase() === 'skill.md') {
     return true;
   }
 
-  // Skill definitions at any depth
-  if (base === 'SKILL.md') {
+  // Prompt, chat mode, instructions, and agent files by suffix
+  if (/\.(?:prompt|chatmode|instructions|agent)\.mdx?$/i.test(base)) {
     return true;
   }
 
-  // Top-level or plugin-scoped agent, skill, and command definition dirs
+  // Anything under a dot-directory at any depth (.claude-plugin/, .github/,
+  // .windsurf/, .kiro/, .roo/, .continue/, .junie/, ...)
+  if (dirs.some((dir) => dir.startsWith('.'))) {
+    return true;
+  }
+
+  // Agent, skill, command, prompt, and eval dirs at any depth, except under
+  // a top-level docs/ dir
   if (
-    /^(?:agents|skills|commands)\//.test(norm) ||
-    /^plugins\/[^/]+\/(?:agents|skills|commands)\//.test(norm)
+    dirs[0] !== 'docs' &&
+    dirs.some((dir) => /^(?:agents|skills|commands|prompts|evals)$/i.test(dir))
   ) {
-    return true;
-  }
-
-  // GitHub Copilot agent/prompt/skill definitions
-  if (/^\.github\/(?:agents|prompts|skills)\//.test(norm)) {
     return true;
   }
 
@@ -321,7 +332,9 @@ function isNonCodeFile(relPath) {
   if (norm.startsWith('.github/workflows/')) return false;
   if (
     base === 'CMakeLists.txt' ||
-    /^(?:requirements|constraints)(?:[-_.].+)?\.txt$/i.test(base)
+    /^(?:.+[-_.])?(?:requirements|constraints)(?:[-_.].+)?\.txt$/i.test(base) ||
+    /(?:^|\/)requirements\/(?:.+\/)?[^/]+\.txt$/i.test(norm) ||
+    /^(?:runtime|packages|apt|bindep)\.txt$/i.test(base)
   ) {
     return false;
   }
@@ -336,7 +349,15 @@ function isNonCodeFile(relPath) {
 }
 
 function isDocsOnlyFile(relPath) {
-  return isNonCodeFile(relPath) && !isHarnessFile(relPath) && !isAgentOrSkillPrompt(relPath);
+  const base = path.posix.basename(relPath.replace(/\\/g, '/'));
+  const ext = path.posix.extname(base).toLowerCase();
+  return (
+    isNonCodeFile(relPath) &&
+    !DOCS_ONLY_EXCLUDED_EXTS.has(ext) &&
+    !DOCS_ONLY_EXCLUDED_BASENAMES.has(base) &&
+    !isHarnessFile(relPath) &&
+    !isAgentOrSkillPrompt(relPath)
+  );
 }
 
 /**
@@ -1307,6 +1328,10 @@ module.exports = {
   SOURCE_TO_GATE,
   REVIEWING_GATES,
   SECURITY_SOURCES,
+  NON_CODE_EXTS,
+  NON_CODE_BASENAMES,
+  DOCS_ONLY_EXCLUDED_EXTS,
+  DOCS_ONLY_EXCLUDED_BASENAMES,
   isHarnessFile,
   isAgentOrSkillPrompt,
   isNonCodeFile,

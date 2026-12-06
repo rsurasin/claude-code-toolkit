@@ -357,8 +357,10 @@ Distinguish the three non-pass cell values:
 - **Inapplicable-surface `N/A — docs-only diff`** (or
   `N/A — non-code diff`) — the gate's surface does not exist in a pure
   docs-only / non-code diff (plain docs/content/media only, excluding
-  code, scripts, build/CI/dependency files, harness/instruction files,
-  and agent/skill prompts; see `commit-push-pr` `ship-mode.md` Step 2).
+  code, scripts, build/CI/dependency files, `.mdx`, `.svg`,
+  `CODEOWNERS`, harness/instruction files, anything under a dot-folder,
+  and agent, skill, and eval prompts; see `commit-push-pr`
+  `ship-mode.md` Step 2).
   Allowed on `Runtime verification`, `Code review (built-in)`,
   `Security`, `Security (built-in)`, `Performance`, and `Tests` (only
   when the repo defines no test command or qa skill) — never on

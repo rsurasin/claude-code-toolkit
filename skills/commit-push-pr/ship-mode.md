@@ -113,24 +113,32 @@ report instead) and must not edit files — fixes happen in Step 3.
 `git diff --name-only --no-renames <base>...HEAD` directly when `node` is
 unavailable. A diff qualifies for **docs-only gate scoping** only when it
 is non-empty and **every** changed file is a plain documentation, content,
-or media file (`.md`, `.mdx`, `.txt`, `.rst`, `.adoc`, images/video/fonts,
-`LICENSE*`, `NOTICE`, `AUTHORS`, `CHANGELOG`, `CODEOWNERS`), **explicitly
+or media file (`.md`, `.txt`, `.rst`, `.adoc`, raster images, video,
+fonts, `LICENSE*`, `NOTICE`, `AUTHORS`, `CHANGELOG`), **explicitly
 excluding**:
 
 - source or test code, scripts, and build, CI, or dependency files
-  (`CMakeLists.txt`, `requirements*.txt`, `constraints*.txt`,
-  `.github/workflows/*`, etc.);
+  (`CMakeLists.txt`, any `.txt` with `requirements` or `constraints` in
+  its name or under a `requirements/` folder, `runtime.txt`,
+  `packages.txt`, `apt.txt`, `bindep.txt`, `.github/workflows/*`, etc.);
+- `.mdx` (carries JSX and imports), `.svg` (can carry script), and
+  `CODEOWNERS` at any path (decides who must approve a change) — these
+  still skip `/simplify` but keep full gate scope;
 - harness and agent instruction files at any depth (`AGENTS.md`,
   `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`,
   `.agents/`, `.claude/`, `.gemini/`, `.cursor/`, `.cursorrules`,
   `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`,
   `.github/instructions/`, and lint configs);
-- executable or agent-interpreted prompt and definition files (e.g.,
-  `agents/*.md`, `skills/**/*.md`, `commands/*.md`, `.claude-plugin/*`,
-  `SKILL.md` at any depth, `.github/agents/`, `.github/prompts/`,
-  `.github/skills/`, `plugins/<name>/{agents,skills,commands}/*`) — files
-  that tooling executes or interprets as instructions stay in full review
-  and security scope.
+- executable or agent-interpreted prompt, definition, and tool config
+  files, matched fail-closed: any file under a dot-folder at any depth
+  (`.claude-plugin/`, `.github/`, `.windsurf/`, `.kiro/`, `.roo/`,
+  `.continue/`, `.junie/`, …), any file under an `agents`, `skills`,
+  `commands`, `prompts`, or `evals` folder at any depth outside the
+  top-level `docs/` folder (so eval prompts and graders count),
+  `SKILL.md` at any depth in any case, and any `*.prompt.md`,
+  `*.chatmode.md`, `*.instructions.md`, or `*.agent.md` — files that
+  tooling executes or interprets as instructions stay in full review
+  and security scope, even when no harness yet reads that path.
 
 When the diff qualifies (`gate_scope: docs-only`):
 

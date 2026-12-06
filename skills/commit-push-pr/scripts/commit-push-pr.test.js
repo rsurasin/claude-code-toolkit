@@ -469,6 +469,26 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
   );
   assert.equal(shipContext.isNonCodeFile.toString(), prBody.isNonCodeFile.toString());
   assert.equal(shipContext.isDocsOnlyFile.toString(), prBody.isDocsOnlyFile.toString());
+  // The functions above read these tables, so compare their contents too
+  assert.deepEqual([...shipContext.NON_CODE_EXTS], [...prBody.NON_CODE_EXTS]);
+  assert.deepEqual([...shipContext.NON_CODE_BASENAMES], [...prBody.NON_CODE_BASENAMES]);
+  assert.deepEqual(
+    [...shipContext.DOCS_ONLY_EXCLUDED_EXTS],
+    [...prBody.DOCS_ONLY_EXCLUDED_EXTS]
+  );
+  assert.deepEqual(
+    [...shipContext.DOCS_ONLY_EXCLUDED_BASENAMES],
+    [...prBody.DOCS_ONLY_EXCLUDED_BASENAMES]
+  );
+  // Every gate diff-info marks inapplicable must be one the rubric accepts
+  // inapplicable N/A on, and triage's allowed set is the rubric's reviewing part
+  for (const gate of shipContext.DOCS_ONLY_INAPPLICABLE_GATES) {
+    assert.ok(prRisk.INAPPLICABLE_ALLOWED_DIMENSIONS.has(gate), `rubric rejects N/A on ${gate}`);
+  }
+  assert.deepEqual(
+    [...triage.INAPPLICABLE_ALLOWED_GATES].sort(),
+    [...prRisk.INAPPLICABLE_ALLOWED_DIMENSIONS].filter((g) => triage.REVIEWING_GATES.includes(g)).sort()
+  );
   assert.equal(
     shipContext.extractNeedsHumanReview.toString(),
     prBody.extractNeedsHumanReview.toString()
@@ -789,9 +809,38 @@ test('ship-context: classifies docs-only boundary excluding code, harness files,
     'NOTICE',
     'AUTHORS',
     'CHANGELOG',
-    'CODEOWNERS',
+    'docs/Skills-overview.md',
   ]) {
     assert.equal(isDocsOnlyFile(f), true, `Expected docs-only file: ${f}`);
+  }
+
+  // Non-code for the /simplify skip, but never docs-only: MDX (JSX), SVG
+  // (script), and CODEOWNERS (who must approve)
+  for (const f of [
+    'docs/a.mdx',
+    'public/a.svg',
+    'CODEOWNERS',
+    '.github/CODEOWNERS',
+    'docs/CODEOWNERS',
+  ]) {
+    assert.equal(isNonCodeFile(f), true, `Expected non-code file: ${f}`);
+    assert.equal(isDocsOnlyFile(f), false, `Expected non-docs-only file: ${f}`);
+  }
+
+  // Dependency manifests named .txt are code
+  for (const f of [
+    'requirements/base.txt',
+    'requirements/dev/test.txt',
+    'dev-requirements.txt',
+    'test_requirements.txt',
+    'base-constraints.txt',
+    'runtime.txt',
+    'packages.txt',
+    'apt.txt',
+    'bindep.txt',
+  ]) {
+    assert.equal(isNonCodeFile(f), false, `Expected dependency file to be code: ${f}`);
+    assert.equal(isDocsOnlyFile(f), false, `Expected non-docs-only file: ${f}`);
   }
 
   // Code, scripts, HTML, build/CI/dependency files are excluded
@@ -836,6 +885,23 @@ test('ship-context: classifies docs-only boundary excluding code, harness files,
     'plugins/foo/agents/reviewer.md',
     'custom/nested/SKILL.md',
     '.github/prompts/review.prompt.md',
+    // fail closed: eval prompts and graders, other tools' rule dirs,
+    // prompt-file suffixes, nested definition dirs, SKILL.md in any case
+    'evals/ship-mode/prompt.md',
+    'evals/ship-mode/graders/criteria.md',
+    '.windsurf/rules/style.md',
+    '.kiro/steering/product.md',
+    '.roo/rules/api.md',
+    '.continue/rules/review.md',
+    '.junie/guidelines.md',
+    '.github/chatmodes/plan.chatmode.md',
+    'notes/review.prompt.md',
+    'notes/plan.chatmode.md',
+    'notes/api.instructions.md',
+    'packages/x/agents/reviewer.md',
+    'packages/x/prompts/system.md',
+    'skills/demo/skill.md',
+    'custom/SKILL.MD',
   ]) {
     assert.equal(isAgentOrSkillPrompt(f), true, `Expected agent/skill prompt: ${f}`);
     assert.equal(isDocsOnlyFile(f), false, `Expected prompt excluded from docs-only: ${f}`);
