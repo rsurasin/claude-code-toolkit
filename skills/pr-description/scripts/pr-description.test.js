@@ -506,3 +506,108 @@ test('parsePrBodyRisk: handles triage-failed single not-triaged line cleanly', (
   const res = checkPrBody(body, { repoDir: os.tmpdir(), triageFailed: true });
   assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
 });
+
+test('scanForSecrets: ignores short/common dev .env values, catches symlinked .env, .envrc, and quoted inline comments', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-env-edge-'));
+  const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-env-ext-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmp, '.env.test'),
+      'JWT_SECRET=test\nDB_PASSWORD=postgres\nAPI_KEY="quoted_real_secret_42" # prod comment\n'
+    );
+    fs.writeFileSync(
+      path.join(tmp, '.envrc'),
+      'export SERVICE_TOKEN=envrc_live_secret_999\n'
+    );
+    const symlinkTarget = path.join(externalDir, 'shared.env');
+    fs.writeFileSync(symlinkTarget, 'OAUTH_SECRET=symlinked_secret_abc123\n');
+    fs.symlinkSync(symlinkTarget, path.join(tmp, '.env.local'));
+
+    // Normal body containing "test" and "postgres" must NOT false-positive
+    const cleanBody = buildPrBody({
+      changes: '**New behavior:** Added postgres connection test for status output.',
+    });
+    assert.deepEqual(scanForSecrets(cleanBody, tmp), []);
+
+    // Quoted value with inline comment must be detected (without quotes)
+    const quotedLeak = buildPrBody({
+      output: '```console\nkey=quoted_real_secret_42\n```',
+    });
+    const quotedIssues = scanForSecrets(quotedLeak, tmp);
+    assert.equal(quotedIssues.length, 1);
+    assert.match(quotedIssues[0], /API_KEY/);
+    assert.ok(!quotedIssues[0].includes('quoted_real_secret_42'));
+
+    // .envrc secret must be detected
+    const envrcLeak = buildPrBody({
+      output: '```console\ntoken=envrc_live_secret_999\n```',
+    });
+    const envrcIssues = scanForSecrets(envrcLeak, tmp);
+    assert.equal(envrcIssues.length, 1);
+    assert.match(envrcIssues[0], /SERVICE_TOKEN/);
+    assert.match(envrcIssues[0], /\.envrc/);
+
+    // Symlinked .env.local secret must be detected
+    const symlinkLeak = buildPrBody({
+      output: '```console\nsecret=symlinked_secret_abc123\n```',
+    });
+    const symlinkIssues = scanForSecrets(symlinkLeak, tmp);
+    assert.equal(symlinkIssues.length, 1);
+    assert.match(symlinkIssues[0], /OAUTH_SECRET/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(externalDir, { recursive: true, force: true });
+  }
+});
+
+test('checkPrBody: allows free-form reviewer notes (including bullets) after ### Unresolved findings', () => {
+  const afterNone = buildPrBody({
+    unresolved: [
+      'None',
+      '',
+      'Reviewer notes:',
+      '- Intentionally kept legacy flag for one release.',
+      '- Follow-up work tracked in #99.',
+    ].join('\n'),
+  });
+  const resNone = checkPrBody(afterNone, { repoDir: os.tmpdir() });
+  assert.equal(resNone.ok, true, `Unexpected errors: ${resNone.errors.join('; ')}`);
+
+  const afterFinding = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM finding from code-reviewer',
+    unresolved: [
+      '- [MEDIUM] (code-reviewer) `src/cli.js:14` — missing retry — not contained: scope — out of scope for #12',
+      '',
+      'Other notes for reviewers:',
+      '- Kept existing exit codes unchanged.',
+    ].join('\n'),
+  });
+  const resFinding = checkPrBody(afterFinding, { repoDir: os.tmpdir() });
+  assert.equal(resFinding.ok, true, `Unexpected errors: ${resFinding.errors.join('; ')}`);
+});
+
+test('checkPrBody: failing Tests row requires Needs human review', () => {
+  const body = buildPrBody({
+    riskLevel: 'CRITICAL',
+    gates: allPassGates({ Tests: 'ISSUES (HIGH)' }),
+    needsHumanReview: 'nothing beyond a normal review',
+  });
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /Tests gate is ISSUES \(HIGH\)/.test(e)));
+});
+
+test('checkPrBody: fails closed on unknown sources in Unresolved findings', () => {
+  const body = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+    needsHumanReview: 'Unresolved MEDIUM finding',
+    unresolved:
+      '- [MEDIUM] (code_reviewer) `src/cli.js:14` — bug — not contained: scope — out of scope for #12',
+  });
+  const res = checkPrBody(body, { repoDir: os.tmpdir() });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /unknown source "code_reviewer"/.test(e)));
+});

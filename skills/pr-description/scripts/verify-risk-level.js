@@ -201,6 +201,55 @@ function computeRiskLevel(input) {
 }
 
 /**
+ * Extract only the lines belonging to the `### Unresolved findings` list,
+ * stopping before any free-form reviewer notes paragraph that follows a blank
+ * line (as invited by the pr-description template).
+ */
+function extractUnresolvedBlockLines(sectionText) {
+  if (sectionText === null || sectionText === undefined) return [];
+  const rawLines = sectionText.split(/\r?\n/);
+
+  // Skip leading blank lines
+  let i = 0;
+  while (i < rawLines.length && rawLines[i].trim() === '') i++;
+  if (i >= rawLines.length) return [];
+
+  const first = rawLines[i].trim();
+  const isFindingStart = (s) =>
+    /^(?:-|\*)\s+(?:\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]|not triaged:)/i.test(s);
+
+  // If the section opens with "None" or a single "not triaged" line, collect up
+  // to the first blank line; anything after a blank line is free-form notes.
+  if (/^none\.?$/i.test(first) || /^(?:-|\*)\s+not triaged:/i.test(first)) {
+    const out = [];
+    while (i < rawLines.length && rawLines[i].trim() !== '') {
+      out.push(rawLines[i].trim());
+      i++;
+    }
+    return out;
+  }
+
+  // Otherwise collect finding lines; at a blank line, continue only if the next
+  // non-blank line starts another finding bullet.
+  const out = [];
+  while (i < rawLines.length) {
+    const trimmed = rawLines[i].trim();
+    if (trimmed === '') {
+      let next = i + 1;
+      while (next < rawLines.length && rawLines[next].trim() === '') next++;
+      if (next < rawLines.length && isFindingStart(rawLines[next].trim())) {
+        i = next;
+        continue;
+      }
+      break;
+    }
+    out.push(trimmed);
+    i++;
+  }
+  return out;
+}
+
+/**
  * Extract Risk Assessment block (stated level, reversibility, 8 gate rows) and
  * unresolved finding severities from a PR description markdown document.
  */
@@ -274,10 +323,13 @@ function parsePrBodyRisk(markdown) {
   const unresHeadingIdx = markdown.search(/^###\s+Unresolved findings\s*$/m);
   if (unresHeadingIdx !== -1) {
     const afterUnres = markdown.slice(unresHeadingIdx);
-    const nextHeading = afterUnres.slice(1).search(/^#{2,3}\s+/m);
-    const unresSection = nextHeading === -1 ? afterUnres : afterUnres.slice(0, nextHeading + 1);
-    for (const line of unresSection.split(/\r?\n/)) {
-      const m = line.match(/^\s*-\s+\[(LOW|MEDIUM|HIGH|CRITICAL)\]\s+\(/);
+    const newlineIdx = afterUnres.indexOf('\n');
+    const bodyAfterHeading = newlineIdx === -1 ? '' : afterUnres.slice(newlineIdx + 1);
+    const nextHeading = bodyAfterHeading.search(/^#{2,3}\s+/m);
+    const unresSection =
+      nextHeading === -1 ? bodyAfterHeading : bodyAfterHeading.slice(0, nextHeading);
+    for (const line of extractUnresolvedBlockLines(unresSection)) {
+      const m = line.match(/^(?:-|\*)\s+\[(LOW|MEDIUM|HIGH|CRITICAL)\]\s+\(/);
       if (m) {
         unresolvedSeverities.push(m[1]);
       }
@@ -478,6 +530,7 @@ module.exports = {
   VALID_RISK_LEVELS,
   parseResult,
   computeRiskLevel,
+  extractUnresolvedBlockLines,
   parsePrBodyRisk,
   main,
 };

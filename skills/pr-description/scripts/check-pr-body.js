@@ -8,6 +8,7 @@ const {
   DIMENSIONS,
   SEVERITY_RANK,
   computeRiskLevel,
+  extractUnresolvedBlockLines,
   parsePrBodyRisk,
 } = require('./verify-risk-level');
 
@@ -32,8 +33,10 @@ const SKIP_DIRS = new Set([
   '.nuxt',
 ]);
 
+const MIN_ENV_SECRET_LEN = 8;
+
 const PLACEHOLDER_VALUE_RE =
-  /^(?:<[^>]+>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\*{3,}|\.{3,}|redacted|changeme|placeholder|example|dummy|none|null|true|false)$/i;
+  /^(?:<[^>]+>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\*{3,}|\.{3,}|redacted|changeme|placeholder|example|dummy|none|null|true|false|test|testing|postgres|postgresql|password|secret|localhost|local|dev|development|admin|root|guest|12345678|123456789|1234567890)$/i;
 
 const SECRET_PATTERNS = [
   { name: 'OpenAI/Stripe-style secret key (sk-)', re: /\bsk(?:_live|_test)?-[A-Za-z0-9_-]{6,}\b/ },
@@ -172,9 +175,16 @@ function findEnvFiles(repoDir, maxDepth = 4) {
         const rel = path.relative(repoDir, full).replace(/\\/g, '/');
         if (rel === '.claude/worktrees' || rel.startsWith('.claude/worktrees/')) continue;
         walk(full, depth + 1);
-      } else if (entry.isFile()) {
-        if (entry.name === '.env' || entry.name.startsWith('.env.')) {
+      } else if (entry.isFile() || entry.isSymbolicLink()) {
+        if (entry.name === '.env' || entry.name.startsWith('.env.') || entry.name === '.envrc') {
           if (SKIP_ENV_FILES.has(entry.name.toLowerCase())) continue;
+          if (entry.isSymbolicLink()) {
+            try {
+              if (!fs.statSync(full).isFile()) continue;
+            } catch {
+              continue;
+            }
+          }
           results.push(full);
         }
       }
@@ -205,16 +215,17 @@ function extractEnvSecrets(envFilePath) {
     const key = withoutExport.slice(0, eqIdx).trim();
     if (!SECRET_KEY_RE.test(key)) continue;
     let val = withoutExport.slice(eqIdx + 1).trim();
-    // Strip inline comment when unquoted
-    if (
-      (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
-      (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
-    ) {
-      val = val.slice(1, -1);
+    // Unwrap quoted values (even with a trailing `# comment`) or strip unquoted inline comment
+    const doubleQuoted = val.match(/^"([^"]*)"(?:\s+#.*)?$/);
+    const singleQuoted = val.match(/^'([^']*)'(?:\s+#.*)?$/);
+    if (doubleQuoted) {
+      val = doubleQuoted[1];
+    } else if (singleQuoted) {
+      val = singleQuoted[1];
     } else {
       val = val.replace(/\s+#.*$/, '').trim();
     }
-    if (val.length < 4) continue;
+    if (val.length < MIN_ENV_SECRET_LEN) continue;
     if (PLACEHOLDER_VALUE_RE.test(val)) continue;
     secrets.push({ key, value: val });
   }
@@ -339,10 +350,7 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
     return { entries, isNone, isNotTriaged, errors };
   }
 
-  const lines = sectionText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const lines = extractUnresolvedBlockLines(sectionText);
 
   if (lines.length === 0) {
     errors.push('`### Unresolved findings` section is empty (write "None" when no findings remain)');
@@ -351,12 +359,17 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
 
   if (lines.length === 1 && /^none\.?$/i.test(lines[0])) {
     isNone = true;
+    if (options.triageFailed) {
+      errors.push(
+        'Triage failed: `### Unresolved findings` must be the single `- not triaged: triage failed twice (<n> raw findings, in the ship report)` line'
+      );
+    }
     return { entries, isNone, isNotTriaged, errors };
   }
 
   if (
     lines.length === 1 &&
-    /^-\s+not triaged:\s+triage failed twice\s*\(\d+\s+raw findings,\s+in the ship report\)\s*$/i.test(
+    /^(?:-|\*)\s+not triaged:\s+triage failed twice\s*\(\d+\s+raw findings,\s+in the ship report\)\s*$/i.test(
       lines[0]
     )
   ) {
@@ -364,13 +377,17 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
     return { entries, isNone, isNotTriaged, errors };
   }
 
-  const bulletLines = lines.filter((l) => l.startsWith('- '));
-  if (bulletLines.length === 0) {
-    // Allow trailing prose only if None or bullets existed
-    if (/^none\.?$/i.test(lines[0])) {
-      isNone = true;
-      return { entries, isNone, isNotTriaged, errors };
+  const bulletLines = [];
+  for (const l of lines) {
+    if (/^(?:-|\*)\s+/.test(l)) {
+      bulletLines.push(l);
+    } else {
+      errors.push(
+        `\`### Unresolved findings\` contains non-bullet line inside the findings list (separate free-form reviewer notes with a blank line): "${l}"`
+      );
     }
+  }
+  if (bulletLines.length === 0) {
     errors.push(
       '`### Unresolved findings` must be "None", the `not triaged` line, or `- [SEVERITY] (sources) ...` bullets'
     );
@@ -378,7 +395,7 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
   }
 
   for (const line of bulletLines) {
-    if (/^-\s+not triaged:/i.test(line)) {
+    if (/^(?:-|\*)\s+not triaged:/i.test(line)) {
       isNotTriaged = true;
       if (bulletLines.length > 1) {
         errors.push(
@@ -388,7 +405,7 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
       continue;
     }
 
-    const m = line.match(/^-\s+\[(CRITICAL|HIGH|MEDIUM|LOW)\]\s+\(([^)\n]+)\)\s*(.*)$/);
+    const m = line.match(/^(?:-|\*)\s+\[(CRITICAL|HIGH|MEDIUM|LOW)\]\s+\(([^)\n]+)\)\s*(.*)$/);
     if (!m) {
       errors.push(
         `Invalid Unresolved findings entry format (expected "- [SEVERITY] (sources) ..."): "${line}"`
@@ -402,6 +419,17 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
       .map((s) => s.trim())
       .filter(Boolean);
     const rest = m[3];
+
+    if (sources.length === 0) {
+      errors.push(`Unresolved finding has empty source list: "${line}"`);
+    }
+    for (const src of sources) {
+      if (!Object.prototype.hasOwnProperty.call(SOURCE_TO_GATE, src)) {
+        errors.push(
+          `Unresolved finding names unknown source "${src}" (expected one of: ${Object.keys(SOURCE_TO_GATE).join(', ')}): "${line}"`
+        );
+      }
+    }
 
     const isSecurity =
       sources.some((s) => SECURITY_SOURCES.has(s)) ||
@@ -452,12 +480,11 @@ function getChangedHarnessFiles(repoDir, baseBranch) {
   if (!baseBranch) return [];
   const out = execFileSync(
     'git',
-    ['diff', '--name-only', `${baseBranch}...HEAD`],
+    ['diff', '--name-only', '-z', '--end-of-options', `${baseBranch}...HEAD`],
     { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
   return out
-    .split(/\r?\n/)
-    .map((l) => l.trim())
+    .split('\0')
     .filter(Boolean)
     .filter(isHarnessFile);
 }
@@ -619,8 +646,23 @@ function checkPrBody(markdown, options = {}) {
       const val = (riskParsed.gates[dim] || '').trim();
       if (/^(?:NOT RUN|N\/A)\b/.test(val)) {
         needsHumanReasons.push(`gate "${dim}" is ${val}`);
+      } else if (dim === 'Tests' && /^ISSUES\b/.test(val)) {
+        needsHumanReasons.push(`Tests gate is ${val}`);
+      } else if (dim === 'Runtime verification' && /^ISSUES\b/.test(val)) {
+        needsHumanReasons.push(`Runtime verification gate is ${val}`);
+      } else if (/^ISSUES\s*\((MEDIUM|HIGH|CRITICAL)\)$/.test(val)) {
+        needsHumanReasons.push(`gate "${dim}" is ${val}`);
       }
     }
+  }
+  if (options.failingTests) {
+    needsHumanReasons.push('failing tests');
+  }
+  if (options.skippedGates) {
+    needsHumanReasons.push('gates skipped in ship mode');
+  }
+  if (options.seriousPerfRegression) {
+    needsHumanReasons.push('serious performance regression');
   }
   if (riskParsed.reversibility === 'one-way') {
     needsHumanReasons.push('change is a one-way door');
