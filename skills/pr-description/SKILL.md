@@ -73,7 +73,9 @@ in this skill's directory (resolve relative to the directory holding this
   required sections and the 8-row Risk Assessment table, verifies the
   stated `**Risk Level:**` against the rubric, checks Risk table ↔
   Unresolved findings agreement and security-finding privacy wording,
-  and checks changed harness files against `Needs human review`.
+  checks changed harness files against `Needs human review`, and (with
+  `--base`) rejects inapplicable `N/A — docs-only diff` rows when the
+  diff is not docs-only.
 - [`scripts/verify-risk-level.js`](scripts/verify-risk-level.js) —
   computes or verifies the exact Risk Level and qualifier from either
   `--body-file <file>` or explicit `--reversibility` + `--gate` flags.
@@ -104,13 +106,13 @@ permission change, major dependency upgrade, infra, or spend]
 
 | Dimension | Verified By | Result |
 |-----------|-------------|--------|
-| Tests | [repo's qa/test skill or agent, or test command] | [PASS / ISSUES (severity) / NOT RUN] |
-| Runtime verification | [repo's verify skill or agent] | [PASS / ISSUES (severity) / NOT RUN] |
+| Tests | [repo's qa/test skill or agent, or test command] | [PASS / ISSUES (severity) / NOT RUN / N/A — docs-only diff] |
+| Runtime verification | [repo's verify skill or agent] | [PASS / ISSUES (severity) / NOT RUN / N/A — docs-only diff] |
 | Code review | `code-reviewer` agent | [PASS / ISSUES (severity) / NOT RUN] |
-| Code review (built-in) | `/code-review` skill | [PASS / ISSUES (severity) / NOT RUN / N/A] |
-| Security | `security-auditor` agent | [PASS / ISSUES (severity) / NOT RUN] |
-| Security (built-in) | `/security-review` skill | [PASS / ISSUES (severity) / NOT RUN / N/A] |
-| Performance | `perf-audit` agent | [PASS / ISSUES (severity) / NOT RUN] |
+| Code review (built-in) | `/code-review` skill | [PASS / ISSUES (severity) / NOT RUN / N/A / N/A — docs-only diff] |
+| Security | `security-auditor` agent | [PASS / ISSUES (severity) / NOT RUN / N/A — docs-only diff] |
+| Security (built-in) | `/security-review` skill | [PASS / ISSUES (severity) / NOT RUN / N/A / N/A — docs-only diff] |
+| Performance | `perf-audit` agent | [PASS / ISSUES (severity) / NOT RUN / N/A — docs-only diff] |
 | Docs | `doc-sync` agent | [PASS / ISSUES (severity) / NOT RUN] |
 
 **Simplify pre-pass:** [Ran — <simplify commit subjects> / Ran — no
@@ -155,7 +157,9 @@ Output Guidance" below.]
 
 **Needs human review:** [What a person must look at before merging,
 most serious first: unresolved MEDIUM or higher findings, pending
-decisions, one-way doors, gates that are NOT RUN or N/A, any fix
+decisions, one-way doors, gates that are NOT RUN or missing-tool N/A
+(unavailable built-in skill — do not list inapplicable-surface
+`N/A — docs-only diff` rows), any fix
 that changed behavior beyond the request, and every harness file the
 diff changes (agent instruction files at any depth: `AGENTS.md`,
 `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`,
@@ -341,29 +345,49 @@ available, use `node <skill-dir>/scripts/verify-risk-level.js` (or
 level and qualifier alongside the floor rules below (when `node` is
 unavailable, apply the floor rules below directly).
 
-`NOT RUN` means the check exists but didn't run (no repo qa skill, a
-gate that errored or was skipped). `N/A` means a built-in skill isn't
-available in the running Claude Code version. Both are verification
-gaps.
+Distinguish the three non-pass cell values:
+
+- **`NOT RUN`** — the check applies but didn't run (no repo qa/verify
+  skill on a code diff, a gate that errored or was skipped). This is a
+  **verification gap**.
+- **Missing-tool `N/A`** (bare `N/A` or `N/A (unavailable)`) — a built-in
+  skill (`/code-review` or `/security-review`) isn't available in the
+  running Claude Code version on a diff where it applies. This is also a
+  **verification gap**.
+- **Inapplicable-surface `N/A — docs-only diff`** (or
+  `N/A — non-code diff`) — the gate's surface does not exist in a pure
+  docs-only / non-code diff (plain docs/content/media only, excluding
+  code, scripts, build/CI/dependency files, harness/instruction files,
+  and agent/skill prompts; see `commit-push-pr` `ship-mode.md` Step 2).
+  Allowed on `Runtime verification`, `Code review (built-in)`,
+  `Security`, `Security (built-in)`, `Performance`, and `Tests` (only
+  when the repo defines no test command or qa skill) — never on
+  `Code review` or `Docs`. This is **not a verification gap**: it does
+  not trigger verification-gap risk floors and does not go on
+  `Needs human review`.
 
 ### Levels
 
-- **LOW** — Two-way door AND every dimension ran clean: tests pass
-  end-to-end, and every review, security, performance, and docs check
-  (agents and built-in skills alike) ran with no issues found. No
-  `NOT RUN` and no `N/A` rows.
-- **MEDIUM** — Two-way door with minor gaps: a non-critical dimension
-  (docs, performance, runtime verification, one of the two code-review
-  rows while the other ran, or Security (built-in) while Security ran)
-  was `NOT RUN` or `N/A`, or only LOW-severity findings exist
-  and all are listed under Unresolved findings.
+- **LOW** — Two-way door AND every applicable dimension ran clean: no
+  `NOT RUN`, no missing-tool `N/A`, and no findings. On a pure docs-only
+  diff, inapplicable-surface `N/A — docs-only diff` rows do not prevent
+  LOW.
+- **MEDIUM** — Two-way door with minor verification gaps: a non-critical
+  dimension (docs, performance, runtime verification, one of the two
+  code-review rows while the other ran, or Security (built-in) while
+  Security ran) was `NOT RUN` or missing-tool `N/A`, or only
+  LOW-severity findings exist and all are listed under Unresolved
+  findings.
 - **HIGH** — One-way door with clean checks, OR significant verification
-  gaps (tests `NOT RUN`, or Security `NOT RUN` whatever Security
-  (built-in) shows, or neither code-review gate ran), OR unresolved MEDIUM/HIGH-severity findings.
+  gaps (`Tests` `NOT RUN`, or `Security` `NOT RUN` whatever Security
+  (built-in) shows, or neither code-review gate ran — including `Code
+  review` `NOT RUN` when `Code review (built-in)` is `N/A` or
+  `N/A — docs-only diff`), OR unresolved MEDIUM/HIGH-severity findings.
   Qualify the label so reviewers can tell the cause apart:
-  **HIGH (unverified)** when driven by `NOT RUN` / `N/A` gaps or a
-  one-way door with clean checks; **HIGH (findings)** when driven by
-  unresolved findings; **HIGH (findings, unverified)** when both apply.
+  **HIGH (unverified)** when driven by `NOT RUN` / missing-tool `N/A`
+  gaps or a one-way door with clean checks; **HIGH (findings)** when
+  driven by unresolved findings; **HIGH (findings, unverified)** when
+  both apply.
   Check both causes before picking: an introduced MEDIUM or HIGH under
   Unresolved findings adds `findings` even when a gap is what reached
   HIGH first.
@@ -371,22 +395,26 @@ gaps.
   introduced CRITICAL finding of any kind (security, data loss, a core
   path broken for every user), OR a serious performance regression, OR
   the user chose to skip the gates in ship mode. A description with no
-  verification evidence at all (every dimension `NOT RUN`) is
-  **HIGH (unverified)**, not CRITICAL: CRITICAL means a known danger,
-  and "nothing ran" is what the unverified label is for.
+  verification evidence at all (every applicable dimension `NOT RUN` or
+  missing-tool `N/A`) is **HIGH (unverified)**, not CRITICAL: CRITICAL
+  means a known danger, and "nothing ran" is what the unverified label
+  is for.
 
 ### Floors (a floor can only raise the level, never lower it)
 
-- Any dimension `NOT RUN` or `N/A` ⇒ at best MEDIUM (a gap is never LOW)
-- Tests `NOT RUN` ⇒ at best HIGH
-- Security (`security-auditor`) `NOT RUN` ⇒ at best HIGH, even when
+- Any dimension `NOT RUN` or missing-tool `N/A` ⇒ at best MEDIUM (a
+  verification gap is never LOW; inapplicable-surface
+  `N/A — docs-only diff` is not a gap and does not trigger this floor)
+- `Tests` `NOT RUN` ⇒ at best HIGH
+- `Security` (`security-auditor`) `NOT RUN` ⇒ at best HIGH, even when
   Security (built-in) ran. The two aren't interchangeable:
   `/security-review` runs no tools and checks only what the diff
   introduces, so it never covers dependency audits, denial of service,
   rate limiting, or existing issues. Security (built-in) `NOT RUN` or
-  `N/A` while Security ran is a minor gap (at best MEDIUM).
-- Code review and Code review (built-in) both `NOT RUN` or `N/A` ⇒ at
-  best HIGH
+  missing-tool `N/A` while Security ran is a minor gap (at best MEDIUM).
+- Neither code-review gate ran (`Code review` and `Code review (built-in)`
+  both `NOT RUN` or `N/A`, including `Code review` `NOT RUN` with
+  `Code review (built-in)` `N/A — docs-only diff`) ⇒ at best HIGH
 - One-way door ⇒ at best HIGH
 - An introduced CRITICAL finding of any kind, or any CRITICAL security
   finding outside ship mode (untagged, or from a full-scope audit), or
@@ -414,7 +442,8 @@ Verification sources report in different vocabularies. Map them as:
 | `/security-review` | no findings | PASS |
 | `/security-review` | findings | ISSUES (highest triaged severity of introduced findings; existing only → PASS) |
 | `/code-review` / `/security-review` | skill unavailable in this Claude Code version | N/A |
-| any gate | errored, timed out, or skipped | NOT RUN |
+| Runtime verification / `/code-review` / `security-auditor` / `/security-review` / `perf-audit` (and Tests only when the repo defines no test command or qa skill) | inapplicable surface on a pure docs-only / non-code diff | N/A — docs-only diff |
+| any applicable gate | errored, timed out, or skipped | NOT RUN |
 
 `/code-review` reports findings without a severity, and `perf-audit` and
 `doc-sync` use their own labels; ship mode's `finding-triage` agent maps
@@ -475,8 +504,9 @@ likelihood only when the triggering state is shown to be unreachable.
 - When this skill is invoked standalone (outside `/commit-push-pr`), use
   whatever evidence already exists in the session. Mark everything else
   `NOT RUN` (or `N/A` for a built-in skill this Claude Code version
-  doesn't have) and let the floors raise the level. Never claim LOW without
-  evidence for every dimension.
+  doesn't have, or `N/A — docs-only diff` for inapplicable gates on a
+  pure docs-only diff) and let the floors raise the level. Never claim
+  LOW without evidence for every applicable dimension.
 - Reversibility is judged from the diff. These are one-way doors:
   - data migrations
   - deleting data

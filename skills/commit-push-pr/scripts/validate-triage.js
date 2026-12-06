@@ -19,6 +19,17 @@ const BUILTIN_GATES = new Set([
   'Security (built-in)',
 ]);
 
+const INAPPLICABLE_ALLOWED_GATES = new Set([
+  'Code review (built-in)',
+  'Security',
+  'Security (built-in)',
+  'Performance',
+]);
+
+// Must match pr-description/scripts/verify-risk-level.js (checked by sync test)
+const INAPPLICABLE_NA_RE =
+  /^N\/A\s*(?:(?:—|–|--|-)\s*(?:docs-only|non-code)\s+diff(?:\s*\([^)\n]+\))?|\(\s*(?:docs-only|non-code)\s+diff(?:\s*(?:—|–|--|-|;|:|,)\s*[^)\n]+)?\s*\))$/i;
+
 const SOURCE_TO_GATE = {
   'code-reviewer': 'Code review',
   '/code-review': 'Code review (built-in)',
@@ -517,6 +528,10 @@ function validateTriage(markdown, options = {}) {
   for (const gate of REVIEWING_GATES) {
     if (!(gate in verdicts)) continue;
     const rawVerdict = verdicts[gate].trim();
+    const expectedSev = highestByGate[gate] || null;
+    const isInapplicableNA = INAPPLICABLE_NA_RE.test(rawVerdict);
+    const isMissingToolNA =
+      !isInapplicableNA && (rawVerdict === 'N/A' || /^N\/A\s*\([^)]+\)$/.test(rawVerdict));
 
     if (notRunGates.has(gate)) {
       if (!/^NOT RUN\b/.test(rawVerdict)) {
@@ -528,28 +543,54 @@ function validateTriage(markdown, options = {}) {
     }
 
     if (naGates.has(gate)) {
-      if (!BUILTIN_GATES.has(gate)) {
+      if (!INAPPLICABLE_ALLOWED_GATES.has(gate)) {
         mismatches.push(`Gate verdicts: "${gate}" cannot be N/A`);
-      } else if (!/^N\/A\b/.test(rawVerdict)) {
-        mismatches.push(
-          `Gate verdicts: "${gate}" was recorded N/A, but triage wrote "${rawVerdict}"`
-        );
+        continue;
       }
-      continue;
+      // If finding-triage itself raised an introduced finding naming this gate
+      // (e.g. steering text in a doc file naming Security), fall through to the
+      // ISSUES check instead of forcing N/A.
+      if (!expectedSev) {
+        if (BUILTIN_GATES.has(gate)) {
+          if (!isMissingToolNA && !isInapplicableNA) {
+            mismatches.push(
+              `Gate verdicts: "${gate}" was recorded N/A, but triage wrote "${rawVerdict}"`
+            );
+          }
+        } else if (!isInapplicableNA) {
+          if (isMissingToolNA || /^N\/A\b/.test(rawVerdict)) {
+            mismatches.push(
+              `Gate verdicts: "${gate}" cannot use bare N/A (expected "N/A — docs-only diff" for inapplicable surface, or NOT RUN)`
+            );
+          } else {
+            mismatches.push(
+              `Gate verdicts: "${gate}" was recorded N/A, but triage wrote "${rawVerdict}"`
+            );
+          }
+        }
+        continue;
+      }
     }
 
-    const expectedSev = highestByGate[gate] || null;
     const issuesMatch = rawVerdict.match(/^ISSUES\s*\((LOW|MEDIUM|HIGH|CRITICAL)\)$/);
     const isPass = rawVerdict === 'PASS';
     const isNotRun = /^NOT RUN\b/.test(rawVerdict);
-    const isNA = /^N\/A\b/.test(rawVerdict);
 
-    if (isNA && !BUILTIN_GATES.has(gate)) {
-      mismatches.push(`Gate verdicts: "${gate}" cannot be N/A (use NOT RUN)`);
+    if (isInapplicableNA && !INAPPLICABLE_ALLOWED_GATES.has(gate)) {
+      mismatches.push(
+        `Gate verdicts: "${gate}" cannot be N/A — docs-only diff (must run even on docs-only diffs)`
+      );
       continue;
     }
 
-    if (!issuesMatch && !isPass && !isNotRun && !isNA) {
+    if (!isInapplicableNA && /^N\/A\b/.test(rawVerdict) && !BUILTIN_GATES.has(gate)) {
+      mismatches.push(
+        `Gate verdicts: "${gate}" cannot be N/A (use NOT RUN, or "N/A — docs-only diff" when applicable)`
+      );
+      continue;
+    }
+
+    if (!issuesMatch && !isPass && !isNotRun && !isMissingToolNA && !isInapplicableNA) {
       mismatches.push(
         `Gate verdicts: invalid verdict "${rawVerdict}" for "${gate}"`
       );
@@ -630,7 +671,7 @@ function printHelp() {
 Options:
   --triage-file <path>            Path to finding-triage report (use "-" for stdin)
   --not-run "<gate1,gate2>"       Gates recorded NOT RUN that triage must preserve
-  --na "<gate1,gate2>"            Built-in gates recorded N/A that triage must preserve
+  --na "<gate1,gate2>"            Gates recorded N/A (unavailable built-ins or docs-only inapplicable gates) that triage must preserve
   --code-review-candidates <n>    Expected count of /code-review candidates to account for
   --re-triage                     Require ### Resolved section
   --json                          Print JSON output
@@ -685,6 +726,9 @@ if (require.main === module) {
 module.exports = {
   SEVERITY_RANK,
   REVIEWING_GATES,
+  BUILTIN_GATES,
+  INAPPLICABLE_ALLOWED_GATES,
+  INAPPLICABLE_NA_RE,
   SOURCE_TO_GATE,
   SECURITY_SOURCES,
   validateTriage,

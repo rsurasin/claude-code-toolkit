@@ -280,9 +280,13 @@ For each gate: `PASS` when no introduced finding names it as a source;
 otherwise `ISSUES (<highest severity>)` from the introduced findings
 that name it, at each finding's final, triaged severity (after any raise
 or merge), so a row never reads lower than a finding it names. A
-`(finding-triage)` finding counts in the Security row. A gate that
-errored or didn't run is `NOT RUN`; one missing from this Claude Code
-version is `N/A`. Existing findings alone leave a gate at `PASS`.
+`(finding-triage)` finding counts in the Security row (overriding
+`N/A — docs-only diff` if steering text appeared in a doc file). A gate
+that errored or didn't run is `NOT RUN`; a built-in skill missing from
+this Claude Code version is `N/A`; an inapplicable gate skipped on a pure
+docs-only / non-code diff (`Code review (built-in)`, `Security`,
+`Security (built-in)`, `Performance`) keeps `N/A — docs-only diff`.
+Existing findings alone leave a gate at `PASS`.
 
 ### On a re-triage
 
@@ -353,10 +357,10 @@ the reason; mark each change that touches a security finding
 | Gate | Verdict |
 |------|---------|
 | Code review | PASS / ISSUES (<severity>) / NOT RUN |
-| Code review (built-in) | PASS / ISSUES (<severity>) / NOT RUN / N/A |
-| Security | PASS / ISSUES (<severity>) / NOT RUN |
-| Security (built-in) | PASS / ISSUES (<severity>) / NOT RUN / N/A |
-| Performance | PASS / ISSUES (<severity>) / NOT RUN |
+| Code review (built-in) | PASS / ISSUES (<severity>) / NOT RUN / N/A / N/A — docs-only diff |
+| Security | PASS / ISSUES (<severity>) / NOT RUN / N/A — docs-only diff |
+| Security (built-in) | PASS / ISSUES (<severity>) / NOT RUN / N/A / N/A — docs-only diff |
+| Performance | PASS / ISSUES (<severity>) / NOT RUN / N/A — docs-only diff |
 | Docs | PASS / ISSUES (<severity>) / NOT RUN |
 
 ### Gaps

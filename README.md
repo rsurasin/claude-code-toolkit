@@ -61,8 +61,17 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > `finding-triage` agent, not the session that wrote the code, assigns
 > severities, merges duplicates, and separates introduced findings
 > (fixed before the PR) from existing ones (reported or filed).
-> A built-in skill your Claude Code version lacks is recorded `N/A`,
-> which keeps the PR's risk above LOW.
+> A built-in skill your Claude Code version lacks is recorded `N/A`
+> (missing-tool gap), which keeps the PR's risk above LOW and goes on
+> `Needs human review`. On a pure docs-only / non-code diff (excluding
+> code, scripts, build/CI/dependency files, harness/instruction files,
+> and agent/skill prompts), ship mode still runs `code-reviewer`,
+> `doc-sync`, and repo Tests (when defined), and records inapplicable
+> gates (`Runtime verification`, `perf-audit`, `security-auditor`,
+> `/security-review`, `/code-review`, and `Tests` only when no test
+> command is defined) as `N/A — docs-only diff`, which is not a
+> verification gap and does not prevent LOW risk or trigger
+> `Needs human review`.
 
 ---
 
@@ -362,7 +371,11 @@ shows its source, not the page).
 6. Ship: when the feature is complete, "open a PR" — ship mode runs the
    quality gates once over the full branch diff (your repo's qa/verify
    skills, the code review, security, performance, and docs agents, and
-   the built-in `/code-review` and `/security-review` side by side),
+   the built-in `/code-review` and `/security-review` side by side; on a
+   pure docs-only diff — excluding scripts, configs, harness files, and
+   agent/skill prompts — `code-reviewer`, `doc-sync`, and repo Tests
+   still run while inapplicable gates record `N/A — docs-only diff`
+   without raising risk or requiring human review),
    has the `finding-triage` agent grade every reviewer's findings into
    one list, fixes the introduced findings it marks must fix or
    contained (at most two fix rounds, then one cleanup pass for LOW
@@ -449,7 +462,7 @@ claude-code-toolkit/
 │   │   ├── release-mode.md          # Release PR + post-merge closeout (read in release mode)
 │   │   └── scripts/
 │   │       ├── validate-triage.js   # finding-triage output invariant checker
-│   │       ├── ship-context.js      # gh pr create flags & diff inspector (/simplify, harness files, instruction files)
+│   │       ├── ship-context.js      # gh pr create flags & diff inspector (/simplify, gate scope, harness files, instruction files)
 │   │       └── commit-push-pr.test.js # Unit tests for commit-push-pr scripts
 │   ├── dev-tasks/
 │   │   ├── SKILL.md                 # Task-specific cross-session context

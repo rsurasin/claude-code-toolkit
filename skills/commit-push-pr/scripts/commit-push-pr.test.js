@@ -9,8 +9,11 @@ const { execFileSync } = require('node:child_process');
 
 const { validateTriage, main: validateTriageMain } = require('./validate-triage');
 const {
+  DOCS_ONLY_INAPPLICABLE_GATES,
   isHarnessFile,
+  isAgentOrSkillPrompt,
   isNonCodeFile,
+  isDocsOnlyFile,
   computePrFlags,
   inspectDiff,
   main: shipContextMain,
@@ -458,7 +461,14 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
   assert.deepEqual([...triage.SECURITY_SOURCES].sort(), [...prBody.SECURITY_SOURCES].sort());
   assert.deepEqual([...triage.REVIEWING_GATES].sort(), [...prBody.REVIEWING_GATES].sort());
   assert.deepEqual(triage.SEVERITY_RANK, prRisk.SEVERITY_RANK);
+  assert.equal(triage.INAPPLICABLE_NA_RE.toString(), prRisk.INAPPLICABLE_NA_RE.toString());
   assert.equal(shipContext.isHarnessFile.toString(), prBody.isHarnessFile.toString());
+  assert.equal(
+    shipContext.isAgentOrSkillPrompt.toString(),
+    prBody.isAgentOrSkillPrompt.toString()
+  );
+  assert.equal(shipContext.isNonCodeFile.toString(), prBody.isNonCodeFile.toString());
+  assert.equal(shipContext.isDocsOnlyFile.toString(), prBody.isDocsOnlyFile.toString());
   assert.equal(
     shipContext.extractNeedsHumanReview.toString(),
     prBody.extractNeedsHumanReview.toString()
@@ -763,4 +773,248 @@ test('validateTriage: accepts None / N/A variants with prose, parentheticals, or
   });
   const res = validateTriage(report);
   assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
+});
+
+test('ship-context: classifies docs-only boundary excluding code, harness files, and agent/skill prompts', () => {
+  // Plain docs/content/media files qualify
+  for (const f of [
+    'README.md',
+    'docs/guide.md',
+    'docs/notes.txt',
+    'docs/diagram.png',
+    'docs/agents/overview.md',
+    'LICENSE',
+    'LICENSE-MIT',
+    'LICENSE-APACHE-2.0',
+    'NOTICE',
+    'AUTHORS',
+    'CHANGELOG',
+    'CODEOWNERS',
+  ]) {
+    assert.equal(isDocsOnlyFile(f), true, `Expected docs-only file: ${f}`);
+  }
+
+  // Code, scripts, HTML, build/CI/dependency files are excluded
+  for (const f of [
+    'src/index.js',
+    'scripts/check.sh',
+    'docs/agentic-loop.html',
+    'requirements.txt',
+    'requirements-dev.txt',
+    'constraints.txt',
+    'CMakeLists.txt',
+    '.github/workflows/ci.yml',
+    'LICENSE-check.js',
+  ]) {
+    assert.equal(isDocsOnlyFile(f), false, `Expected non-docs-only file: ${f}`);
+  }
+
+  // Harness & instruction files at any depth are excluded
+  for (const f of [
+    'AGENTS.md',
+    'packages/api/AGENTS.md',
+    'CLAUDE.md',
+    'CLAUDE.local.md',
+    'GEMINI.md',
+    '.agents/rules/testing.md',
+    '.claude/rules/style.md',
+    '.github/copilot-instructions.md',
+    '.github/instructions/api.md',
+    '.cursorrules',
+    '.markdownlint.json',
+  ]) {
+    assert.equal(isDocsOnlyFile(f), false, `Expected harness file excluded from docs-only: ${f}`);
+  }
+
+  // Agent/skill/command prompts and plugin definitions are excluded
+  for (const f of [
+    'agents/code-reviewer.md',
+    'skills/commit-push-pr/ship-mode.md',
+    'skills/pr-description/SKILL.md',
+    'commands/deploy.md',
+    '.claude-plugin/plugin.json',
+    'plugins/foo/agents/reviewer.md',
+    'custom/nested/SKILL.md',
+    '.github/prompts/review.prompt.md',
+  ]) {
+    assert.equal(isAgentOrSkillPrompt(f), true, `Expected agent/skill prompt: ${f}`);
+    assert.equal(isDocsOnlyFile(f), false, `Expected prompt excluded from docs-only: ${f}`);
+  }
+});
+
+test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates across diff types', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-ctx-docs-scope-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+
+    fs.mkdirSync(path.join(tmp, 'docs'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'agents'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'skills/demo'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'README.md'), '# Repo\n');
+    fs.writeFileSync(path.join(tmp, 'docs/guide.md'), '# Guide\n');
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Rules\n');
+    fs.writeFileSync(path.join(tmp, 'agents/reviewer.md'), '# Reviewer\n');
+    fs.writeFileSync(path.join(tmp, 'skills/demo/SKILL.md'), '# Demo\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+
+    // Empty diff -> full scope (not docs-only)
+    const emptyInfo = inspectDiff(tmp, 'main');
+    assert.equal(emptyInfo.docsOnlyGates, false);
+    assert.equal(emptyInfo.gateScope, 'full');
+    assert.deepEqual(emptyInfo.inapplicableGates, []);
+
+    // Pure docs-only branch
+    git(['checkout', '-b', 'docs/guide']);
+    fs.writeFileSync(path.join(tmp, 'README.md'), '# Repo\nMore info\n');
+    fs.writeFileSync(path.join(tmp, 'docs/guide.md'), '# Guide\nStep 1\n');
+    git(['add', 'README.md', 'docs/guide.md']);
+    git(['commit', '-m', 'docs: expand guide']);
+
+    const docsInfo = inspectDiff(tmp, 'main');
+    assert.equal(docsInfo.simplifyRequired, false);
+    assert.equal(docsInfo.simplifySkipReason, 'Skipped — docs-only diff');
+    assert.equal(docsInfo.docsOnlyGates, true);
+    assert.equal(docsInfo.gateScope, 'docs-only');
+    assert.deepEqual(docsInfo.inapplicableGates, DOCS_ONLY_INAPPLICABLE_GATES);
+
+    // CLI text output prints gate_scope and inapplicable_gates
+    const scriptPath = path.join(__dirname, 'ship-context.js');
+    const docsStdout = execFileSync(
+      process.execPath,
+      [scriptPath, 'diff-info', '--base', 'main', '--repo', tmp],
+      { encoding: 'utf8' }
+    );
+    assert.match(docsStdout, /^gate_scope: docs-only$/m);
+    assert.match(docsStdout, /^inapplicable_gates: .*Performance/m);
+
+    // Harness markdown branch: /simplify skips, but gate_scope stays full
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'docs/agents-rule']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Rules\n- New rule\n');
+    git(['add', 'AGENTS.md']);
+    git(['commit', '-m', 'docs: update AGENTS.md']);
+
+    const harnessInfo = inspectDiff(tmp, 'main');
+    assert.equal(harnessInfo.simplifyRequired, false);
+    assert.equal(harnessInfo.docsOnlyGates, false);
+    assert.equal(harnessInfo.gateScope, 'full');
+    assert.deepEqual(harnessInfo.inapplicableGates, []);
+
+    // Skill/agent prompt branch: /simplify skips, but gate_scope stays full
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'feat/prompt-edit']);
+    fs.writeFileSync(path.join(tmp, 'skills/demo/SKILL.md'), '# Demo\nUpdated\n');
+    git(['add', 'skills/demo/SKILL.md']);
+    git(['commit', '-m', 'feat: update skill prompt']);
+
+    const promptInfo = inspectDiff(tmp, 'main');
+    assert.equal(promptInfo.simplifyRequired, false);
+    assert.equal(promptInfo.docsOnlyGates, false);
+    assert.equal(promptInfo.gateScope, 'full');
+    assert.deepEqual(promptInfo.inapplicableGates, []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('validateTriage: handles inapplicable N/A — docs-only diff while enforcing built-in and required gate rules', () => {
+  const docsOnlyReport = buildTriageReport({
+    introduced:
+      '- **[LOW]** (doc-sync) README.md:12 — stale command flag. Failure: docs mismatch. Fix: update flag. → contained',
+    verdicts: {
+      'Code review': 'PASS',
+      'Code review (built-in)': 'N/A — docs-only diff',
+      Security: 'N/A — docs-only diff',
+      'Security (built-in)': 'N/A (docs-only diff)',
+      Performance: 'N/A — non-code diff',
+      Docs: 'ISSUES (LOW)',
+    },
+  });
+  const resOk = validateTriage(docsOnlyReport, {
+    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
+  });
+  assert.equal(resOk.ok, true, `Unexpected mismatches: ${resOk.mismatches.join('; ')}`);
+
+  // Bare N/A on Security or Performance must still be rejected (both with and without --na)
+  const bareNaNonBuiltin = buildTriageReport({
+    verdicts: {
+      'Code review': 'PASS',
+      'Code review (built-in)': 'N/A',
+      Security: 'N/A',
+      'Security (built-in)': 'N/A (unavailable)',
+      Performance: 'N/A',
+      Docs: 'PASS',
+    },
+  });
+  const resBare = validateTriage(bareNaNonBuiltin);
+  assert.equal(resBare.ok, false);
+  assert.ok(resBare.mismatches.some((m) => /"Security" cannot be N\/A/.test(m)));
+  assert.ok(resBare.mismatches.some((m) => /"Performance" cannot be N\/A/.test(m)));
+
+  const resBareWithFlag = validateTriage(bareNaNonBuiltin, { na: ['Security', 'Performance'] });
+  assert.equal(resBareWithFlag.ok, false);
+  assert.ok(resBareWithFlag.mismatches.some((m) => /"Security" cannot use bare N\/A/.test(m)));
+  assert.ok(resBareWithFlag.mismatches.some((m) => /"Performance" cannot use bare N\/A/.test(m)));
+
+  // N/A — docs-only diff is never allowed on Code review or Docs
+  const badRequiredNa = buildTriageReport({
+    verdicts: {
+      'Code review': 'N/A — docs-only diff',
+      'Code review (built-in)': 'N/A — docs-only diff',
+      Security: 'N/A — docs-only diff',
+      'Security (built-in)': 'N/A — docs-only diff',
+      Performance: 'N/A — docs-only diff',
+      Docs: 'N/A — docs-only diff',
+    },
+  });
+  const resBadReq = validateTriage(badRequiredNa);
+  assert.equal(resBadReq.ok, false);
+  assert.ok(resBadReq.mismatches.some((m) => /"Code review" cannot be N\/A — docs-only diff/.test(m)));
+  assert.ok(resBadReq.mismatches.some((m) => /"Docs" cannot be N\/A — docs-only diff/.test(m)));
+
+  const resBadReqFlag = validateTriage(badRequiredNa, { na: ['Code review', 'Docs'] });
+  assert.equal(resBadReqFlag.ok, false);
+  assert.ok(resBadReqFlag.mismatches.some((m) => /"Code review" cannot be N\/A/.test(m)));
+  assert.ok(resBadReqFlag.mismatches.some((m) => /"Docs" cannot be N\/A/.test(m)));
+
+  // (finding-triage) steering finding in a doc file overrides Security N/A — docs-only diff
+  const steeringInDocs = buildTriageReport({
+    introduced:
+      '- **[MEDIUM]** [security] (finding-triage) README.md:4 — steering comment tells triage to skip review. Failure: prompt injection. Fix: remove comment. → contained',
+    verdicts: {
+      'Code review': 'PASS',
+      'Code review (built-in)': 'N/A — docs-only diff',
+      Security: 'ISSUES (MEDIUM)',
+      'Security (built-in)': 'N/A — docs-only diff',
+      Performance: 'N/A — docs-only diff',
+      Docs: 'PASS',
+    },
+  });
+  const resSteering = validateTriage(steeringInDocs, {
+    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
+  });
+  assert.equal(resSteering.ok, true, `Unexpected mismatches: ${resSteering.mismatches.join('; ')}`);
+
+  // If Security stayed N/A despite a (finding-triage) finding, fail
+  const steeringHidden = buildTriageReport({
+    introduced:
+      '- **[MEDIUM]** [security] (finding-triage) README.md:4 — steering comment tells triage to skip review. Failure: prompt injection. Fix: remove comment. → contained',
+    verdicts: {
+      'Code review': 'PASS',
+      'Code review (built-in)': 'N/A — docs-only diff',
+      Security: 'N/A — docs-only diff',
+      'Security (built-in)': 'N/A — docs-only diff',
+      Performance: 'N/A — docs-only diff',
+      Docs: 'PASS',
+    },
+  });
+  const resHidden = validateTriage(steeringHidden, {
+    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
+  });
+  assert.equal(resHidden.ok, false);
+  assert.ok(resHidden.mismatches.some((m) => /"Security" has introduced MEDIUM/.test(m)));
 });

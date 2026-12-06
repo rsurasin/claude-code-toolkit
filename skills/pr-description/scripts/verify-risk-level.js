@@ -19,6 +19,20 @@ const BUILTIN_DIMENSIONS = new Set([
   'Security (built-in)',
 ]);
 
+const INAPPLICABLE_ALLOWED_DIMENSIONS = new Set([
+  'Tests',
+  'Runtime verification',
+  'Code review (built-in)',
+  'Security',
+  'Security (built-in)',
+  'Performance',
+]);
+
+// Matches inapplicable-surface N/A on pure docs-only / non-code diffs:
+// e.g. "N/A — docs-only diff", "N/A (docs-only diff)", "N/A - non-code diff"
+const INAPPLICABLE_NA_RE =
+  /^N\/A\s*(?:(?:—|–|--|-)\s*(?:docs-only|non-code)\s+diff(?:\s*\([^)\n]+\))?|\(\s*(?:docs-only|non-code)\s+diff(?:\s*(?:—|–|--|-|;|:|,)\s*[^)\n]+)?\s*\))$/i;
+
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const SEVERITY_RANK = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
 
@@ -42,7 +56,9 @@ const VALID_RISK_LEVELS = new Set([
 
 /**
  * Parse a normalized gate result string.
- * Allowed: PASS, NOT RUN, N/A (built-in only), ISSUES (LOW|MEDIUM|HIGH|CRITICAL).
+ * Allowed: PASS, NOT RUN, N/A (missing-tool, built-in only),
+ * N/A — docs-only diff / N/A — non-code diff (inapplicable surface,
+ * INAPPLICABLE_ALLOWED_DIMENSIONS only), ISSUES (LOW|MEDIUM|HIGH|CRITICAL).
  */
 function parseResult(raw, dimension) {
   if (typeof raw !== 'string') {
@@ -50,32 +66,54 @@ function parseResult(raw, dimension) {
   }
   const trimmed = raw.trim();
   if (trimmed === 'PASS') {
-    return { valid: true, status: 'PASS', severity: null, raw: trimmed };
+    return { valid: true, status: 'PASS', inapplicable: false, severity: null, raw: trimmed };
   }
   if (trimmed === 'NOT RUN' || /^NOT RUN\s*\([^)]+\)$/.test(trimmed)) {
-    return { valid: true, status: 'NOT RUN', severity: null, raw: trimmed };
+    return { valid: true, status: 'NOT RUN', inapplicable: false, severity: null, raw: trimmed };
+  }
+  if (INAPPLICABLE_NA_RE.test(trimmed)) {
+    if (!INAPPLICABLE_ALLOWED_DIMENSIONS.has(dimension)) {
+      return {
+        valid: false,
+        error: `"${dimension}" cannot be N/A — docs-only diff (must run even on docs-only diffs)`,
+      };
+    }
+    return {
+      valid: true,
+      status: 'N/A',
+      inapplicable: true,
+      severity: null,
+      raw: trimmed,
+    };
   }
   if (trimmed === 'N/A' || /^N\/A\s*\([^)]+\)$/.test(trimmed)) {
     if (!BUILTIN_DIMENSIONS.has(dimension)) {
       return {
         valid: false,
-        error: `"${dimension}" cannot be N/A (only built-in gates allow N/A; use NOT RUN)`,
+        error: `"${dimension}" cannot be N/A (only built-in gates allow missing-tool N/A; use NOT RUN, or N/A — docs-only diff when applicable)`,
       };
     }
-    return { valid: true, status: 'N/A', severity: null, raw: trimmed };
+    return {
+      valid: true,
+      status: 'N/A',
+      inapplicable: false,
+      severity: null,
+      raw: trimmed,
+    };
   }
   const issuesMatch = trimmed.match(/^ISSUES\s*\((LOW|MEDIUM|HIGH|CRITICAL)\)$/);
   if (issuesMatch) {
     return {
       valid: true,
       status: 'ISSUES',
+      inapplicable: false,
       severity: issuesMatch[1],
       raw: trimmed,
     };
   }
   return {
     valid: false,
-    error: `Invalid result for "${dimension}" (expected PASS, ISSUES (LOW|MEDIUM|HIGH|CRITICAL), NOT RUN${BUILTIN_DIMENSIONS.has(dimension) ? ', or N/A' : ''})`,
+    error: `Invalid result for "${dimension}" (expected PASS, ISSUES (LOW|MEDIUM|HIGH|CRITICAL), NOT RUN${BUILTIN_DIMENSIONS.has(dimension) ? ', N/A' : ''}${INAPPLICABLE_ALLOWED_DIMENSIONS.has(dimension) ? ', or N/A — docs-only diff' : ''})`,
   };
 }
 
@@ -140,14 +178,21 @@ function computeRiskLevel(input) {
     return { ok: false, level: null, floors: [], errors };
   }
 
-  const isGap = (dim) => parsed[dim].status === 'NOT RUN' || parsed[dim].status === 'N/A';
+  const isInapplicable = (dim) =>
+    parsed[dim].status === 'N/A' && Boolean(parsed[dim].inapplicable);
+  const isGap = (dim) =>
+    parsed[dim].status === 'NOT RUN' ||
+    (parsed[dim].status === 'N/A' && !parsed[dim].inapplicable);
+  const ran = (dim) =>
+    parsed[dim].status === 'PASS' || parsed[dim].status === 'ISSUES';
 
   const gapDims = DIMENSIONS.filter(isGap);
+  const applicableDims = DIMENSIONS.filter((d) => !isInapplicable(d));
   const anyGap = gapDims.length > 0;
-  const allNoEvidence = DIMENSIONS.every(isGap);
+  const allNoEvidence = applicableDims.length > 0 && applicableDims.every(isGap);
   const testsGap = isGap('Tests');
   const securityGap = isGap('Security');
-  const bothCodeReviewsGap = isGap('Code review') && isGap('Code review (built-in)');
+  const bothCodeReviewsGap = !ran('Code review') && !ran('Code review (built-in)');
   const significantGap = testsGap || securityGap || bothCodeReviewsGap;
 
   const extraSevs = (input.unresolvedSeverities || [])
@@ -527,6 +572,8 @@ if (require.main === module) {
 module.exports = {
   DIMENSIONS,
   BUILTIN_DIMENSIONS,
+  INAPPLICABLE_ALLOWED_DIMENSIONS,
+  INAPPLICABLE_NA_RE,
   SEVERITIES,
   SEVERITY_RANK,
   VALID_RISK_LEVELS,

@@ -172,6 +172,41 @@ const REQUIRED_SECTIONS = [
   'Checklist',
 ];
 
+// Non-code extensions/basenames matching ship-context.js (checked by sync test)
+const NON_CODE_EXTS = new Set([
+  '.md',
+  '.mdx',
+  '.txt',
+  '.rst',
+  '.adoc',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.svg',
+  '.webp',
+  '.ico',
+  '.pdf',
+  '.mp4',
+  '.mov',
+  '.webm',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.eot',
+  '.otf',
+]);
+
+const NON_CODE_BASENAMES = new Set([
+  'LICENSE',
+  'LICENSE.txt',
+  'LICENSE.md',
+  'NOTICE',
+  'AUTHORS',
+  'CHANGELOG',
+  'CODEOWNERS',
+]);
+
 /**
  * Determine whether a repo-relative file path is a harness file per
  * pr-description / ship-mode Step 5.
@@ -247,6 +282,61 @@ function isHarnessFile(relPath) {
   }
 
   return false;
+}
+
+function isAgentOrSkillPrompt(relPath) {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  const base = path.posix.basename(norm);
+
+  // Plugin manifests and metadata at any depth
+  if (/(?:^|\/)\.claude-plugin\//.test(norm)) {
+    return true;
+  }
+
+  // Skill definitions at any depth
+  if (base === 'SKILL.md') {
+    return true;
+  }
+
+  // Top-level or plugin-scoped agent, skill, and command definition dirs
+  if (
+    /^(?:agents|skills|commands)\//.test(norm) ||
+    /^plugins\/[^/]+\/(?:agents|skills|commands)\//.test(norm)
+  ) {
+    return true;
+  }
+
+  // GitHub Copilot agent/prompt/skill definitions
+  if (/^\.github\/(?:agents|prompts|skills)\//.test(norm)) {
+    return true;
+  }
+
+  return false;
+}
+
+function isNonCodeFile(relPath) {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  const base = path.posix.basename(norm);
+  // Build/CI/dependency manifests are code even if yaml/json/txt
+  if (norm.startsWith('.github/workflows/')) return false;
+  if (
+    base === 'CMakeLists.txt' ||
+    /^(?:requirements|constraints)(?:[-_.].+)?\.txt$/i.test(base)
+  ) {
+    return false;
+  }
+  if (
+    NON_CODE_BASENAMES.has(base) ||
+    /^LICENSE(?:-[A-Za-z0-9_-]+(?:\.\d+)*)?(?:\.(?:txt|md|rst|adoc))?$/i.test(base)
+  ) {
+    return true;
+  }
+  const ext = path.posix.extname(base).toLowerCase();
+  return NON_CODE_EXTS.has(ext);
+}
+
+function isDocsOnlyFile(relPath) {
+  return isNonCodeFile(relPath) && !isHarnessFile(relPath) && !isAgentOrSkillPrompt(relPath);
 }
 
 /**
@@ -811,7 +901,9 @@ function extractNeedsHumanReview(markdown) {
 function formatNormalizedGateResult(raw, dim) {
   const parsed = parseResult(raw, dim);
   if (!parsed.valid) return 'invalid';
-  return parsed.status === 'ISSUES' ? `ISSUES (${parsed.severity})` : parsed.status;
+  if (parsed.status === 'ISSUES') return `ISSUES (${parsed.severity})`;
+  if (parsed.status === 'N/A' && parsed.inapplicable) return 'N/A — docs-only diff';
+  return parsed.status;
 }
 
 function mentionsHarnessFile(text, filePath) {
@@ -823,9 +915,9 @@ function mentionsHarnessFile(text, filePath) {
 }
 
 /**
- * Get changed harness files from git diff <base>...<head>.
+ * Get changed files from git diff <base>...<head>.
  */
-function getChangedHarnessFiles(repoDir, baseBranch, headRef = 'HEAD') {
+function getChangedFiles(repoDir, baseBranch, headRef = 'HEAD') {
   if (!baseBranch) return [];
   const targetHead = headRef || 'HEAD';
   const out = execFileSync(
@@ -840,10 +932,14 @@ function getChangedHarnessFiles(repoDir, baseBranch, headRef = 'HEAD') {
     ],
     { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
-  return out
-    .split('\0')
-    .filter(Boolean)
-    .filter(isHarnessFile);
+  return out.split('\0').filter(Boolean);
+}
+
+/**
+ * Get changed harness files from git diff <base>...<head>.
+ */
+function getChangedHarnessFiles(repoDir, baseBranch, headRef = 'HEAD') {
+  return getChangedFiles(repoDir, baseBranch, headRef).filter(isHarnessFile);
 }
 
 /**
@@ -996,7 +1092,7 @@ function checkPrBody(markdown, options = {}) {
     for (const dim of DIMENSIONS) {
       const parsed = parseResult(riskParsed.gates[dim] || '', dim);
       if (!parsed.valid) continue;
-      if (parsed.status === 'NOT RUN' || parsed.status === 'N/A') {
+      if (parsed.status === 'NOT RUN' || (parsed.status === 'N/A' && !parsed.inapplicable)) {
         needsHumanReasons.push(`gate "${dim}" is ${parsed.status}`);
       } else if (dim === 'Tests' && parsed.status === 'ISSUES') {
         needsHumanReasons.push(`Tests gate is ISSUES (${parsed.severity})`);
@@ -1033,7 +1129,7 @@ function checkPrBody(markdown, options = {}) {
     needsHumanReasons.push('existing critical security issue');
   }
 
-  // Changed harness files check (when --base is supplied)
+  // Changed harness files & docs-only gate scope check (when --base is supplied)
   let changedHarnessFiles = [];
   if (options.baseBranch) {
     if (!repoDir) {
@@ -1041,14 +1137,30 @@ function checkPrBody(markdown, options = {}) {
         `Could not diff against base "${options.baseBranch}": repository directory is unavailable`
       );
     } else {
+      let changedFiles = null;
       try {
-        changedHarnessFiles = getChangedHarnessFiles(
+        changedFiles = getChangedFiles(
           repoDir,
           options.baseBranch,
           options.headRef
         );
       } catch (err) {
         errors.push(`Could not diff against base "${options.baseBranch}": ${err.message}`);
+      }
+      if (changedFiles !== null) {
+        changedHarnessFiles = changedFiles.filter(isHarnessFile);
+        const isDocsOnlyDiff =
+          changedFiles.length > 0 && changedFiles.every(isDocsOnlyFile);
+        if (!isDocsOnlyDiff) {
+          for (const dim of DIMENSIONS) {
+            const parsed = parseResult(riskParsed.gates[dim] || '', dim);
+            if (parsed.valid && parsed.status === 'N/A' && parsed.inapplicable) {
+              errors.push(
+                `Gate "${dim}" cannot use inapplicable N/A (docs-only/non-code diff): diff against "${options.baseBranch}" is not a docs-only diff`
+              );
+            }
+          }
+        }
       }
     }
     for (const hf of changedHarnessFiles) {
@@ -1196,6 +1308,9 @@ module.exports = {
   REVIEWING_GATES,
   SECURITY_SOURCES,
   isHarnessFile,
+  isAgentOrSkillPrompt,
+  isNonCodeFile,
+  isDocsOnlyFile,
   resolveRepoRoot,
   findEnvFiles,
   extractEnvSecrets,

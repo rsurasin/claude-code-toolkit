@@ -61,7 +61,10 @@ each round:
    `code-reviewer` and `security-auditor`, whether or not they raised
    one of those findings, so every fix commit gets a code read and a
    security read (a fix for a non-security finding can still open a
-   security hole). A gate that is neither is not re-run. Each re-run
+   security hole). While the full diff stays within Step 2's docs-only
+   gate scope, skip `security-auditor` and `Runtime verification` (and
+   `Tests` if the repo defines none); if a fix commit touches any file
+   outside that boundary, run the full gate set. A gate that is neither is not re-run. Each re-run
    still passes `<base>...HEAD` as its range and reference point (so an
    incomplete fix stays `introduced`, and `/code-review`'s range check
    holds); the fix commits' files and the flagged locations are its
@@ -107,7 +110,9 @@ ran, if any introduced LOW marked **contained** is still open:
 2. Re-run Tests and runtime verification. If a test fails, revert the
    cleanup commit that broke it
 3. **Closing review.** No commit ships unreviewed: dispatch
-   `code-reviewer` and `security-auditor` once more, each told to
+   `code-reviewer` and `security-auditor` once more (skip
+   `security-auditor` while the branch diff including cleanup commits
+   stays within Step 2's docs-only gate scope), each told to
    review only what the cleanup commits changed
    (`git diff <commit before the cleanup pass>..HEAD`) and to report
    only defects those changes introduce. Don't re-run the other gates
