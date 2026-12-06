@@ -489,10 +489,10 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
         <dt>code-reviewer</dt><dd>Multi-axis branch review with severities and introduced/existing tags</dd>
         <dt>security-auditor</dt><dd>Security audit plus the scanners you have installed</dd>
         <dt>finding-triage</dt><dd>Grades every gate's findings cold; dispatched by ship and release mode</dd>
-        <dt>perf-audit</dt><dd>Startup, rendering, queries, bundle size, memory, concurrency</dd>
+        <dt>perf-audit</dt><dd>Startup, rendering, queries, event-loop blocking, bundle size, memory, concurrency; scoped to the branch diff in ship mode</dd>
         <dt>doc-sync</dt><dd>Docs against code; report-only in gate mode</dd>
         <dt>agent-sync</dt><dd>Every harness's instruction files against the code</dd>
-        <dt>debugger</dt><dd>Hypothesis-driven investigation, read-only</dd>
+        <dt>debugger</dt><dd>Hypothesis-driven investigation, read-only; can search the web for error messages and known issues</dd>
         <dt>cross-repo-audit</dt><dd>Contract and doc drift between two repos</dd>
       </dl>
     </div>

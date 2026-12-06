@@ -12,12 +12,12 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 
 | Agent | What It Does |
 |-------|--------------|
-| `code-reviewer` | Parallel multi-axis review of the branch diff — bugs, change impact (removed behavior, callers), security, performance, design and conventions — with a verification pass, defined severities, and introduced/existing tags |
+| `code-reviewer` | Parallel multi-axis review of the branch diff — bugs, change impact (removed behavior, callers), security, performance, design and conventions — with a verification pass, defined severities, and introduced/existing tags; callers (ship mode) may skip axes already covered by dedicated agents, and the report names any skipped axes |
 | `security-auditor` | Deep OWASP-aligned security audit with language-aware vulnerability detection, installed-tool scanning, and confidence-scored false-positive filtering |
 | `finding-triage` | Dispatched by ship and release mode (or on explicit request). Grades every gate's findings cold, so the author never grades its own work — severities on one scale, `/code-review` candidates verified, duplicates merged, introduced/existing tags, the fix-loop decision, the contained / not-contained call measured against the issue, not the diff, and each gate's verdict |
-| `debugger` | Systematic hypothesis-driven bug investigation |
-| `perf-audit` | Runtime perf: startup time, re-renders, N+1 queries, bundle size, memory, concurrency |
-| `doc-sync` | Audits docs against code, fixes documentation drift |
+| `debugger` | Systematic hypothesis-driven bug investigation (read-only; can search the web for error messages and known issues) |
+| `perf-audit` | Runtime perf of the codebase or a branch diff: startup time, re-renders, N+1 queries, event-loop blocking, bundle size, memory, concurrency, with introduced/existing tags |
+| `doc-sync` | Audits docs against code and fixes documentation drift; in ship-mode gate mode it is report-only and scoped to the branch diff |
 | `agent-sync` | Audits every agent harness's instruction files (`AGENTS.md`, `.agents/rules/`, `CLAUDE.md`, `.claude/` rules, Gemini, Cursor, Copilot) against the codebase, reports where they contradict each other, and checks the `AGENTS.md` / `.agents/rules` setup (files that hide `AGENTS.md` from Claude Code, an unlinked `.claude/rules`, rules Antigravity drops) |
 | `cross-repo-audit` | Compares two related repos for contract breaks and doc conflicts |
 
