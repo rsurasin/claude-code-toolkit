@@ -209,3 +209,95 @@ test('dev-tasks main(): CLI entry point covers status, map-prs, folder-path, and
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('mapPrsToFolders: parses "#N" strings and gh objects in closesIssues and skips cross-repo refs', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-tasks-issues-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['remote', 'add', 'origin', 'https://github.com/myorg/myrepo.git']);
+
+    const f12 = path.join(tmp, '.claude/dev/features/2026-10-04-gh-12-local-item');
+    const f31 = path.join(tmp, '.claude/dev/features/2026-10-05-gh-31-reset');
+    const f42 = path.join(tmp, '.claude/dev/fixes/2026-10-06-gh-42-timeout');
+    for (const dir of [f12, f31, f42]) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'plan.md'), '# Plan\n');
+      fs.writeFileSync(path.join(dir, 'context.md'), '## Session Log\n');
+      fs.writeFileSync(path.join(dir, 'tasks.md'), 'Status: merged to dev (1234abc), not released\n');
+    }
+
+    const res = mapPrsToFolders(
+      tmp,
+      [
+        { number: 101, title: 'Reset', headRefName: 'feat/reset', closesIssues: ['#31'] },
+        {
+          number: 102,
+          title: 'Timeout',
+          headRefName: 'fix/timeout',
+          closesIssues: [{ number: 42, repository: { owner: { login: 'myorg' }, name: 'myrepo' } }],
+        },
+        {
+          number: 103,
+          title: 'Cross-repo string',
+          headRefName: 'feat/xrepo-str',
+          closesIssues: ['other/lib#12'],
+        },
+        {
+          number: 104,
+          title: 'Cross-repo object',
+          headRefName: 'feat/xrepo-obj',
+          closesIssues: [{ number: 12, repository: { nameWithOwner: 'other/lib' } }],
+        },
+      ],
+      'dev'
+    );
+
+    assert.equal(res.mapped.length, 2);
+    assert.equal(res.mapped[0].prNumber, 101);
+    assert.match(res.mapped[0].folder, /gh-31-reset/);
+    assert.equal(res.mapped[1].prNumber, 102);
+    assert.match(res.mapped[1].folder, /gh-42-timeout/);
+    assert.deepEqual(
+      res.unmappedPrs.map((p) => p.number),
+      [103, 104]
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('scanDevTasks & status CLI: falls back to main checkout .claude/dev/ from a linked git worktree', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-tasks-worktree-'));
+  const mainRepo = path.join(tmp, 'main-repo');
+  const worktreeDir = path.join(tmp, 'linked-wt');
+  try {
+    fs.mkdirSync(mainRepo, { recursive: true });
+    const git = (args, cwd = mainRepo) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(mainRepo, '.gitignore'), '.claude/dev/\n');
+    fs.writeFileSync(path.join(mainRepo, 'README.md'), '# Repo\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+    git(['worktree', 'add', '-b', 'feat/wt-test', worktreeDir]);
+
+    // Gitignored .claude/dev/ exists only in mainRepo, NOT in worktreeDir
+    const f1 = path.join(mainRepo, '.claude/dev/features/2026-12-05-gh-34-scripts');
+    fs.mkdirSync(f1, { recursive: true });
+    fs.writeFileSync(path.join(f1, 'plan.md'), '# Plan\n');
+    fs.writeFileSync(path.join(f1, 'context.md'), '## Session Log\n');
+    fs.writeFileSync(path.join(f1, 'tasks.md'), 'Status: PR open (#38)\n');
+
+    const scan = scanDevTasks(worktreeDir);
+    assert.equal(scan.exists, true);
+    assert.equal(scan.gitignored, true);
+    assert.equal(scan.folders.length, 1);
+    assert.equal(scan.folders[0].issueNumber, 34);
+
+    assert.equal(devTasksMain(['status', '--repo', worktreeDir]), 0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

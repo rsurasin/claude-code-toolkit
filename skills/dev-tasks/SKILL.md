@@ -324,7 +324,9 @@ pending release work:
   `## Release Steps`, and reports each folder's pending `release PR open
   (#N)`). If `node` is unavailable, find open and unreleased folders with
   `grep -rE --include=tasks.md '^Status: (PR open|merged to)' .claude/dev/`
-  and read each `merged to` folder's pending release PR with
+  and read each `merged to` folder's pending release PR — the most recent
+  `release PR open (#N)` in its Session Log with no matching
+  `release PR closed (#N)` after it — with
   `grep -oE 'release PR (open|closed) \(#[0-9]+\)' <folder>/context.md`.
 - List every folder whose status is still `merged to <base> (<sha>), not
   released`, with its base branch and open release steps, so work waiting
@@ -392,7 +394,10 @@ side of the release; the PR side lives in that skill.
 1. **Map each PR in the release to its folder** using the bundled
    script in this skill's directory when `node` is available (pass a
    JSON array of `{ number, title, headRefName, closesIssues }` objects
-   via `--prs-json <file|-> --integration <branch>`):
+   via `--prs-json <file|-> --integration <branch>`, where `closesIssues`
+   elements are same-repo integers like `31`, `"#31"` strings, or `gh`
+   `{ number }` objects — cross-repo refs like `"other/lib#12"` are
+   skipped):
 
    ```bash
    node <skill-dir>/scripts/dev-tasks.js map-prs --prs-json <file> --integration <branch>

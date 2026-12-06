@@ -26,6 +26,32 @@ const STATUS_PATTERNS = [
   },
 ];
 
+function getMainCheckoutForWorktree(dir) {
+  try {
+    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: dir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    const rawCommon = execFileSync('git', ['rev-parse', '--git-common-dir'], {
+      cwd: dir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    if (!rawCommon) return null;
+    const commonDir = path.resolve(dir, rawCommon);
+    if (path.basename(commonDir) === '.git') {
+      const mainCheckout = path.dirname(commonDir);
+      if (mainCheckout && mainCheckout !== top && fs.existsSync(mainCheckout)) {
+        return mainCheckout;
+      }
+    }
+  } catch {
+    // Not a git worktree or git unavailable
+  }
+  return null;
+}
+
 function resolveRepoRoot(explicitRepoDir) {
   const startDir = explicitRepoDir ? path.resolve(explicitRepoDir) : process.cwd();
   if (explicitRepoDir) {
@@ -39,7 +65,15 @@ function resolveRepoRoot(explicitRepoDir) {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
-    if (top) return top;
+    if (top) {
+      if (!fs.existsSync(path.join(top, '.claude', 'dev'))) {
+        const mainCheckout = getMainCheckoutForWorktree(top);
+        if (mainCheckout && fs.existsSync(path.join(mainCheckout, '.claude', 'dev'))) {
+          return mainCheckout;
+        }
+      }
+      return top;
+    }
   } catch {
     // Allow non-git directories when scanning local task folders
   }
@@ -178,10 +212,20 @@ function isGitignoredDevTasks(repoDir) {
 
 /**
  * Scan .claude/dev/ (both category layout and legacy flat layout).
+ * Falls back to the main checkout via --git-common-dir when invoked from a
+ * linked git worktree whose own checkout has no .claude/dev/ directory.
  */
 function scanDevTasks(repoDir) {
-  const devRoot = path.join(repoDir, '.claude', 'dev');
-  const gitignored = isGitignoredDevTasks(repoDir);
+  let effectiveDir = repoDir;
+  let devRoot = path.join(effectiveDir, '.claude', 'dev');
+  if (!fs.existsSync(devRoot)) {
+    const mainCheckout = getMainCheckoutForWorktree(effectiveDir);
+    if (mainCheckout && fs.existsSync(path.join(mainCheckout, '.claude', 'dev'))) {
+      effectiveDir = mainCheckout;
+      devRoot = path.join(effectiveDir, '.claude', 'dev');
+    }
+  }
+  const gitignored = isGitignoredDevTasks(effectiveDir);
   if (!fs.existsSync(devRoot)) {
     return { exists: false, gitignored, folders: [] };
   }
@@ -212,7 +256,7 @@ function scanDevTasks(repoDir) {
 
   const folders = [];
   for (const dir of candidateDirs) {
-    const relPath = path.relative(repoDir, dir.absPath).replace(/\\/g, '/');
+    const relPath = path.relative(effectiveDir, dir.absPath).replace(/\\/g, '/');
     const tasksPath = path.join(dir.absPath, 'tasks.md');
     const contextPath = path.join(dir.absPath, 'context.md');
     const planPath = path.join(dir.absPath, 'plan.md');
@@ -253,6 +297,63 @@ function scanDevTasks(repoDir) {
   return { exists: true, gitignored, folders };
 }
 
+function getRepoOriginSlug(repoDir) {
+  try {
+    const url = execFileSync('git', ['remote', 'get-url', 'origin'], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    const m = url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/i);
+    return m ? m[1].toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseSameRepoIssueNumber(entry, currentRepoSlug) {
+  if (typeof entry === 'number') {
+    return Number.isInteger(entry) && entry > 0 ? entry : null;
+  }
+  if (typeof entry === 'string') {
+    const m = entry.trim().match(/^#?(\d+)$/);
+    return m ? Number(m[1]) : null;
+  }
+  if (entry && typeof entry === 'object') {
+    let entryRepoSlug = null;
+    if (typeof entry.repository === 'string') {
+      entryRepoSlug = entry.repository.trim().toLowerCase();
+    } else if (entry.repository && typeof entry.repository === 'object') {
+      if (typeof entry.repository.nameWithOwner === 'string') {
+        entryRepoSlug = entry.repository.nameWithOwner.trim().toLowerCase();
+      } else if (
+        entry.repository.owner &&
+        typeof entry.repository.owner.login === 'string' &&
+        typeof entry.repository.name === 'string'
+      ) {
+        entryRepoSlug = `${entry.repository.owner.login}/${entry.repository.name}`.toLowerCase();
+      }
+    } else if (typeof entry.url === 'string') {
+      const um = entry.url.match(/github\.com\/([^/]+\/[^/]+)\/issues\/\d+/i);
+      if (um) entryRepoSlug = um[1].toLowerCase();
+    }
+    if (entryRepoSlug && currentRepoSlug && entryRepoSlug !== currentRepoSlug) {
+      return null;
+    }
+    if (
+      typeof entry.number === 'number' &&
+      Number.isInteger(entry.number) &&
+      entry.number > 0
+    ) {
+      return entry.number;
+    }
+    if (typeof entry.number === 'string' && /^\d+$/.test(entry.number.trim())) {
+      return Number(entry.number.trim());
+    }
+  }
+  return null;
+}
+
 /**
  * Map merged PRs to dev-tasks folders following Release closeout step 1 priority:
  * 1. gh-<N>- in headRefName matches folder gh-<N>-
@@ -262,6 +363,7 @@ function scanDevTasks(repoDir) {
 function mapPrsToFolders(repoDir, prs, integrationBranch = null) {
   const scan = scanDevTasks(repoDir);
   const folders = scan.folders;
+  const currentRepoSlug = getRepoOriginSlug(repoDir);
 
   const mapped = [];
   const unmappedPrs = [];
@@ -282,9 +384,15 @@ function mapPrsToFolders(repoDir, prs, integrationBranch = null) {
 
     // 2. Closed same-repo issue numbers
     if (matches.length === 0 && Array.isArray(pr.closesIssues) && pr.closesIssues.length > 0) {
-      const issueSet = new Set(pr.closesIssues.map(Number));
-      matches = folders.filter((f) => f.issueNumber !== null && issueSet.has(f.issueNumber));
-      if (matches.length > 0) matchedBy = 'closed issue';
+      const issueSet = new Set(
+        pr.closesIssues
+          .map((item) => parseSameRepoIssueNumber(item, currentRepoSlug))
+          .filter((n) => n !== null)
+      );
+      if (issueSet.size > 0) {
+        matches = folders.filter((f) => f.issueNumber !== null && issueSet.has(f.issueNumber));
+        if (matches.length > 0) matchedBy = 'closed issue';
+      }
     }
 
     // 3. Session Log `status: PR open (#<pr.number>)`
@@ -379,6 +487,12 @@ function printHelp() {
   node dev-tasks.js status [--repo <dir>] [--json]
   node dev-tasks.js map-prs --prs-json <path|-> [--repo <dir>] [--integration <branch>] [--json]
   node dev-tasks.js folder-path --category <cat> --slug <slug> [--issue <N>] [--date YYYY-MM-DD] [--json]
+
+map-prs input JSON format:
+  Array of { number, title, headRefName, closesIssues } objects.
+  closesIssues elements may be integers (31), "#N" strings ("#31"), or
+  gh issue objects ({ number: 31 }); cross-repo refs (e.g. "other/lib#12")
+  are skipped.
 `);
 }
 
