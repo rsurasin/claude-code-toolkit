@@ -55,7 +55,10 @@ root file when they disagree.
   `git symbolic-ref --short refs/remotes/origin/HEAD` (falling back to
   `main` or `master`) and diff against the merge base. Existing performance
   issues found on those touched paths are still reported, tagged `[existing]`,
-  under `### Existing Issues`. Do not scan unrelated parts of the repository.
+  under `### Existing Issues`. Also read the schema, migration, ORM model, and
+  connection-pool config files for the tables and connections the changed code
+  touches, since index and pool findings need them. Do not scan unrelated parts
+  of the repository.
 - **Full scope:** with no diff range (e.g. whole-repo or pre-release audit),
   audit the whole codebase. With no diff to compare against, every finding is
   tagged `[existing]`.
@@ -584,7 +587,9 @@ full-codebase audit with a Critical finding never reads `PASS`. The verdict is
   consume them
 - Don't recommend premature optimization — flag it as "optimize when needed"
   if the code is unlikely to be a bottleneck
-- In diff scope, audit only the changed files and their hot call paths — never
-  scan unrelated files or `node_modules/`, `vendor/`, `dist/`, `build/`, `.git/`
+- In diff scope, audit only the changed files, their hot call paths, and the
+  schema, migration, ORM model, and pool config files for the tables and
+  connections those paths use — never scan unrelated files or
+  `node_modules/`, `vendor/`, `dist/`, `build/`, `.git/`
 - Only run audit sections relevant to the detected stack
 - When multiple stacks are present, clearly separate findings by component
