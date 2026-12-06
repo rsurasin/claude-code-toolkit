@@ -2,6 +2,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const VALID_TYPES = [
@@ -114,15 +115,43 @@ function checkCommitMessage(rawMessage) {
   };
 }
 
+function resolveRepoRoot(explicitRepoDir) {
+  const startDir = explicitRepoDir ? path.resolve(explicitRepoDir) : process.cwd();
+  if (explicitRepoDir) {
+    if (!fs.existsSync(startDir) || !fs.statSync(startDir).isDirectory()) {
+      throw new Error(`Repository directory not found: ${explicitRepoDir}`);
+    }
+  }
+  try {
+    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: startDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    if (!top) {
+      throw new Error(`Not a git work tree: ${explicitRepoDir || startDir}`);
+    }
+    return top;
+  } catch {
+    throw new Error(`Not a git work tree: ${explicitRepoDir || startDir}`);
+  }
+}
+
 /**
  * Check git staged files for forbidden paths (.env, .claude/dev/, build artifacts).
+ * Excludes staged deletions (`--diff-filter=d`) so `git rm --cached .env` succeeds.
  */
 function checkStagedFiles(repoDir) {
-  const out = execFileSync('git', ['diff', '--cached', '--name-only', '-z'], {
-    cwd: repoDir,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const rootDir = resolveRepoRoot(repoDir);
+  const out = execFileSync(
+    'git',
+    ['diff', '--cached', '--name-only', '--diff-filter=d', '-z'],
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
   const staged = out
     .split('\0')
     .filter(Boolean);
@@ -159,7 +188,7 @@ function main(argv) {
   let file = null;
   let message = null;
   let checkStaged = false;
-  let repoDir = process.cwd();
+  let repoDir = null;
   let json = false;
 
   for (let i = 0; i < argv.length; i++) {
@@ -204,14 +233,22 @@ function main(argv) {
   const res = checkCommitMessage(raw);
   let stagedCheck = null;
   if (checkStaged) {
+    let rootDir;
     try {
-      stagedCheck = checkStagedFiles(repoDir);
+      rootDir = resolveRepoRoot(repoDir);
+    } catch (err) {
+      console.error(`Error: ${err.message}`);
+      return 2;
+    }
+    try {
+      stagedCheck = checkStagedFiles(rootDir);
       for (const f of stagedCheck.forbidden) {
         res.errors.push(`Forbidden staged file: ${f}`);
       }
       res.ok = res.errors.length === 0;
     } catch (err) {
-      res.warnings.push(`Could not inspect staged files: ${err.message}`);
+      res.errors.push(`Could not inspect staged files: ${err.message}`);
+      res.ok = false;
     }
   }
 
@@ -234,6 +271,7 @@ if (require.main === module) {
 
 module.exports = {
   VALID_TYPES,
+  resolveRepoRoot,
   checkCommitMessage,
   checkStagedFiles,
   main,

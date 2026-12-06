@@ -7,7 +7,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { checkCommitMessage, checkStagedFiles } = require('./check-commit-msg');
+const {
+  checkCommitMessage,
+  checkStagedFiles,
+  main: checkCommitMsgMain,
+} = require('./check-commit-msg');
 
 test('checkCommitMessage: accepts valid conventional commits, Revert commits, and specific "temp" subjects', () => {
   assert.equal(checkCommitMessage('feat(auth): add refresh token rotation').ok, true);
@@ -86,6 +90,45 @@ test('checkStagedFiles: flags .env and .claude/dev/ when staged', () => {
     assert.equal(res.forbidden.length, 2);
     assert.ok(res.forbidden.some((f) => f.includes('.env (')));
     assert.ok(res.forbidden.some((f) => f.includes('.claude/dev/')));
+
+    // Commit .env, then stage its removal with `git rm --cached .env`: deletion must NOT be flagged
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    git(['reset']);
+    git(['add', '-f', '.env']);
+    git(['commit', '-m', 'chore: accidental env']);
+    git(['rm', '--cached', '.env']);
+    const afterRm = checkStagedFiles(tmp);
+    assert.deepEqual(afterRm.forbidden, []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('check-commit-msg main(): CLI entry point handles files, --check-staged, and errors', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-msg-cli-'));
+  try {
+    assert.equal(checkCommitMsgMain(['--help']), 0);
+    assert.equal(checkCommitMsgMain([]), 2);
+    assert.equal(checkCommitMsgMain(['--file', path.join(tmp, 'missing.txt')]), 2);
+
+    const okPath = path.join(tmp, 'ok.txt');
+    fs.writeFileSync(okPath, 'feat(cli): add staged deletion filter\n');
+    assert.equal(checkCommitMsgMain(['--file', okPath, '--json']), 0);
+
+    const badPath = path.join(tmp, 'bad.txt');
+    fs.writeFileSync(badPath, 'Updated stuff\n');
+    assert.equal(checkCommitMsgMain(['--file', badPath]), 1);
+
+    // Non-git or missing --repo with --check-staged exits 2
+    assert.equal(
+      checkCommitMsgMain(['--file', okPath, '--check-staged', '--repo', tmp]),
+      2
+    );
+    assert.equal(
+      checkCommitMsgMain(['--file', okPath, '--check-staged', '--repo', path.join(tmp, 'nope')]),
+      2
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
