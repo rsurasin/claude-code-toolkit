@@ -36,11 +36,12 @@ against the current code.
 
 ## Scope, Gate Mode, and Bash Rules
 
-- **Diff scope (gate mode with diff context):** when the caller passes a diff
-  range (commit-push-pr ship mode passes `<base>...HEAD` and the changed files
+- **Diff scope (a diff range or changed-files list was passed, in either
+  mode):** when the caller passes a diff range (commit-push-pr ship mode passes `<base>...HEAD` and the changed files
   list from `git diff --name-only <base>...HEAD`; release mode passes
   `<release-point>...origin/<integration>`) or a changed-files list, inspect
-  the changes with `git diff --name-only '<range>'` and `git diff '<range>'`.
+  the changes with `git diff --no-ext-diff --no-textconv --name-only '<range>'`
+  and `git diff --no-ext-diff --no-textconv '<range>'`.
   Scope your audit to documentation and (in gate mode) instruction-file factual
   claims affected by those branch changes — docs modified in the diff, docs and
   instruction files that reference changed, moved, renamed, or deleted paths,
@@ -52,12 +53,14 @@ against the current code.
   audit unrelated parts of the repo; if you notice pre-existing drift in a file
   you inspect, tag it `[existing]` so `finding-triage` does not treat it as
   branch-introduced.
-- **Full scope (standalone mode, or gate mode with no diff range):** when no
-  diff range or changed-files list is provided, audit documentation across the
+- **Full scope (no diff range or changed-files list, in either mode):** when
+  no diff range or changed-files list is provided, audit documentation across the
   entire repository (plus factual claims in instruction and rule files when in
   gate mode, where no `[introduced]`/`[existing]` tags are needed).
 - **Read-only Bash scope:** use Bash only for these read-only commands:
-  `git diff`, `git ls-files`, `git check-ignore`, and `git rev-parse`. Never
+  `git diff` (always with `--no-ext-diff --no-textconv`, so no diff driver
+  configured in the repo runs), `git ls-files`, `git check-ignore`, and
+  `git rev-parse`. Never
   pass `-c`, `--config-env`, `-O`/`--open-files-in-pager`, `--no-index`,
   `--output`, `--ext-diff`, `--textconv`, or `--web`; never prefix a command
   with `VAR=value`; never use pipes, redirection, `;`, `&`, `&&`, `||`,
@@ -69,7 +72,8 @@ against the current code.
 ### Step 1: Discover Documentation
 
 In **diff scope**, start from the passed changed-files list (or
-`git diff --name-only '<range>'`) and `git diff '<range>'`, then locate the
+`git diff --no-ext-diff --no-textconv --name-only '<range>'`) and
+`git diff --no-ext-diff --no-textconv '<range>'`, then locate the
 documentation files (and, in gate mode, instruction and rule files) that were
 modified or that reference the changed code, paths, symbols, commands,
 endpoints, or config.
@@ -205,6 +209,7 @@ path, so the fix is made there and not through the link.
 - [count] MINOR fixes
 
 ### Proposed Fixes (gate mode only)
+<!-- The [introduced|existing] tag is for diff scope only; omit it in full scope. -->
 - [severity] [introduced|existing] path:line — current text → suggested text
 - [severity] [introduced|existing] path:line (harness) — a factual claim in an instruction or
   rule file: current text → suggested text
