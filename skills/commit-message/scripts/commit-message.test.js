@@ -129,6 +129,41 @@ test('check-commit-msg main(): CLI entry point handles files, --check-staged, an
       checkCommitMsgMain(['--file', okPath, '--check-staged', '--repo', path.join(tmp, 'nope')]),
       2
     );
+
+    // .claude/dev-setup.md must NOT trigger dev-tasks leak
+    assert.equal(
+      checkCommitMessage('docs(setup): update .claude/dev-setup.md instructions').ok,
+      true
+    );
+
+    // Real git repo CLI --check-staged: allows .env.local.example, src/build/ files, and modified tracked build/ files; rejects newly staged .env
+    const repo = path.join(tmp, 'repo');
+    fs.mkdirSync(path.join(repo, 'src/build'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'build'), { recursive: true });
+    const git = (args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(repo, 'build/release.sh'), '#!/bin/sh\necho v1\n');
+    git(['add', 'build/release.sh']);
+    git(['commit', '-m', 'chore: add tracked build script']);
+
+    fs.writeFileSync(path.join(repo, 'build/release.sh'), '#!/bin/sh\necho v2\n');
+    fs.writeFileSync(path.join(repo, 'src/build/config.js'), 'module.exports = {};\n');
+    fs.writeFileSync(path.join(repo, '.env.local.example'), 'API_KEY=example\n');
+    git(['add', 'build/release.sh', 'src/build/config.js', '.env.local.example']);
+    assert.equal(
+      checkCommitMsgMain(['--file', okPath, '--check-staged', '--repo', repo]),
+      0
+    );
+
+    // Adding a forbidden .env makes CLI --check-staged exit 1
+    fs.writeFileSync(path.join(repo, '.env'), 'SECRET=real\n');
+    git(['add', '-f', '.env']);
+    assert.equal(
+      checkCommitMsgMain(['--file', okPath, '--check-staged', '--repo', repo]),
+      1
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

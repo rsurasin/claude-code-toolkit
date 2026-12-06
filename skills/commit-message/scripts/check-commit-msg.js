@@ -25,6 +25,8 @@ const MAX_SUBJECT_LEN = 72;
 
 const DEV_TASKS_BOOKKEEPING_RE =
   /\b(?:update|sync|record|log)\s+(?:dev-tasks|task\s+context|tasks\.md|context\.md)\b/i;
+const DEV_TASKS_LEAK_RE = /\.claude\/dev(?:\/|(?=$|[\s"'`),.:;!?\]}]))/;
+const SKIP_ENV_FILE_RE = /^\.env(?:\.[^.]+)*\.(?:example|sample|template|dist)$/i;
 
 /**
  * Validate a conventional commit message against the commit-message skill rules.
@@ -96,7 +98,7 @@ function checkCommitMessage(rawMessage) {
 
   // Zero dev-tasks trace
   for (let i = 0; i < lines.length; i++) {
-    if (/\.claude\/dev(?:\/|\b)/.test(lines[i])) {
+    if (DEV_TASKS_LEAK_RE.test(lines[i])) {
       errors.push(
         `Dev-tasks leak (line ${i + 1}): commit message must carry zero trace of .claude/dev/`
       );
@@ -152,9 +154,19 @@ function checkStagedFiles(repoDir) {
       stdio: ['ignore', 'pipe', 'pipe'],
     }
   );
+  const addedOut = execFileSync(
+    'git',
+    ['diff', '--cached', '--name-only', '--diff-filter=A', '-z'],
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
   const staged = out
     .split('\0')
     .filter(Boolean);
+  const addedSet = new Set(addedOut.split('\0').filter(Boolean).map((f) => f.replace(/\\/g, '/')));
   const forbidden = [];
   for (const f of staged) {
     const norm = f.replace(/\\/g, '/');
@@ -163,12 +175,12 @@ function checkStagedFiles(repoDir) {
       forbidden.push(`${norm} (dev-tasks state — must stay gitignored)`);
     } else if (
       (base === '.env' || base.startsWith('.env.') || base === '.envrc') &&
-      !/^\.env\.(?:example|sample|template|dist)$/i.test(base)
+      !SKIP_ENV_FILE_RE.test(base)
     ) {
       forbidden.push(`${norm} (secret/env file)`);
-    } else if (
-      /(?:^|\/)(?:node_modules|__pycache__|dist|build|target)\//.test(norm)
-    ) {
+    } else if (/(?:^|\/)(?:node_modules|__pycache__)\//.test(norm)) {
+      forbidden.push(`${norm} (build/dependency artifact)`);
+    } else if (/^(?:dist|build|target)\//.test(norm) && addedSet.has(norm)) {
       forbidden.push(`${norm} (build/dependency artifact)`);
     }
   }
