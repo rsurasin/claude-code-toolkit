@@ -12,6 +12,7 @@ const {
   scanDevTasks,
   mapPrsToFolders,
   buildFolderPath,
+  main: devTasksMain,
 } = require('./dev-tasks');
 
 test('parseStatusLine: validates all 4 fixed status formats and rejects others', () => {
@@ -148,6 +149,62 @@ test('scanDevTasks: uses git check-ignore to detect ignore rules beyond root .gi
     assert.equal(scanDevTasks(tmp).gitignored, false);
     fs.appendFileSync(path.join(tmp, '.git/info/exclude'), '.claude/dev/\n');
     assert.equal(scanDevTasks(tmp).gitignored, true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('parseStatusLine: flags misplaced or duplicate Status: lines as invalid', () => {
+  const misplaced = parseStatusLine(
+    '## Tasks\n\nStatus: PR open (#41)\n\n- [ ] trailing note added after status\n'
+  );
+  assert.equal(misplaced.valid, false);
+  assert.equal(misplaced.state, 'invalid');
+  assert.match(misplaced.error, /Misplaced Status:/);
+
+  const duplicate = parseStatusLine(
+    'Status: in progress\nStatus: PR open (#41)\n'
+  );
+  assert.equal(duplicate.valid, false);
+  assert.match(duplicate.error, /Multiple Status:/);
+});
+
+test('dev-tasks main(): CLI entry point covers status, map-prs, folder-path, and error codes', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-tasks-cli-'));
+  try {
+    assert.equal(devTasksMain(['--help']), 0);
+    assert.equal(devTasksMain([]), 2);
+    assert.equal(devTasksMain(['unknown']), 2);
+    assert.equal(devTasksMain(['status', '--repo', path.join(tmp, 'missing')]), 2);
+
+    assert.equal(
+      devTasksMain(['folder-path', '--category', 'features', '--slug', 'my-feat', '--issue', '34', '--date', '2026-12-05']),
+      0
+    );
+    assert.equal(
+      devTasksMain(['folder-path', '--category', 'features', '--slug', 'Bad Slug']),
+      1
+    );
+
+    const f1 = path.join(tmp, '.claude/dev/features/2026-10-04-gh-31-reset');
+    fs.mkdirSync(f1, { recursive: true });
+    fs.writeFileSync(path.join(tmp, '.gitignore'), '.claude/dev/\n');
+    fs.writeFileSync(path.join(f1, 'plan.md'), '# Plan\n');
+    fs.writeFileSync(path.join(f1, 'context.md'), '## Session Log\n');
+    fs.writeFileSync(path.join(f1, 'tasks.md'), 'Status: PR open (#41)\n');
+
+    assert.equal(devTasksMain(['status', '--repo', tmp, '--json']), 0);
+
+    const prsPath = path.join(tmp, 'prs.json');
+    fs.writeFileSync(
+      prsPath,
+      JSON.stringify([{ number: 41, title: 'Reset', headRefName: 'feat/gh-31-reset', closesIssues: [31] }])
+    );
+    assert.equal(devTasksMain(['map-prs', '--repo', tmp, '--prs-json', prsPath]), 0);
+
+    // Misplaced status causes status CLI to exit 1
+    fs.writeFileSync(path.join(f1, 'tasks.md'), 'Status: PR open (#41)\nExtra line\n');
+    assert.equal(devTasksMain(['status', '--repo', tmp]), 1);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

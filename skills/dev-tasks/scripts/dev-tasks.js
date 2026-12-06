@@ -26,6 +26,26 @@ const STATUS_PATTERNS = [
   },
 ];
 
+function resolveRepoRoot(explicitRepoDir) {
+  const startDir = explicitRepoDir ? path.resolve(explicitRepoDir) : process.cwd();
+  if (explicitRepoDir) {
+    if (!fs.existsSync(startDir) || !fs.statSync(startDir).isDirectory()) {
+      throw new Error(`Repository directory not found: ${explicitRepoDir}`);
+    }
+  }
+  try {
+    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: startDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    if (top) return top;
+  } catch {
+    // Allow non-git directories when scanning local task folders
+  }
+  return startDir;
+}
+
 function parseStatusLine(tasksContent) {
   const lines = tasksContent
     .split(/\r?\n/)
@@ -34,10 +54,34 @@ function parseStatusLine(tasksContent) {
   if (lines.length === 0) {
     return { valid: true, state: 'in_progress', raw: null, implicit: true };
   }
-  const lastLine = lines[lines.length - 1];
-  if (!lastLine.startsWith('Status:')) {
+  const statusIndices = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith('Status:')) {
+      statusIndices.push(i);
+    }
+  }
+  if (statusIndices.length === 0) {
     return { valid: true, state: 'in_progress', raw: null, implicit: true };
   }
+  if (statusIndices.length > 1) {
+    const lastStatus = lines[statusIndices[statusIndices.length - 1]];
+    return {
+      valid: false,
+      state: 'invalid',
+      raw: lastStatus,
+      error: `Multiple Status: lines found (${statusIndices.length}); tasks.md must end with exactly one Status: line`,
+    };
+  }
+  if (statusIndices[0] !== lines.length - 1) {
+    const misplaced = lines[statusIndices[0]];
+    return {
+      valid: false,
+      state: 'invalid',
+      raw: misplaced,
+      error: `Misplaced Status: line "${misplaced}" must be the last non-empty line of tasks.md`,
+    };
+  }
+  const lastLine = lines[lines.length - 1];
   for (const { state, re } of STATUS_PATTERNS) {
     const m = lastLine.match(re);
     if (m) {
@@ -348,7 +392,7 @@ function main(argv) {
   const json = rest.includes('--json');
 
   if (subcmd === 'status') {
-    let repoDir = process.cwd();
+    let repoDir = null;
     for (let i = 0; i < rest.length; i++) {
       if (rest[i] === '--json') continue;
       if (rest[i] === '--repo') repoDir = rest[++i];
@@ -356,6 +400,12 @@ function main(argv) {
         console.error(`Error: unknown argument ${rest[i]}`);
         return 2;
       }
+    }
+    try {
+      repoDir = resolveRepoRoot(repoDir);
+    } catch (err) {
+      console.error(`Error: ${err.message}`);
+      return 2;
     }
     const scan = scanDevTasks(repoDir);
     const invalid = scan.folders.filter((f) => !f.status.valid);
@@ -382,7 +432,7 @@ function main(argv) {
   }
 
   if (subcmd === 'map-prs') {
-    let repoDir = process.cwd();
+    let repoDir = null;
     let prsJson = null;
     let integration = null;
     for (let i = 0; i < rest.length; i++) {
@@ -398,6 +448,12 @@ function main(argv) {
     }
     if (!prsJson) {
       console.error('Error: --prs-json <path|-> is required');
+      return 2;
+    }
+    try {
+      repoDir = resolveRepoRoot(repoDir);
+    } catch (err) {
+      console.error(`Error: ${err.message}`);
       return 2;
     }
     let prs;
@@ -472,6 +528,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  resolveRepoRoot,
   parseStatusLine,
   extractReleaseSteps,
   parseContextMetadata,
