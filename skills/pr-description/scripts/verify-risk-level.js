@@ -40,35 +40,6 @@ const VALID_RISK_LEVELS = new Set([
   'CRITICAL',
 ]);
 
-const RISK_TIER = {
-  LOW: 1,
-  MEDIUM: 2,
-  'HIGH (unverified)': 3,
-  'HIGH (findings)': 3,
-  'HIGH (findings, unverified)': 3,
-  CRITICAL: 4,
-};
-
-/**
- * Return true if statedLevel satisfies (is equal to or strictly higher than)
- * the computed rubric floor. At the HIGH tier, statedLevel must retain every
- * cause (findings / unverified) required by the floor.
- */
-function meetsRiskFloor(statedLevel, floorLevel) {
-  if (!VALID_RISK_LEVELS.has(statedLevel) || !VALID_RISK_LEVELS.has(floorLevel)) {
-    return false;
-  }
-  const statedTier = RISK_TIER[statedLevel];
-  const floorTier = RISK_TIER[floorLevel];
-  if (statedTier > floorTier) return true;
-  if (statedTier < floorTier) return false;
-  if (floorTier === 3) {
-    if (floorLevel.includes('findings') && !statedLevel.includes('findings')) return false;
-    if (floorLevel.includes('unverified') && !statedLevel.includes('unverified')) return false;
-  }
-  return true;
-}
-
 /**
  * Parse a normalized gate result string.
  * Allowed: PASS, NOT RUN, N/A (built-in only), ISSUES (LOW|MEDIUM|HIGH|CRITICAL).
@@ -173,7 +144,7 @@ function computeRiskLevel(input) {
 
   const gapDims = DIMENSIONS.filter(isGap);
   const anyGap = gapDims.length > 0;
-  const allNotRun = DIMENSIONS.every((d) => parsed[d].status === 'NOT RUN');
+  const allNoEvidence = DIMENSIONS.every(isGap);
   const testsGap = isGap('Tests');
   const securityGap = isGap('Security');
   const bothCodeReviewsGap = isGap('Code review') && isGap('Code review (built-in)');
@@ -208,7 +179,7 @@ function computeRiskLevel(input) {
   const floors = [];
   const oneWay = rev === 'one-way';
 
-  const oneWayNoEvidence = oneWay && allNotRun && !hasAnyFinding;
+  const oneWayNoEvidence = oneWay && allNoEvidence && !hasAnyFinding;
   const oneWayCritical = oneWay && (anyGap || hasAnyFinding) && !oneWayNoEvidence;
 
   if (input.skippedGates) floors.push('gates skipped in ship mode -> CRITICAL');
@@ -222,7 +193,7 @@ function computeRiskLevel(input) {
     floors.push('one-way door combined with gaps or findings -> CRITICAL');
   }
   if (oneWayNoEvidence) {
-    floors.push('one-way door with all dimensions NOT RUN (no verification evidence) -> HIGH (unverified)');
+    floors.push('one-way door with all dimensions NOT RUN/N/A (no verification evidence) -> HIGH (unverified)');
   }
   if (oneWay && !anyGap && !hasAnyFinding) {
     floors.push('one-way door with clean checks -> HIGH (unverified)');
@@ -305,15 +276,18 @@ function extractUnresolvedBlockLines(sectionText) {
 function parsePrBodyRisk(markdown) {
   const errors = [];
 
-  // Stated Risk Level
+  // Stated Risk Level (never retain invalid raw text, which could contain secrets)
   const levelMatch = markdown.match(/^\*\*Risk Level:\s*([^*\n]+?)\*\*\s*$/m);
-  const statedLevel = levelMatch ? levelMatch[1].trim() : null;
-  if (!statedLevel) {
+  const rawStatedLevel = levelMatch ? levelMatch[1].trim() : null;
+  let statedLevel = null;
+  if (!rawStatedLevel) {
     errors.push('Missing `**Risk Level: <LEVEL>**` line');
-  } else if (!VALID_RISK_LEVELS.has(statedLevel)) {
+  } else if (!VALID_RISK_LEVELS.has(rawStatedLevel)) {
     errors.push(
       `Invalid Risk Level (expected one of: ${[...VALID_RISK_LEVELS].join(', ')})`
     );
+  } else {
+    statedLevel = rawStatedLevel;
   }
 
   // Reversibility
@@ -402,11 +376,10 @@ function verifyPrBodyRisk(markdown, flags = {}) {
   if (
     computed.ok &&
     parsed.statedLevel &&
-    VALID_RISK_LEVELS.has(parsed.statedLevel) &&
-    !meetsRiskFloor(parsed.statedLevel, computed.level)
+    parsed.statedLevel !== computed.level
   ) {
     errors.push(
-      `Risk Level mismatch: PR states "${parsed.statedLevel}", which is below the rubric floor "${computed.level}"`
+      `Risk Level mismatch: PR states "${parsed.statedLevel}", but rubric computes "${computed.level}"`
     );
   }
   return { parsed, computed, errors };
@@ -559,7 +532,6 @@ module.exports = {
   VALID_RISK_LEVELS,
   RISK_FLAGS,
   parseResult,
-  meetsRiskFloor,
   computeRiskLevel,
   extractSection,
   extractUnresolvedBlockLines,

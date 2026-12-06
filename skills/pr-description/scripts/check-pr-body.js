@@ -8,6 +8,7 @@ const {
   DIMENSIONS,
   SEVERITY_RANK,
   RISK_FLAGS,
+  parseResult,
   extractSection,
   extractUnresolvedBlockLines,
   verifyPrBodyRisk,
@@ -71,19 +72,49 @@ const BEARER_PROSE_WORDS = new Set([
   'based',
 ]);
 
+// Left boundary for prefixed secrets: not preceded by an alphanumeric char,
+// except literal `\n` or `%XX` URL-encoded delimiters (e.g. `token%3Dghp_...`).
+const SECRET_PREFIX_BOUNDARY = '(?:(?<![A-Za-z0-9])|(?<=\\\\n)|(?<=%[0-9a-fA-F]{2}))';
+
 const SECRET_PATTERNS = [
-  { name: 'Stripe secret key (sk_live_/sk_test_)', re: /sk_(?:live|test)_[A-Za-z0-9_-]{6,}/ },
+  {
+    name: 'Stripe secret key (sk_live_/sk_test_)',
+    re: new RegExp(`${SECRET_PREFIX_BOUNDARY}sk_(?:live|test)_[A-Za-z0-9_-]{6,}`),
+  },
   {
     name: 'OpenAI-style secret key (sk-)',
-    re: /(?:^|[^a-zA-Z]|\\n|%[0-9a-fA-F]{2})sk-[A-Za-z0-9_-]{6,}/,
+    re: new RegExp(`${SECRET_PREFIX_BOUNDARY}sk-[A-Za-z0-9_-]{6,}`),
   },
-  { name: 'GitHub token (ghp_/gho_/ghu_/ghs_/ghr_)', re: /gh[pousr]_[A-Za-z0-9]{10,}/ },
-  { name: 'GitHub fine-grained PAT (github_pat_)', re: /github_pat_[A-Za-z0-9_]{10,}/ },
-  { name: 'GitLab PAT (glpat-)', re: /glpat-[A-Za-z0-9_-]{8,}/ },
-  { name: 'Slack token (xox*)', re: /xox[a-z]-[A-Za-z0-9-]{8,}/ },
-  { name: 'Google API key (AIza)', re: /AIza[0-9A-Za-z_-]{20,}/ },
-  { name: 'AWS access key (AKIA)', re: /AKIA[0-9A-Z]{16}/ },
-  { name: 'JWT (eyJ...)', re: /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?/ },
+  {
+    name: 'GitHub token (ghp_/gho_/ghu_/ghs_/ghr_)',
+    re: new RegExp(`${SECRET_PREFIX_BOUNDARY}gh[pousr]_[A-Za-z0-9]{10,}`),
+  },
+  {
+    name: 'GitHub fine-grained PAT (github_pat_)',
+    re: new RegExp(`${SECRET_PREFIX_BOUNDARY}github_pat_[A-Za-z0-9_]{10,}`),
+  },
+  {
+    name: 'GitLab PAT (glpat-)',
+    re: new RegExp(`${SECRET_PREFIX_BOUNDARY}glpat-[A-Za-z0-9_-]{8,}`),
+  },
+  {
+    name: 'Slack token (xox*)',
+    re: new RegExp(`${SECRET_PREFIX_BOUNDARY}xox[a-z]-[A-Za-z0-9-]{8,}`),
+  },
+  {
+    name: 'Google API key (AIza)',
+    re: new RegExp(`${SECRET_PREFIX_BOUNDARY}AIza[0-9A-Za-z_-]{20,}`),
+  },
+  {
+    name: 'AWS access key (AKIA)',
+    re: new RegExp(`${SECRET_PREFIX_BOUNDARY}AKIA[0-9A-Z]{16}`),
+  },
+  {
+    name: 'JWT (eyJ...)',
+    re: new RegExp(
+      `${SECRET_PREFIX_BOUNDARY}eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?`
+    ),
+  },
   {
     name: 'Private key block (-----BEGIN)',
     re: /-----BEGIN\s+(?:[A-Z0-9 ]+\s+)?PRIVATE KEY(?:\s+BLOCK)?-----/,
@@ -100,6 +131,17 @@ const SOURCE_TO_GATE = {
   '/security-review': 'Security (built-in)',
   'perf-audit': 'Performance',
   'doc-sync': 'Docs',
+};
+
+const NON_REVIEWER_SOURCE_TO_GATE = {
+  tests: 'Tests',
+  'runtime-verification': 'Runtime verification',
+  verify: 'Runtime verification',
+};
+
+const ALL_SOURCE_TO_GATE = {
+  ...SOURCE_TO_GATE,
+  ...NON_REVIEWER_SOURCE_TO_GATE,
 };
 
 const REVIEWING_GATES = new Set([
@@ -319,30 +361,51 @@ function extractEnvSecrets(envFilePath) {
   return secrets;
 }
 
+const MAX_CONTEXT_SCAN_LINE_LEN = 65536;
+const CONTEXT_WINDOW_BEFORE = 160;
+const CONTEXT_WINDOW_AFTER = 16;
+const MAX_CONTEXT_WINDOWS = 128;
+
 /**
  * Check whether a short/common .env secret value appears in a secret-shaped
  * context on a line (key/value assignment, JSON field, URL credentials, or
  * auth/bearer header) rather than incidental prose.
  */
 function matchesSecretContext(line, key, value) {
+  const lowerVal = value.toLowerCase();
+  const capped =
+    line.length > MAX_CONTEXT_SCAN_LINE_LEN
+      ? line.slice(0, MAX_CONTEXT_SCAN_LINE_LEN)
+      : line;
+  const lowerLine = capped.toLowerCase();
+  let pos = lowerLine.indexOf(lowerVal);
+  if (pos === -1) return false;
+
   const escVal = escapeRegex(value);
   const escKey = escapeRegex(key);
   const boundary = '(?=$|[\\s"\'`,;})\\]])';
 
   const assignRe = new RegExp(
-    `(?:\\b${escKey}\\b|["']?[A-Za-z0-9_.-]*(?:token|key|secret|pass|passwd|password|auth|dsn|pwd)[A-Za-z0-9_.-]*["']?)\\s*[:=]\\s*["']?${escVal}${boundary}`,
+    `(?:(?<![A-Za-z0-9_.-])${escKey}\\b|(?<![A-Za-z0-9_.-])["']?[A-Za-z0-9_.-]{0,64}(?:token|key|secret|pass|passwd|password|auth|dsn|pwd)[A-Za-z0-9_.-]{0,64}["']?)\\s{0,8}[:=]\\s{0,8}["']?${escVal}${boundary}`,
     'i'
   );
-  if (assignRe.test(line)) return true;
-
-  const urlRe = new RegExp(`:\\/\\/[^/\\s:@]*:${escVal}@`, 'i');
-  if (urlRe.test(line)) return true;
-
+  const urlRe = new RegExp(`:\\/\\/[^/\\s:@]{0,128}:${escVal}@`, 'i');
   const authRe = new RegExp(
-    `(?:\\b(?:Bearer|Basic|Token)\\s+|["']?(?:Authorization|X-Api-Key|Set-Cookie|Cookie)["']?\\s*:\\s*["']?(?:(?:Bearer|Basic|Token)\\s+)?)${escVal}${boundary}`,
+    `(?:\\b(?:Bearer|Basic|Token)\\s{1,8}|["']?(?:Authorization|X-Api-Key|Set-Cookie|Cookie)["']?\\s{0,8}:\\s{0,8}["']?(?:(?:Bearer|Basic|Token)\\s{1,8})?)${escVal}${boundary}`,
     'i'
   );
-  if (authRe.test(line)) return true;
+
+  let checked = 0;
+  while (pos !== -1 && checked < MAX_CONTEXT_WINDOWS) {
+    const start = Math.max(0, pos - CONTEXT_WINDOW_BEFORE);
+    const end = Math.min(capped.length, pos + value.length + CONTEXT_WINDOW_AFTER);
+    const slice = capped.slice(start, end);
+    if (assignRe.test(slice) || urlRe.test(slice) || authRe.test(slice)) {
+      return true;
+    }
+    checked++;
+    pos = lowerLine.indexOf(lowerVal, pos + Math.max(1, lowerVal.length));
+  }
 
   return false;
 }
@@ -353,6 +416,59 @@ function isPlaceholderToken(token) {
   if (PLACEHOLDER_VALUE_RE.test(t)) return true;
   if (/^(?:your[_-]|my[_-]|fake[_-]|dummy[_-]|sample[_-]|example[_-])/i.test(t)) return true;
   return false;
+}
+
+function isTokenShaped(token) {
+  const cleaned = token.trim().replace(/^["'`]|["'`,;.)]+$/g, '');
+  if (!cleaned || isPlaceholderToken(cleaned)) return false;
+  if (BEARER_PROSE_WORDS.has(cleaned.toLowerCase())) return false;
+  if (cleaned.length < 8) return false;
+  const hasLetter = /[A-Za-z]/.test(cleaned);
+  const hasDigit = /[0-9]/.test(cleaned);
+  if (hasLetter && hasDigit) return true;
+  if (/[._/+=-]/.test(cleaned)) return true;
+  if (cleaned.length >= 10 && /[a-z][A-Z]/.test(cleaned)) return true;
+  return false;
+}
+
+function extractHeaderCandidates(line) {
+  const results = [];
+  const seen = new Set();
+  const add = (headerName, rawVal) => {
+    const key = `${headerName.toLowerCase()}:${rawVal}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push({ headerName, val: rawVal.trim() });
+  };
+
+  // 1. Line-start HTTP header (optional trace prefix `>`, `<`, `$`, or backtick)
+  const startMatch = line.match(
+    /^\s*(?:[><$]\s*)?`?(Authorization|X-Api-Key|Set-Cookie|Cookie)\s*:\s*([^\r\n`]+)/i
+  );
+  if (startMatch) {
+    add(startMatch[1], startMatch[2]);
+  }
+
+  // 2. curl -H / --header flag
+  for (const m of line.matchAll(
+    /(?:-H|--header)\s+["'](Authorization|X-Api-Key|Set-Cookie|Cookie)\s*:\s*([^"'\r\n]+)["']/gi
+  )) {
+    add(m[1], m[2]);
+  }
+
+  // 3. JSON-shaped `"Authorization": "..."`
+  for (const m of line.matchAll(
+    /["'](Authorization|X-Api-Key|Set-Cookie|Cookie)["']\s*:\s*["']([^"'\r\n]+)["']/gi
+  )) {
+    add(m[1], m[2]);
+  }
+
+  // 4. Inline backticked cookie header (`Set-Cookie: name=val`)
+  for (const m of line.matchAll(/`(Set-Cookie|Cookie)\s*:\s*([^`\r\n]+)`/gi)) {
+    add(m[1], m[2]);
+  }
+
+  return results;
 }
 
 /**
@@ -396,34 +512,31 @@ function scanForSecrets(markdown, repoDir) {
       }
     }
 
-    // Bearer <token> (case-insensitive; ignore ordinary prose like "Bearer token support")
+    // Bearer <token> (case-insensitive; require a token-shaped value to ignore prose like "Bearer JWTs")
     const bearerMatches = line.matchAll(/\bBearer\s+([^\s"'`,;]+)/gi);
     let bearerHitOnLine = false;
     for (const m of bearerMatches) {
-      const cleaned = m[1].trim().replace(/^["'`]|["'`,;.)]+$/g, '');
-      if (BEARER_PROSE_WORDS.has(cleaned.toLowerCase())) continue;
-      if (!isPlaceholderToken(m[1])) {
+      if (isTokenShaped(m[1])) {
         issues.push(`Secret pattern (line ${lineNo}): unredacted Bearer token`);
         bearerHitOnLine = true;
       }
     }
 
     // Credentials in URL: scheme://user:pass@host or scheme://:pass@host
-    const urlCredMatches = line.matchAll(/[a-z][a-z0-9+.-]*:\/\/([^/\s:@]*):([^/\s@]+)@[^\s"'`]+/gi);
-    for (const m of urlCredMatches) {
-      if (!isPlaceholderToken(m[2])) {
-        issues.push(`Secret pattern (line ${lineNo}): credentials embedded in URL`);
+    if (line.includes('://') && line.includes('@')) {
+      const urlCredMatches = line.matchAll(
+        /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}:\/\/([^/\s:@]{0,128}):([^/\s@]{1,256})@[^\s"'`]+/gi
+      );
+      for (const m of urlCredMatches) {
+        if (!isPlaceholderToken(m[2])) {
+          issues.push(`Secret pattern (line ${lineNo}): credentials embedded in URL`);
+        }
       }
     }
 
-    // Auth / cookie headers (plain HTTP headers or JSON-shaped `"Authorization": "..."`)
-    const headerMatches = line.matchAll(
-      /(?:^|[\s"'`({,-])["']?(Authorization|X-Api-Key|Set-Cookie|Cookie)["']?\s*:\s*["']?([^\r\n"'`},]+)/gi
-    );
-    for (const headerMatch of headerMatches) {
-      const headerName = headerMatch[1];
+    // Auth / cookie headers (HTTP header lines, curl -H, or JSON-shaped `"Authorization": "..."`)
+    for (const { headerName, val } of extractHeaderCandidates(line)) {
       const lowerHeader = headerName.toLowerCase();
-      const val = headerMatch[2].trim();
 
       if (lowerHeader === 'set-cookie' || lowerHeader === 'cookie') {
         const segments = val.split(';').map((s) => s.trim()).filter(Boolean);
@@ -431,8 +544,9 @@ function scanForSecrets(markdown, repoDir) {
         // Cookie carries one or more `name=value` pairs.
         const pairsToCheck = lowerHeader === 'set-cookie' ? segments.slice(0, 1) : segments;
         for (const seg of pairsToCheck) {
-          const eqIdx = seg.indexOf('=');
-          const cookieVal = eqIdx === -1 ? seg : seg.slice(eqIdx + 1).trim();
+          const kvMatch = seg.match(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+=([^\s;]+)/);
+          if (!kvMatch) continue;
+          const cookieVal = kvMatch[1].trim();
           if (cookieVal && !isPlaceholderToken(cookieVal)) {
             issues.push(
               `Secret pattern (line ${lineNo}): unredacted ${headerName} header value`
@@ -443,12 +557,12 @@ function scanForSecrets(markdown, repoDir) {
         continue;
       }
 
-      const parts = val.split(/\s+/);
+      const parts = val.split(/\s+/).filter(Boolean);
       const firstToken = parts[0] || '';
       const secondToken = parts[1] || '';
-      const isBearerOrBasic = /^(?:Bearer|Basic|Token)$/i.test(firstToken);
-      const effectiveToken = isBearerOrBasic ? secondToken : firstToken;
-      if (effectiveToken && !isPlaceholderToken(effectiveToken)) {
+      const isAuthScheme = /^(?:Bearer|Basic|Token|ApiKey|Digest)$/i.test(firstToken);
+      const effectiveToken = isAuthScheme ? secondToken : parts.length === 1 ? firstToken : '';
+      if (effectiveToken && isTokenShaped(effectiveToken)) {
         // Avoid double-reporting Bearer when already caught above
         if (!(firstToken.toLowerCase() === 'bearer' && bearerHitOnLine)) {
           issues.push(
@@ -460,6 +574,78 @@ function scanForSecrets(markdown, repoDir) {
   }
 
   return issues;
+}
+
+function validateSecurityEntryPrivacy(rest, entryLabel, errors) {
+  if (
+    !/^(?:(?:—|--|-)\s*)?security finding,\s*details shared privately\.?$/i.test(
+      rest.trim()
+    )
+  ) {
+    errors.push(
+      `${entryLabel} (security) must use only the neutral wording "security finding, details shared privately" after sources`
+    );
+  }
+  // Must not expose file:line or path
+  if (/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+/.test(rest)) {
+    errors.push(
+      `${entryLabel} (security) exposes file:line location in PR body (keep location private)`
+    );
+  }
+  // Must not include triage reason (which can name the class)
+  if (ALLOWED_UNRESOLVED_REASON_RE.test(rest)) {
+    errors.push(
+      `${entryLabel} (security) includes an unfixed reason in PR body (keep reason in ship report only)`
+    );
+  }
+}
+
+/**
+ * Check every `- [SEV] (sources) ...` bullet appearing after the first blank
+ * line in `### Unresolved findings` so security finding details can never slip
+ * past the blank-line cutoff (including under `--outside-ship-mode`).
+ */
+function checkTrailingSecurityPrivacy(sectionText, errors) {
+  if (!sectionText) return;
+  const rawLines = sectionText.split(/\r?\n/);
+  let i = 0;
+  while (i < rawLines.length && rawLines[i].trim() === '') i++;
+  while (i < rawLines.length && rawLines[i].trim() !== '') i++;
+  if (i >= rawLines.length) return;
+
+  const isBullet = (s) => /^(?:-|\*)\s+/.test(s);
+  const trailingBullets = [];
+  for (; i < rawLines.length; i++) {
+    const trimmed = rawLines[i].trim();
+    if (!trimmed) continue;
+    if (isBullet(trimmed)) {
+      trailingBullets.push(trimmed);
+    } else if (trailingBullets.length > 0 && /^\s+/.test(rawLines[i])) {
+      trailingBullets[trailingBullets.length - 1] += ` ${trimmed}`;
+    }
+  }
+
+  let idx = 0;
+  for (const line of trailingBullets) {
+    const m = line.match(/^(?:-|\*)\s+\[(CRITICAL|HIGH|MEDIUM|LOW)\]\s+\(([^)\n]+)\)\s*(.*)$/);
+    if (!m) continue;
+    idx++;
+    const sources = m[2]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const rest = m[3];
+    const isSecurity =
+      sources.some((s) => SECURITY_SOURCES.has(s)) ||
+      /\[security\]|security finding/i.test(rest);
+    if (isSecurity) {
+      validateSecurityEntryPrivacy(
+        rest,
+        `Unresolved findings trailing entry #${idx}`,
+        errors
+      );
+    }
+  }
 }
 
 /**
@@ -490,6 +676,7 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
         'Triage failed: `### Unresolved findings` must be the single `- not triaged: triage failed twice (<n> raw findings, in the ship report)` line'
       );
     }
+    checkTrailingSecurityPrivacy(sectionText, errors);
     return { entries, isNone, isNotTriaged, errors };
   }
 
@@ -500,6 +687,7 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
     )
   ) {
     isNotTriaged = true;
+    checkTrailingSecurityPrivacy(sectionText, errors);
     return { entries, isNone, isNotTriaged, errors };
   }
 
@@ -518,6 +706,7 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
     errors.push(
       '`### Unresolved findings` must be "None", the `not triaged` line, or `- [SEVERITY] (sources) ...` bullets'
     );
+    checkTrailingSecurityPrivacy(sectionText, errors);
     return { entries, isNone, isNotTriaged, errors };
   }
 
@@ -553,9 +742,9 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
       errors.push(`${entryLabel} has empty source list`);
     }
     for (const src of sources) {
-      if (!Object.prototype.hasOwnProperty.call(SOURCE_TO_GATE, src)) {
+      if (!Object.prototype.hasOwnProperty.call(ALL_SOURCE_TO_GATE, src)) {
         errors.push(
-          `${entryLabel} names unknown source "${src}" (expected one of: ${Object.keys(SOURCE_TO_GATE).join(', ')})`
+          `${entryLabel} names unknown source "${src}" (expected one of: ${Object.keys(ALL_SOURCE_TO_GATE).join(', ')})`
         );
       }
     }
@@ -565,27 +754,7 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
       /\[security\]|security finding/i.test(rest);
 
     if (isSecurity) {
-      if (
-        !/^(?:(?:—|--|-)\s*)?security finding,\s*details shared privately\.?$/i.test(
-          rest.trim()
-        )
-      ) {
-        errors.push(
-          `${entryLabel} (security) must use only the neutral wording "security finding, details shared privately" after sources`
-        );
-      }
-      // Must not expose file:line or path
-      if (/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+/.test(rest)) {
-        errors.push(
-          `${entryLabel} (security) exposes file:line location in PR body (keep location private)`
-        );
-      }
-      // Must not include triage reason (which can name the class)
-      if (ALLOWED_UNRESOLVED_REASON_RE.test(rest)) {
-        errors.push(
-          `${entryLabel} (security) includes an unfixed reason in PR body (keep reason in ship report only)`
-        );
-      }
+      validateSecurityEntryPrivacy(rest, entryLabel, errors);
     } else if (!options.outsideShipMode) {
       if (!ALLOWED_UNRESOLVED_REASON_RE.test(rest)) {
         errors.push(
@@ -596,6 +765,8 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
 
     entries.push({ severity, sources, rest, isSecurity, line });
   }
+
+  checkTrailingSecurityPrivacy(sectionText, errors);
 
   if (options.triageFailed && !isNotTriaged) {
     errors.push(
@@ -608,10 +779,10 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
 
 /**
  * Extract the full `**Needs human review:**` paragraph without eating newlines
- * into the next heading, and joining multi-line continuation lines.
+ * into the next heading, joining wrapped continuation lines.
  */
 function extractNeedsHumanReview(markdown) {
-  const lines = markdown.split(/\r?\n/);
+  const lines = String(markdown || '').split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(/^\*\*Needs human review:?\*\*:?[ \t]*(.*)$/);
     if (!m) continue;
@@ -629,6 +800,20 @@ function extractNeedsHumanReview(markdown) {
     return joined || null;
   }
   return null;
+}
+
+function formatNormalizedGateResult(raw, dim) {
+  const parsed = parseResult(raw, dim);
+  if (!parsed.valid) return 'invalid';
+  return parsed.status === 'ISSUES' ? `ISSUES (${parsed.severity})` : parsed.status;
+}
+
+function mentionsHarnessFile(text, filePath) {
+  const escaped = escapeRegex(filePath);
+  const re = new RegExp(
+    `(?<![A-Za-z0-9_./\\\\-])${escaped}(?!(?:[A-Za-z0-9_/-]|\\.[A-Za-z0-9_-]))`
+  );
+  return re.test(text);
 }
 
 /**
@@ -754,12 +939,12 @@ function checkPrBody(markdown, options = {}) {
   });
   errors.push(...unres.errors);
 
-  // 10. Risk table <-> Unresolved findings agreement (reviewing gates; ship mode only)
+  // 10. Risk table <-> Unresolved findings agreement (all gates; ship mode only)
   if (!options.outsideShipMode && !unres.isNotTriaged && riskComputed.ok) {
     const highestByGate = {};
     for (const entry of unres.entries) {
       for (const src of entry.sources) {
-        const gate = SOURCE_TO_GATE[src];
+        const gate = ALL_SOURCE_TO_GATE[src];
         if (!gate) continue;
         const prev = highestByGate[gate];
         if (!prev || SEVERITY_RANK[entry.severity] > SEVERITY_RANK[prev]) {
@@ -768,22 +953,23 @@ function checkPrBody(markdown, options = {}) {
       }
     }
 
-    for (const gate of REVIEWING_GATES) {
-      const rowRaw = riskParsed.gates[gate] || '';
-      const issuesMatch = rowRaw.trim().match(/^ISSUES\s*\((LOW|MEDIUM|HIGH|CRITICAL)\)$/);
+    for (const gate of DIMENSIONS) {
+      const rowParsed = parseResult(riskParsed.gates[gate] || '', gate);
+      const rowStatus = formatNormalizedGateResult(riskParsed.gates[gate] || '', gate);
+      const isIssues = rowParsed.valid && rowParsed.status === 'ISSUES';
       const expectedSev = highestByGate[gate] || null;
 
-      if (issuesMatch && !expectedSev) {
+      if (isIssues && !expectedSev) {
         errors.push(
-          `Risk table / Unresolved mismatch: "${gate}" reads "${rowRaw}" but no Unresolved findings entry names that gate`
+          `Risk table / Unresolved mismatch: "${gate}" reads "${rowStatus}" but no Unresolved findings entry names that gate`
         );
-      } else if (issuesMatch && expectedSev && issuesMatch[1] !== expectedSev) {
+      } else if (isIssues && expectedSev && rowParsed.severity !== expectedSev) {
         errors.push(
-          `Risk table / Unresolved mismatch: "${gate}" reads "ISSUES (${issuesMatch[1]})" but highest Unresolved finding for it is ${expectedSev}`
+          `Risk table / Unresolved mismatch: "${gate}" reads "${rowStatus}" but highest Unresolved finding for it is ${expectedSev}`
         );
-      } else if (!issuesMatch && expectedSev) {
+      } else if (!isIssues && expectedSev) {
         errors.push(
-          `Risk table / Unresolved mismatch: Unresolved findings name "${gate}" (${expectedSev}) but its row reads "${rowRaw}" instead of "ISSUES (${expectedSev})"`
+          `Risk table / Unresolved mismatch: Unresolved findings name "${gate}" (${expectedSev}) but its row reads "${rowStatus}" instead of "ISSUES (${expectedSev})"`
         );
       }
     }
@@ -796,13 +982,17 @@ function checkPrBody(markdown, options = {}) {
 
   if (riskComputed.ok) {
     for (const dim of DIMENSIONS) {
-      const val = (riskParsed.gates[dim] || '').trim();
-      if (/^(?:NOT RUN|N\/A)\b/.test(val)) {
-        needsHumanReasons.push(`gate "${dim}" is ${val}`);
-      } else if (dim === 'Tests' && /^ISSUES\b/.test(val)) {
-        needsHumanReasons.push(`Tests gate is ${val}`);
-      } else if (/^ISSUES\s*\((MEDIUM|HIGH|CRITICAL)\)$/.test(val)) {
-        needsHumanReasons.push(`gate "${dim}" is ${val}`);
+      const parsed = parseResult(riskParsed.gates[dim] || '', dim);
+      if (!parsed.valid) continue;
+      if (parsed.status === 'NOT RUN' || parsed.status === 'N/A') {
+        needsHumanReasons.push(`gate "${dim}" is ${parsed.status}`);
+      } else if (dim === 'Tests' && parsed.status === 'ISSUES') {
+        needsHumanReasons.push(`Tests gate is ISSUES (${parsed.severity})`);
+      } else if (
+        parsed.status === 'ISSUES' &&
+        SEVERITY_RANK[parsed.severity] >= SEVERITY_RANK.MEDIUM
+      ) {
+        needsHumanReasons.push(`gate "${dim}" is ISSUES (${parsed.severity})`);
       }
     }
   }
@@ -851,7 +1041,7 @@ function checkPrBody(markdown, options = {}) {
     }
     for (const hf of changedHarnessFiles) {
       needsHumanReasons.push(`changed harness file ${hf}`);
-      if (nhrText && !nhrText.includes(hf)) {
+      if (nhrText && !mentionsHarnessFile(nhrText, hf)) {
         errors.push(
           `Needs human review must name changed harness file "${hf}"`
         );

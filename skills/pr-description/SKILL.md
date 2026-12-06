@@ -181,6 +181,10 @@ apply.]
   the closing review | no change recommended by triage — <its reason>
   | not attempted: run stopped at <hard stop> | release shipped without
   a fix PR — release mode only)
+Valid sources are the reviewer names (`code-reviewer`, `/code-review`,
+`security-auditor`, `finding-triage`, `/security-review`, `perf-audit`,
+`doc-sync`) plus `tests` (for the Tests row) and `verify` /
+`runtime-verification` (for the Runtime verification row).
 If triage failed, the whole list is this one line instead, naming no
 finding:
 - not triaged: triage failed twice (<n> raw findings, in the ship
