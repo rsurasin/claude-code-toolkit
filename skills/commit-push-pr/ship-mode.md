@@ -178,9 +178,11 @@ runs all 8 gates below.
    `N/A — docs-only diff`. Otherwise, performance audit of the branch
    diff (pass `<base>...HEAD`), in gate mode (report-only, unattended;
    it records questions and missing profilers under Audit Gaps).
-6. **`doc-sync` agent** — report-only check of whether docs drifted from
-   the changes; it proposes edits but applies none. Always runs,
-   including on docs-only diffs.
+6. **`doc-sync` agent** — report-only check, in gate mode, of whether
+   docs and instruction-file factual claims drifted from the branch
+   changes (pass `<base>...HEAD` and the changed files list from
+   `git diff --name-only <base>...HEAD`); it proposes edits but applies
+   none. Always runs, including on docs-only diffs.
 7. **Built-in `/code-review`** — on a docs-only diff, skip and record
    `N/A — docs-only diff`. Otherwise, invoke the skill with an **explicit
    effort level and target**: `high` and the range `<base>...HEAD` (or
