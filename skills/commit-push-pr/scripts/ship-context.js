@@ -44,6 +44,7 @@ function isHarnessFile(relPath) {
   const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
   const base = path.posix.basename(norm);
 
+  // Agent instruction files at any depth
   if (
     base === 'AGENTS.md' ||
     base === 'AGENTS.override.md' ||
@@ -56,12 +57,16 @@ function isHarnessFile(relPath) {
   ) {
     return true;
   }
+
+  // Copilot instructions
   if (
     norm === '.github/copilot-instructions.md' ||
     norm.startsWith('.github/instructions/')
   ) {
     return true;
   }
+
+  // Everything under .agents/, .claude/, .gemini/, .cursor/
   if (
     norm.startsWith('.agents/') ||
     norm.startsWith('.claude/') ||
@@ -70,6 +75,8 @@ function isHarnessFile(relPath) {
   ) {
     return true;
   }
+
+  // Common lint config files (at any depth)
   if (
     /^\.eslintrc(?:\..+)?$/.test(base) ||
     /^eslint\.config\.(?:js|cjs|mjs|ts|cts|mts)$/.test(base) ||
@@ -90,6 +97,7 @@ function isHarnessFile(relPath) {
   ) {
     return true;
   }
+
   return false;
 }
 
@@ -115,8 +123,8 @@ function computePrFlags(options = {}) {
     );
   }
 
-  let needsHumanReviewLine = options.needsHumanReviewLine || null;
-  if (!needsHumanReviewLine && options.bodyMarkdown) {
+  let needsHumanReviewLine = null;
+  if (options.bodyMarkdown) {
     const m = options.bodyMarkdown.match(/^\*\*Needs human review:?\*\*:?\s*(.+)$/m);
     if (m) needsHumanReviewLine = m[1].trim();
   }
@@ -132,9 +140,10 @@ function computePrFlags(options = {}) {
     );
   }
 
-  const draft = hardStop === 'unattended-blocked' || hardStop === 'attended-proceed';
+  // Every hard stop opens a draft; a failed triage is always a hard stop (checked above).
+  const draft = hardStop !== 'none';
   const blockedPrefix = hardStop === 'unattended-blocked';
-  const needsHumanReviewLabel = draft || triageFailed || !isNormalReview;
+  const needsHumanReviewLabel = draft || !isNormalReview;
 
   let title = options.title || null;
   if (title !== null) {
@@ -157,7 +166,6 @@ function computePrFlags(options = {}) {
     draft,
     blockedPrefix,
     needsHumanReviewLabel,
-    createLabelFirst: needsHumanReviewLabel,
     title,
     createFlags,
     editLabelFlag,
@@ -209,16 +217,18 @@ function inspectDiff(repoDir, baseBranch) {
     }
   }
 
+  // Climb each changed file's folders; a folder already seen has had its
+  // ancestors checked too, so stop there.
+  const visitedDirs = new Set();
   for (const file of changedFiles) {
     let dir = path.posix.dirname(file.replace(/\\/g, '/'));
-    while (dir && dir !== '.' && dir !== '/') {
+    while (dir && dir !== '.' && dir !== '/' && !visitedDirs.has(dir)) {
+      visitedDirs.add(dir);
       const candidate = path.posix.join(dir, targetFilename);
       if (fs.existsSync(path.join(repoDir, candidate))) {
         instructionFilesSet.add(candidate);
       }
-      const parent = path.posix.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
+      dir = path.posix.dirname(dir);
     }
   }
 

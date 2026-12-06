@@ -438,3 +438,19 @@ test('inspectDiff: detects simplify requirement, harness files, and nested AGENT
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// Each skill ships self-contained, so these tables and isHarnessFile are copied
+// from pr-description's scripts rather than imported. Fail when the copies drift.
+test('sync: shared tables and isHarnessFile match pr-description copies', () => {
+  const prDir = path.join(__dirname, '..', '..', 'pr-description', 'scripts');
+  const prBody = require(path.join(prDir, 'check-pr-body'));
+  const prRisk = require(path.join(prDir, 'verify-risk-level'));
+  const triage = require('./validate-triage');
+  const shipContext = require('./ship-context');
+
+  assert.deepEqual(triage.SOURCE_TO_GATE, prBody.SOURCE_TO_GATE);
+  assert.deepEqual([...triage.SECURITY_SOURCES].sort(), [...prBody.SECURITY_SOURCES].sort());
+  assert.deepEqual([...triage.REVIEWING_GATES].sort(), [...prBody.REVIEWING_GATES].sort());
+  assert.deepEqual(triage.SEVERITY_RANK, prRisk.SEVERITY_RANK);
+  assert.equal(shipContext.isHarnessFile.toString(), prBody.isHarnessFile.toString());
+});

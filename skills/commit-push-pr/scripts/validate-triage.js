@@ -35,6 +35,14 @@ const SECURITY_SOURCES = new Set([
   'finding-triage',
 ]);
 
+// Any SECURITY_SOURCES name as a whole word (a leading `/` needs no \b).
+const SECURITY_SOURCE_RE = new RegExp(
+  [...SECURITY_SOURCES]
+    .map((s) => `${/^\w/.test(s) ? '\\b' : ''}${s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\b`)
+    .join('|'),
+  'i'
+);
+
 const REQUIRED_SECTIONS = [
   'Introduced',
   'Existing',
@@ -56,7 +64,7 @@ function extractH3Section(markdown, title) {
   return (nextMatch ? rest.slice(0, nextMatch.index) : rest).trim();
 }
 
-function getSectionBullets(sectionText, sectionName) {
+function getSectionBullets(sectionText) {
   if (!sectionText) return { bullets: [], invalidLines: [] };
   const lines = sectionText.split(/\r?\n/);
   const bullets = [];
@@ -74,10 +82,6 @@ function getSectionBullets(sectionText, sectionName) {
     }
   }
   return { bullets, invalidLines };
-}
-
-function getBullets(sectionText) {
-  return getSectionBullets(sectionText).bullets;
 }
 
 function isNoneSection(sectionText) {
@@ -154,18 +158,15 @@ function parseFindingBullet(line, sectionName) {
         `Introduced: finding is missing a \`→\` call (must fix | contained | not contained: scope|contract|size — <reason>): "${line}"`
       );
     } else {
-      let matched = false;
       for (let i = arrowMatches.length - 1; i >= 0; i--) {
         const am = arrowMatches[i];
         const candidate = body.slice(am.index + am[0].length).trim();
         if (/^must fix(?:\s*\([^)]*\))?\.?$/i.test(candidate)) {
           callType = 'must fix';
-          matched = true;
           break;
         }
         if (/^contained(?:\s*\([^)]*\))?\.?$/i.test(candidate)) {
           callType = 'contained';
-          matched = true;
           break;
         }
         const ncMatch = candidate.match(
@@ -175,11 +176,10 @@ function parseFindingBullet(line, sectionName) {
           callType = 'not contained';
           notContainedTest = ncMatch[1].toLowerCase();
           callReason = ncMatch[2].trim();
-          matched = true;
           break;
         }
       }
-      if (!matched) {
+      if (callType === null) {
         const lastArrow = arrowMatches[arrowMatches.length - 1];
         const callText = body.slice(lastArrow.index + lastArrow[0].length).trim();
         errors.push(
@@ -308,44 +308,23 @@ function validateTriage(markdown, options = {}) {
   }
 
   // 3. Parse Introduced, Existing, Resolved findings
-  const introduced = [];
-  if (sections['Introduced'] !== null && !isNoneSection(sections['Introduced'])) {
-    const { bullets, invalidLines } = getSectionBullets(sections['Introduced'], 'Introduced');
+  const parseFindings = (sectionText, name) => {
+    const found = [];
+    if (isNoneSection(sectionText)) return found;
+    const { bullets, invalidLines } = getSectionBullets(sectionText);
     for (const bad of invalidLines) {
-      mismatches.push(`Introduced: unparseable non-bullet line: "${bad}"`);
+      mismatches.push(`${name}: unparseable non-bullet line: "${bad}"`);
     }
     for (const bullet of bullets) {
-      const parsed = parseFindingBullet(bullet, 'Introduced');
+      const parsed = parseFindingBullet(bullet, name);
       mismatches.push(...parsed.errors);
-      if (parsed.severity) introduced.push(parsed);
+      if (parsed.severity) found.push(parsed);
     }
-  }
-
-  const existing = [];
-  if (sections['Existing'] !== null && !isNoneSection(sections['Existing'])) {
-    const { bullets, invalidLines } = getSectionBullets(sections['Existing'], 'Existing');
-    for (const bad of invalidLines) {
-      mismatches.push(`Existing: unparseable non-bullet line: "${bad}"`);
-    }
-    for (const bullet of bullets) {
-      const parsed = parseFindingBullet(bullet, 'Existing');
-      mismatches.push(...parsed.errors);
-      if (parsed.severity) existing.push(parsed);
-    }
-  }
-
-  const resolved = [];
-  if (resolvedSection !== null && !isNoneSection(resolvedSection)) {
-    const { bullets, invalidLines } = getSectionBullets(resolvedSection, 'Resolved');
-    for (const bad of invalidLines) {
-      mismatches.push(`Resolved: unparseable non-bullet line: "${bad}"`);
-    }
-    for (const bullet of bullets) {
-      const parsed = parseFindingBullet(bullet, 'Resolved');
-      mismatches.push(...parsed.errors);
-      if (parsed.severity) resolved.push(parsed);
-    }
-  }
+    return found;
+  };
+  const introduced = parseFindings(sections['Introduced'], 'Introduced');
+  const existing = parseFindings(sections['Existing'], 'Existing');
+  const resolved = parseFindings(resolvedSection, 'Resolved');
 
   // 4. Fix loop threshold consistency
   const critOrHigh = introduced.filter(
@@ -395,8 +374,8 @@ function validateTriage(markdown, options = {}) {
 
   // 5. Dropped format checks
   let droppedCodeReviewCount = 0;
-  if (sections['Dropped'] !== null && !isNoneSection(sections['Dropped'])) {
-    const { bullets, invalidLines } = getSectionBullets(sections['Dropped'], 'Dropped');
+  if (!isNoneSection(sections['Dropped'])) {
+    const { bullets, invalidLines } = getSectionBullets(sections['Dropped']);
     for (const bad of invalidLines) {
       mismatches.push(`Dropped: unparseable non-bullet line: "${bad}"`);
     }
@@ -407,12 +386,7 @@ function validateTriage(markdown, options = {}) {
         /^`?style\s*\([^)]+\)`?:\s+.+?(?:—|--|-)\s*no project rule\b/i
       );
       if (crMatch) {
-        // Also verify exact lowercase "can't happen:" with nothing between happen and colon
-        if (!/can't happen:/.test(content)) {
-          mismatches.push(
-            `Dropped: /code-review drop must use exact lowercase "can't happen:" wording: "${bullet}"`
-          );
-        }
+        // crMatch is case-sensitive, so it already requires the exact lowercase "can't happen:"
         droppedCodeReviewCount++;
       } else if (styleMatch) {
         if (/\/code-review/i.test(content)) {
@@ -428,8 +402,8 @@ function validateTriage(markdown, options = {}) {
 
   // 6. Verified count + optional /code-review candidate accounting
   let verifiedCount = 0;
-  if (sections['Verified'] !== null && !isNoneSection(sections['Verified'])) {
-    verifiedCount = getBullets(sections['Verified']).length;
+  if (!isNoneSection(sections['Verified'])) {
+    verifiedCount = getSectionBullets(sections['Verified']).bullets.length;
   }
   const openCrCount = [...introduced, ...existing].filter((f) =>
     f.sources.includes('/code-review')
@@ -452,29 +426,28 @@ function validateTriage(markdown, options = {}) {
   }
 
   // 7. Triage changes: every entry touching a security finding must carry [security]
-  const allSecurityFindings = [...introduced, ...existing, ...resolved].filter(
-    (f) => f.isSecurity
+  const allFindings = [...introduced, ...existing, ...resolved];
+  const nonSecurityFiles = new Set(
+    allFindings
+      .filter((f) => !f.isSecurity)
+      .flatMap((f) => f.locations.map((l) => l.split(':')[0]))
   );
   const securityLocations = new Set();
-  for (const sf of allSecurityFindings) {
+  for (const sf of allFindings.filter((f) => f.isSecurity)) {
     for (const loc of sf.locations) {
       securityLocations.add(loc);
       const fileOnly = loc.split(':')[0];
       // Add file path only if no non-security finding shares that exact file path
-      const nonSecUsesFile = [...introduced, ...existing, ...resolved].some(
-        (f) => !f.isSecurity && f.locations.some((l) => l.split(':')[0] === fileOnly)
-      );
-      if (!nonSecUsesFile) {
+      if (!nonSecurityFiles.has(fileOnly)) {
         securityLocations.add(fileOnly);
       }
     }
   }
 
-  if (sections['Triage changes'] !== null && !isNoneSection(sections['Triage changes'])) {
-    for (const bullet of getBullets(sections['Triage changes'])) {
+  if (!isNoneSection(sections['Triage changes'])) {
+    for (const bullet of getSectionBullets(sections['Triage changes']).bullets) {
       const hasSecTag = /\[security\]/i.test(bullet);
-      const mentionsSecSource =
-        /\bsecurity-auditor\b|\/security-review\b|\bfinding-triage\b/i.test(bullet);
+      const mentionsSecSource = SECURITY_SOURCE_RE.test(bullet);
       const mentionsSecLocation = [...securityLocations].some((loc) =>
         bullet.includes(loc)
       );
@@ -672,8 +645,10 @@ if (require.main === module) {
 }
 
 module.exports = {
+  SEVERITY_RANK,
   REVIEWING_GATES,
   SOURCE_TO_GATE,
+  SECURITY_SOURCES,
   validateTriage,
   parseFindingBullet,
   parseGateVerdicts,
