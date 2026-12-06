@@ -129,8 +129,11 @@ report instead) and must not edit files — fixes happen in Step 3.
 4. **`security-auditor` agent** — security audit of the branch diff, in
    gate mode (it records questions under Scanning Gaps).
 5. **`perf-audit` agent** — performance audit of the branch diff.
-6. **`doc-sync` agent** — report-only check of whether docs drifted from
-   the changes; it proposes edits but applies none.
+6. **`doc-sync` agent** — report-only check, in gate mode, of whether
+   docs and instruction-file factual claims drifted from the branch
+   changes (pass `<base>...HEAD` and the changed files list from
+   `git diff --name-only <base>...HEAD`); it proposes edits but applies
+   none.
 7. **Built-in `/code-review`** — invoke the skill with an **explicit
    effort level and target**: `high` and the range `<base>...HEAD` (or
    the current feature branch's name, if the skill only takes a branch —
