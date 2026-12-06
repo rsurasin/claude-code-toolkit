@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const {
   parseStatusLine,
@@ -135,6 +136,18 @@ test('scanDevTasks and mapPrsToFolders: discovers folders, extracts release step
     assert.equal(mapped.unmappedPrs[0].number, 45);
     assert.equal(mapped.unmappedUnreleasedFolders.length, 1);
     assert.match(mapped.unmappedUnreleasedFolders[0].folder, /2026-10-06-orphan/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('scanDevTasks: uses git check-ignore to detect ignore rules beyond root .gitignore', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-tasks-git-ignore-'));
+  try {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: tmp, stdio: 'pipe' });
+    assert.equal(scanDevTasks(tmp).gitignored, false);
+    fs.appendFileSync(path.join(tmp, '.git/info/exclude'), '.claude/dev/\n');
+    assert.equal(scanDevTasks(tmp).gitignored, true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

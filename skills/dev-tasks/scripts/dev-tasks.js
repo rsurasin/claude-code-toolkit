@@ -3,6 +3,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const DEFAULT_CATEGORIES = new Set([
   'features',
@@ -112,6 +113,16 @@ function parseContextMetadata(contextContent) {
 }
 
 function isGitignoredDevTasks(repoDir) {
+  try {
+    execFileSync('git', ['check-ignore', '-q', '--', '.claude/dev/'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
+    return true;
+  } catch (err) {
+    // Exit 1 means git ran and the path is NOT ignored.
+    if (err && err.status === 1) return false;
+  }
   const giPath = path.join(repoDir, '.gitignore');
   if (!fs.existsSync(giPath)) return false;
   const content = fs.readFileSync(giPath, 'utf8');
