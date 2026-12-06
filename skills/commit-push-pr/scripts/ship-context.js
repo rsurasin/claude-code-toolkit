@@ -86,6 +86,15 @@ function isHarnessFile(relPath) {
     /^\.rubocop\.ya?ml$/.test(base) ||
     /^\.golangci\.(?:ya?ml|toml)$/.test(base) ||
     /^\.?rustfmt\.toml$/.test(base) ||
+    /^\.?clippy\.toml$/.test(base) ||
+    /^\.swiftlint\.ya?ml$/.test(base) ||
+    /^\.pre-commit-config\.ya?ml$/.test(base) ||
+    /^\.clang-(?:tidy|format)$/.test(base) ||
+    /^\.yamllint(?:\.[^.]+)?$/.test(base) ||
+    /^\.hadolint\.ya?ml$/.test(base) ||
+    /^detekt\.ya?ml$/.test(base) ||
+    /^phpcs\.xml(?:\.dist)?$/.test(base) ||
+    /^phpstan\.neon(?:\.dist)?$/.test(base) ||
     /^\.shellcheckrc$/.test(base) ||
     /^\.markdownlint(?:\..+)?$/.test(base) ||
     /^\.stylelintrc(?:\..+)?$/.test(base) ||
@@ -232,11 +241,19 @@ function computePrFlags(options = {}) {
  * - which harness files changed (must go on Needs human review)
  * - which root and nested AGENTS.md / CLAUDE.md files cover changed files (Step 2 Tests)
  */
-function inspectDiff(repoDir, baseBranch) {
+function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
   const rootDir = resolveRepoRoot(repoDir);
+  const targetHead = headRef || 'HEAD';
   const out = execFileSync(
     'git',
-    ['diff', '--name-only', '--no-renames', '-z', '--end-of-options', `${baseBranch}...HEAD`],
+    [
+      'diff',
+      '--name-only',
+      '--no-renames',
+      '-z',
+      '--end-of-options',
+      `${baseBranch}...${targetHead}`,
+    ],
     { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
   const changedFiles = out
@@ -303,8 +320,8 @@ function printHelp() {
   # Determine gh pr create / gh pr edit flags:
   node ship-context.js flags [--body-file <path>] [--hard-stop none|unattended-blocked|attended-proceed] [--triage-failed] [--title "<title>"] [--json]
 
-  # Inspect <base>...HEAD for /simplify, changed harness files, and nested AGENTS.md/CLAUDE.md:
-  node ship-context.js diff-info --base <ref> [--repo <dir>] [--json]
+  # Inspect <base>...<head> for /simplify, changed harness files, and nested AGENTS.md/CLAUDE.md:
+  node ship-context.js diff-info --base <ref> [--head <ref>] [--repo <dir>] [--json]
 `);
 }
 
@@ -374,11 +391,13 @@ function main(argv) {
 
   if (subcmd === 'diff-info') {
     let baseBranch = null;
+    let headRef = 'HEAD';
     let repoDir = null;
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i];
       if (a === '--json') continue;
       if (a === '--base') baseBranch = rest[++i];
+      else if (a === '--head') headRef = rest[++i];
       else if (a === '--repo') repoDir = rest[++i];
       else {
         console.error(`Error: unknown argument ${a}`);
@@ -400,7 +419,7 @@ function main(argv) {
 
     let info;
     try {
-      info = inspectDiff(rootDir, baseBranch);
+      info = inspectDiff(rootDir, baseBranch, headRef);
     } catch (err) {
       console.error(`Error: ${err.message}`);
       return 1;

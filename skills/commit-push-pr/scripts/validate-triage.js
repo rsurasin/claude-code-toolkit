@@ -85,14 +85,41 @@ function getSectionBullets(sectionText, { allowNumbered = false } = {}) {
   return { bullets, invalidLines };
 }
 
+function getSectionEntries(sectionText) {
+  if (!sectionText) return [];
+  const lines = sectionText.split(/\r?\n/);
+  const entries = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (/^\s{2,}/.test(line) && entries.length > 0 && !/^(?:-|\*|\d+\.)\s+/.test(trimmed)) {
+      entries[entries.length - 1] += ` ${trimmed}`;
+    } else {
+      entries.push(trimmed);
+    }
+  }
+  return entries;
+}
+
 function isNoneSection(sectionText) {
   if (!sectionText) return true;
   const lines = sectionText
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  return lines.length === 0 || (lines.length === 1 && /^none\.?$/i.test(lines[0]));
+  return (
+    lines.length === 0 ||
+    (lines.length === 1 &&
+      /^(?:(?:-|\*)\s+)?(?:none|n\/a(?:\s*(?:—|--|-|:)\s*.+)?)\.?$/i.test(lines[0]))
+  );
 }
+
+function matchesLocation(text, loc) {
+  const escaped = loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![A-Za-z0-9_./-])${escaped}(?![0-9A-Za-z_./-])`).test(text);
+}
+
+const DEV_TASKS_LEAK_RE = /\.claude\/dev(?:\/|(?=$|[\s"'`),.:;!?\]}]))/;
 
 /**
  * Parse a single finding bullet line from Introduced, Existing, or Resolved.
@@ -203,7 +230,7 @@ function parseFindingBullet(line, sectionName) {
   }
 
   // Dev-tasks path leak check in non-security reasons
-  if (!isSecurity && /\.claude\/dev(?:\/|\b)/.test(body)) {
+  if (!isSecurity && DEV_TASKS_LEAK_RE.test(body)) {
     errors.push(
       `${sectionName}: finding text must not reference .claude/dev/ paths: "${line}"`
     );
@@ -410,8 +437,7 @@ function validateTriage(markdown, options = {}) {
   // 6. Verified count + optional /code-review candidate accounting
   let verifiedCount = 0;
   if (!isNoneSection(sections['Verified'])) {
-    verifiedCount = getSectionBullets(sections['Verified'], { allowNumbered: true }).bullets
-      .length;
+    verifiedCount = getSectionEntries(sections['Verified']).length;
   }
   const openCrCount = [...introduced, ...existing].filter((f) =>
     f.sources.includes('/code-review')
@@ -454,15 +480,15 @@ function validateTriage(markdown, options = {}) {
   }
 
   if (!isNoneSection(sections['Triage changes'])) {
-    for (const bullet of getSectionBullets(sections['Triage changes'], { allowNumbered: true }).bullets) {
-      const hasSecTag = /\[security\]/i.test(bullet);
-      const mentionsSecSource = SECURITY_SOURCE_RE.test(bullet);
+    for (const entry of getSectionEntries(sections['Triage changes'])) {
+      const hasSecTag = /\[security\]/i.test(entry);
+      const mentionsSecSource = SECURITY_SOURCE_RE.test(entry);
       const mentionsSecLocation = [...securityLocations].some((loc) =>
-        bullet.includes(loc)
+        matchesLocation(entry, loc)
       );
       if ((mentionsSecSource || mentionsSecLocation) && !hasSecTag) {
         mismatches.push(
-          `Triage changes: entry touches a security finding but is missing \`[security]\` marker: "${bullet}"`
+          `Triage changes: entry touches a security finding but is missing \`[security]\` marker: "${entry}"`
         );
       }
     }

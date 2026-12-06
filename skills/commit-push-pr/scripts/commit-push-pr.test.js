@@ -583,3 +583,91 @@ test('validate-triage main(): CLI entry point exits 0 on valid report, 1 on mism
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('validateTriage: handles - None / N/A sections, boundary location matching, unbulleted entries, and .claude/dev-setup.md', () => {
+  // `- None` and `N/A — ...` are valid empty sections, and `- None` under Verified does not count as 1
+  const emptyForms = buildTriageReport({
+    introduced: '- None',
+    existing: 'N/A — no existing findings',
+    verified: '- None',
+    dropped: 'N/A — /code-review did not run',
+    triageChanges: '- None',
+  });
+  const resEmpty = validateTriage(emptyForms);
+  assert.equal(resEmpty.ok, true, `Unexpected mismatches: ${resEmpty.mismatches.join('; ')}`);
+  // `- None` under Verified must NOT satisfy codeReviewCandidates: 1
+  assert.equal(validateTriage(emptyForms, { codeReviewCandidates: 1 }).ok, false);
+
+  // `src/app.js:4` must NOT match `src/app.js:42`, while exact `src/app.js:4` must match
+  const boundaryOk = buildTriageReport({
+    existing: [
+      '- **[MEDIUM]** [security] (security-auditor) src/app.js:4 — missing header. Failure: missing CSP. Fix: add CSP.',
+      '- **[LOW]** (code-reviewer) src/app.js:42 — redundant branch. Failure: dead code. Fix: simplify.',
+    ].join('\n'),
+    triageChanges: '- Raised finding at src/app.js:42 after checking callers.',
+  });
+  assert.equal(
+    validateTriage(boundaryOk).ok,
+    true,
+    `Unexpected mismatches: ${validateTriage(boundaryOk).mismatches.join('; ')}`
+  );
+
+  // Unbulleted entries under Verified count, and unbulleted Triage changes touching security fail without [security]
+  const unbulleted = buildTriageReport({
+    fixLoop: 'NOT REQUIRED',
+    introduced:
+      '- **[LOW]** (/code-review) .claude/dev-setup.md:10 — stale flag name. Failure: docs mismatch. Fix: update flag. → contained',
+    existing:
+      '- **[MEDIUM]** [security] (security-auditor) src/sec.js:4 — missing check. Failure: bypass. Fix: add check.',
+    verified: '.claude/dev-setup.md:10 — confirmed stale flag name in setup guide.',
+    triageChanges: 'Kept src/sec.js:4 at MEDIUM after verifying exploitability.',
+    verdicts: {
+      'Code review': 'PASS',
+      'Code review (built-in)': 'ISSUES (LOW)',
+      Security: 'PASS',
+      'Security (built-in)': 'PASS',
+      Performance: 'PASS',
+      Docs: 'PASS',
+    },
+  });
+  const resUnbulleted = validateTriage(unbulleted, { codeReviewCandidates: 1 });
+  assert.equal(resUnbulleted.ok, false);
+  // Verified counted the unbulleted entry (no Verified mismatch), .claude/dev-setup.md did not leak,
+  // and unbulleted Triage changes caught the missing [security] marker on src/sec.js:4!
+  assert.equal(resUnbulleted.mismatches.length, 1);
+  assert.match(resUnbulleted.mismatches[0], /Triage changes.*\[security\]/);
+});
+
+test('ship-context: supports --head for release ranges and detects expanded lint configs', () => {
+  assert.equal(isHarnessFile('.swiftlint.yml'), true);
+  assert.equal(isHarnessFile('.pre-commit-config.yaml'), true);
+  assert.equal(isHarnessFile('.clang-tidy'), true);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-ctx-head-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# root\n');
+    fs.writeFileSync(path.join(tmp, 'README.md'), '# hi\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+
+    git(['checkout', '-b', 'dev']);
+    fs.writeFileSync(path.join(tmp, 'README.md'), '# updated\n');
+    git(['add', 'README.md']);
+    git(['commit', '-m', 'docs: update readme']);
+
+    git(['checkout', '-b', 'feat/other']);
+    fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# root\n- extra\n');
+    git(['add', 'AGENTS.md']);
+    git(['commit', '-m', 'docs: edit agents']);
+
+    const releaseInfo = inspectDiff(tmp, 'main', 'dev');
+    assert.deepEqual(releaseInfo.changedHarnessFiles, []);
+    assert.equal(releaseInfo.simplifyRequired, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
