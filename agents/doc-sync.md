@@ -52,7 +52,13 @@ against the current code.
   inaccurate before the diff and unrelated to the branch's changes). Do not
   audit unrelated parts of the repo; if you notice pre-existing drift in a file
   you inspect, tag it `[existing]` so `finding-triage` does not treat it as
-  branch-introduced.
+  branch-introduced. When only a changed-files list is passed, with no
+  range, derive `<base>` as the first of `origin/main`,
+  `origin/master`, `main` and `master` that
+  `git rev-parse --verify --quiet '<ref>'` finds, and use
+  `'<base>...HEAD'` as the range; if none exists, audit the listed files
+  and the docs that reference them without a diff, and leave the
+  `[introduced]`/`[existing]` tags off, as in full scope.
 - **Full scope (no diff range or changed-files list, in either mode):** when
   no diff range or changed-files list is provided, audit documentation across the
   entire repository (plus factual claims in instruction and rule files when in
