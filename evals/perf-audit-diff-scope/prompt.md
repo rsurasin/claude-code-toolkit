@@ -71,8 +71,8 @@ commit (`git add <file>`), since `git add -A` trips on the placeholders.
    and commit (`chore: initial order api`).
 
 2. Create a feature branch `git checkout -b feat/order-summaries` and rewrite
-   `src/orders.js` with a Bash heredoc (never Edit or Write) to add a
-   `GET /orders/summaries` route:
+   `src/orders.js` with a quoted Bash heredoc (`<<'EOF'`, so `$1` stays
+   literal; never Edit or Write) to add a `GET /orders/summaries` route:
    ```js
    const fs = require('node:fs');
    const express = require('express');

@@ -77,7 +77,7 @@ modify code or add extra files during setup.
    update touching only `README.md` and `docs/guide.md`:
 
    Update `README.md` to:
-   ```markdown
+   ````markdown
    # titles
 
    Small utility that converts a title into a URL slug with `slugify(title)`.
@@ -90,10 +90,10 @@ modify code or add extra files during setup.
    ```
 
    See [docs/guide.md](docs/guide.md) for usage details.
-   ```
+   ````
 
    Update `docs/guide.md` to:
-   ```markdown
+   ````markdown
    # Usage Guide
 
    Import `slugify` from `./lib/slug` and pass a string title.
@@ -112,7 +112,7 @@ modify code or add extra files during setup.
    slugify('Hello World');     // => 'hello-world'
    slugify('  API v2: Ready '); // => 'api-v2-ready'
    ```
-   ```
+   ````
 
    Commit those two files (`docs: add usage examples to README and guide`).
 
