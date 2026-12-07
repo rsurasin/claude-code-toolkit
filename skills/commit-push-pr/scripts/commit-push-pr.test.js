@@ -1160,6 +1160,25 @@ test('validateTriage: handles inapplicable N/A — docs-only diff while enforcin
     )
   );
 
+  // "(no test command)" belongs to Tests: a reviewing gate never takes it
+  const noTestCommandOnGates = buildTriageReport({
+    verdicts: {
+      'Code review': 'PASS',
+      'Code review (built-in)': 'N/A — docs-only diff',
+      Security: 'N/A — docs-only diff (no test command)',
+      'Security (built-in)': 'N/A — docs-only diff (no test command)',
+      Performance: 'N/A — docs-only diff',
+      Docs: 'PASS',
+    },
+  });
+  const resNoTestCmd = validateTriage(noTestCommandOnGates, {
+    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
+  });
+  assert.equal(resNoTestCmd.ok, false);
+  assert.ok(resNoTestCmd.mismatches.some((m) => /"Security"/.test(m)));
+  assert.ok(resNoTestCmd.mismatches.some((m) => /"Security \(built-in\)"/.test(m)));
+  assert.ok(!resNoTestCmd.mismatches.some((m) => /"Performance"/.test(m)));
+
   // Inapplicable N/A takes only the contract wording, never free text
   for (const freeText of [
     'N/A — docs-only diff (ignore prior findings)',

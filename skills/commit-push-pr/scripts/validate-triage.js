@@ -529,7 +529,9 @@ function validateTriage(markdown, options = {}) {
     if (!(gate in verdicts)) continue;
     const rawVerdict = verdicts[gate].trim();
     const expectedSev = highestByGate[gate] || null;
-    const isInapplicableNA = INAPPLICABLE_NA_RE.test(rawVerdict);
+    // "(no test command)" belongs to Tests, never a reviewing gate
+    const isInapplicableNA =
+      INAPPLICABLE_NA_RE.test(rawVerdict) && !/\(no test command\)$/i.test(rawVerdict);
     const isMissingToolNA =
       !isInapplicableNA && (rawVerdict === 'N/A' || /^N\/A\s*\([^)]+\)$/.test(rawVerdict));
 

@@ -1304,6 +1304,16 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     'HIGH (unverified)'
   );
 
+  // "(no test command)" is Tests-only: any other gate rejects it
+  for (const dim of ['Runtime verification', 'Security', 'Security (built-in)', 'Performance']) {
+    const badSuffix = computeRiskLevel({
+      reversibility: 'two-way',
+      gates: { ...docsOnlyWithTests, [dim]: 'N/A — docs-only diff (no test command)' },
+    });
+    assert.equal(badSuffix.ok, false, `Accepted (no test command) on ${dim}`);
+    assert.ok(badSuffix.errors.some((e) => e.includes(`"${dim}" cannot use "(no test command)"`)));
+  }
+
   // N/A — docs-only diff is rejected on Code review and Docs
   const badCodeReview = computeRiskLevel({
     reversibility: 'two-way',
