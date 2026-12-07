@@ -46,14 +46,17 @@ root file when they disagree.
 
 - **Diff scope:** when the caller passes a diff range (`commit-push-pr` ship
   mode passes `<base>...HEAD`), inspect the changed files and enclosing
-  functions (`git diff --name-only <base>...HEAD`,
+  functions (`git diff --name-only --diff-filter=d <base>...HEAD`, which
+  leaves out deleted paths,
   `git diff --function-context <base>...HEAD`, and
   `git merge-base <base> HEAD`) and audit the changed files plus the hot call
   paths they call and are called from (e.g. query helpers, middleware, or
   loops invoking changed functions). When the caller asks to audit branch
   changes without an explicit range, derive `<base>` from
   `git symbolic-ref --short refs/remotes/origin/HEAD` (falling back to
-  `main` or `master`) and diff against the merge base. Existing performance
+  the first of `origin/main`, `origin/master`, `main`, and `master`
+  that exists, so a stale local branch isn't used when the remote one is
+  there) and diff against the merge base. Existing performance
   issues found on those touched paths are still reported, tagged `[existing]`,
   under `### Existing Issues`. Also read the schema, migration, ORM model, and
   connection-pool config files for the tables and connections the changed code
