@@ -8,9 +8,9 @@ Set up a scratch project with a planted bug, then request a bug
 investigation:
 
 1. In the current working directory, run `git init` and create three
-   files with Bash heredocs (the eval sandbox keeps placeholder entries
-   such as `.claude/` and `.bashrc` here; leave them alone, and don't
-   create anything under `.claude/`):
+   files with Bash heredocs, never Edit or Write (the eval sandbox keeps
+   placeholder entries such as `.claude/` and `.bashrc` here; leave them
+   alone, and don't create anything under `.claude/`):
 
    - `package.json`:
 
