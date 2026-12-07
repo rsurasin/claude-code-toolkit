@@ -442,6 +442,13 @@ test('isHarnessFile identifies instruction files, harness dirs, and lint configs
   assert.equal(isHarnessFile('eslint.config.mjs'), true);
   assert.equal(isHarnessFile('ruff.toml'), true);
   assert.equal(isHarnessFile('src/index.js'), false);
+  // Any case, and other harnesses' instruction files
+  assert.equal(isHarnessFile('claude.md'), true);
+  assert.equal(isHarnessFile('docs/Agents.MD'), true);
+  assert.equal(isHarnessFile('AGENT.md'), true);
+  assert.equal(isHarnessFile('CONVENTIONS.md'), true);
+  assert.equal(isHarnessFile('.GitHub/Copilot-Instructions.md'), true);
+  assert.equal(isHarnessFile('docs/agents-guide.md'), false);
   assert.equal(isHarnessFile('README.md'), false);
 });
 
@@ -1464,6 +1471,27 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     const resSkill = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
     assert.equal(resSkill.ok, false);
     assert.ok(resSkill.errors.some((e) => /not a docs-only diff/.test(e)));
+
+    // 5. A symlink named *.md -> rejects N/A — docs-only diff rows
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'docs/symlink']);
+    fs.symlinkSync('../app.js', path.join(tmp, 'docs/app.md'));
+    git(['add', 'docs/app.md']);
+    git(['commit', '-m', 'docs: link app']);
+    const resSymlink = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resSymlink.ok, false);
+    assert.ok(resSymlink.errors.some((e) => /not a docs-only diff/.test(e)));
+
+    // 6. A lowercase claude.md is a harness file, not docs
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'docs/lowercase-claude']);
+    fs.writeFileSync(path.join(tmp, 'docs/claude.md'), '# Rules\n');
+    git(['add', 'docs/claude.md']);
+    git(['commit', '-m', 'docs: add rules']);
+    const resLower = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resLower.ok, false);
+    assert.ok(resLower.errors.some((e) => /not a docs-only diff/.test(e)));
+    assert.deepEqual(resLower.changedHarnessFiles, ['docs/claude.md']);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

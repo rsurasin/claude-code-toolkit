@@ -46,21 +46,36 @@ const NON_CODE_BASENAMES = new Set([
 const DOCS_ONLY_EXCLUDED_EXTS = new Set(['.mdx', '.svg']);
 const DOCS_ONLY_EXCLUDED_BASENAMES = new Set(['CODEOWNERS']);
 
+// Agent instruction file names, in lower case (isHarnessFile compares in
+// lower case). AGENT.md is read by Amp and Zed, CONVENTIONS.md by Aider.
+const HARNESS_BASENAMES = new Set([
+  'agents.md',
+  'agents.override.md',
+  'agent.md',
+  'claude.md',
+  'claude.local.md',
+  'gemini.md',
+  'warp.md',
+  'crush.md',
+  'qwen.md',
+  'conventions.md',
+  '.cursorrules',
+  '.windsurfrules',
+  '.clinerules',
+]);
+
+// A symlink (120000) or gitlink (160000) is never docs-only, whatever its
+// name: its target is outside the reviewed text.
+const NON_DOCS_MODES = new Set(['120000', '160000']);
+
 function isHarnessFile(relPath) {
-  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  // Compared in lower case: a case-insensitive filesystem (macOS, Windows,
+  // WSL under /mnt) loads claude.md or AGENTS.MD as the instruction file.
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
   const base = path.posix.basename(norm);
 
   // Agent instruction files at any depth
-  if (
-    base === 'AGENTS.md' ||
-    base === 'AGENTS.override.md' ||
-    base === 'CLAUDE.md' ||
-    base === 'CLAUDE.local.md' ||
-    base === 'GEMINI.md' ||
-    base === '.cursorrules' ||
-    base === '.windsurfrules' ||
-    base === '.clinerules'
-  ) {
+  if (HARNESS_BASENAMES.has(base)) {
     return true;
   }
 
@@ -131,8 +146,12 @@ function isAgentOrSkillPrompt(relPath) {
     return true;
   }
 
-  // Prompt, chat mode, instructions, and agent files by suffix
-  if (/\.(?:prompt|chatmode|instructions|agent)\.mdx?$/i.test(base)) {
+  // Prompt, chat mode, instructions, and agent files by suffix, and any
+  // markdown file with "prompt" in its name (system-prompt.md)
+  if (
+    /\.(?:prompt|chatmode|instructions|agent)\.mdx?$/i.test(base) ||
+    /prompt[^/]*\.mdx?$/i.test(base)
+  ) {
     return true;
   }
 
@@ -142,11 +161,13 @@ function isAgentOrSkillPrompt(relPath) {
     return true;
   }
 
-  // Agent, skill, command, prompt, and eval dirs at any depth, except under
-  // a top-level docs/ dir
+  // Agent, skill, command, prompt, eval, and output style dirs at any depth,
+  // singular or plural, except under a top-level docs/ dir
   if (
     dirs[0] !== 'docs' &&
-    dirs.some((dir) => /^(?:agents|skills|commands|prompts|evals)$/i.test(dir))
+    dirs.some((dir) =>
+      /^(?:agents?|skills?|commands?|prompts?|evals?|output-styles)$/i.test(dir)
+    )
   ) {
     return true;
   }
@@ -160,8 +181,8 @@ function isNonCodeFile(relPath) {
   // Build/CI/dependency manifests are code even if yaml/json/txt
   if (norm.startsWith('.github/workflows/')) return false;
   if (
-    base === 'CMakeLists.txt' ||
-    /^(?:.+[-_.])?(?:requirements|constraints)(?:[-_.].+)?\.txt$/i.test(base) ||
+    base.toLowerCase() === 'cmakelists.txt' ||
+    /(?:requirements|constraints)[^/]*\.txt$/i.test(base) ||
     /(?:^|\/)requirements\/(?:.+\/)?[^/]+\.txt$/i.test(norm) ||
     /^(?:runtime|packages|apt|bindep)\.txt$/i.test(base)
   ) {
@@ -186,6 +207,29 @@ function isDocsOnlyFile(relPath) {
     !DOCS_ONLY_EXCLUDED_BASENAMES.has(base) &&
     !isHarnessFile(relPath) &&
     !isAgentOrSkillPrompt(relPath)
+  );
+}
+
+/**
+ * Parse `git diff --raw --no-renames -z` output into { path, srcMode, dstMode }.
+ */
+function parseRawDiff(out) {
+  const fields = String(out).split('\0');
+  const entries = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const meta = fields[i];
+    if (!meta.startsWith(':')) break;
+    const [srcMode, dstMode] = meta.slice(1).split(' ');
+    entries.push({ path: fields[i + 1], srcMode, dstMode });
+  }
+  return entries;
+}
+
+function isDocsOnlyEntry(entry) {
+  return (
+    !NON_DOCS_MODES.has(entry.srcMode) &&
+    !NON_DOCS_MODES.has(entry.dstMode) &&
+    isDocsOnlyFile(entry.path)
   );
 }
 
@@ -328,7 +372,7 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
     'git',
     [
       'diff',
-      '--name-only',
+      '--raw',
       '--no-renames',
       '-z',
       '--end-of-options',
@@ -336,14 +380,12 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
     ],
     { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
-  const changedFiles = out
-    .split('\0')
-    .filter(Boolean);
+  const entries = parseRawDiff(out);
+  const changedFiles = entries.map((e) => e.path);
 
   const codeFiles = changedFiles.filter((f) => !isNonCodeFile(f));
   const simplifyRequired = codeFiles.length > 0;
-  const docsOnlyGates =
-    changedFiles.length > 0 && changedFiles.every(isDocsOnlyFile);
+  const docsOnlyGates = entries.length > 0 && entries.every(isDocsOnlyEntry);
   let simplifySkipReason = null;
   if (!simplifyRequired) {
     if (changedFiles.length === 0) {
@@ -591,11 +633,15 @@ module.exports = {
   NON_CODE_BASENAMES,
   DOCS_ONLY_EXCLUDED_EXTS,
   DOCS_ONLY_EXCLUDED_BASENAMES,
+  HARNESS_BASENAMES,
+  NON_DOCS_MODES,
   DOCS_ONLY_INAPPLICABLE_GATES,
   isHarnessFile,
   isAgentOrSkillPrompt,
   isNonCodeFile,
   isDocsOnlyFile,
+  parseRawDiff,
+  isDocsOnlyEntry,
   extractNeedsHumanReview,
   resolveRepoRoot,
   computePrFlags,

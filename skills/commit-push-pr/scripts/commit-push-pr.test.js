@@ -18,6 +18,8 @@ const {
   isAgentOrSkillPrompt,
   isNonCodeFile,
   isDocsOnlyFile,
+  parseRawDiff,
+  isDocsOnlyEntry,
   computePrFlags,
   inspectDiff,
   main: shipContextMain,
@@ -473,6 +475,10 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
   );
   assert.equal(shipContext.isNonCodeFile.toString(), prBody.isNonCodeFile.toString());
   assert.equal(shipContext.isDocsOnlyFile.toString(), prBody.isDocsOnlyFile.toString());
+  assert.equal(shipContext.parseRawDiff.toString(), prBody.parseRawDiff.toString());
+  assert.equal(shipContext.isDocsOnlyEntry.toString(), prBody.isDocsOnlyEntry.toString());
+  assert.deepEqual([...shipContext.HARNESS_BASENAMES], [...prBody.HARNESS_BASENAMES]);
+  assert.deepEqual([...shipContext.NON_DOCS_MODES], [...prBody.NON_DOCS_MODES]);
   // The functions above read these tables, so compare their contents too
   assert.deepEqual([...shipContext.NON_CODE_EXTS], [...prBody.NON_CODE_EXTS]);
   assert.deepEqual([...shipContext.NON_CODE_BASENAMES], [...prBody.NON_CODE_BASENAMES]);
@@ -988,9 +994,104 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     assert.equal(promptInfo.docsOnlyGates, false);
     assert.equal(promptInfo.gateScope, 'full');
     assert.deepEqual(promptInfo.inapplicableGates, []);
+
+    // A symlink named *.md is never docs-only: its target is outside the diff
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'docs/symlink']);
+    fs.symlinkSync('../AGENTS.md', path.join(tmp, 'docs/rules.md'));
+    git(['add', 'docs/rules.md']);
+    git(['commit', '-m', 'docs: link rules']);
+    const symlinkInfo = inspectDiff(tmp, 'main');
+    assert.deepEqual(symlinkInfo.changedFiles, ['docs/rules.md']);
+    assert.equal(symlinkInfo.docsOnlyGates, false);
+    assert.equal(symlinkInfo.gateScope, 'full');
+
+    // A gitlink (submodule) named *.md is never docs-only either
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'docs/gitlink']);
+    const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tmp, encoding: 'utf8' }).trim();
+    git(['update-index', '--add', '--cacheinfo', `160000,${headSha},docs/vendored.md`]);
+    git(['commit', '-m', 'docs: add vendored docs']);
+    const gitlinkInfo = inspectDiff(tmp, 'main');
+    assert.deepEqual(gitlinkInfo.changedFiles, ['docs/vendored.md']);
+    assert.equal(gitlinkInfo.docsOnlyGates, false);
+    assert.equal(gitlinkInfo.gateScope, 'full');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('isDocsOnlyFile: fails closed on dependency .txt names, instruction-file case and name variants, and prompt files', () => {
+  // Any .txt with requirements or constraints in its name is a dependency
+  // file, and CMakeLists.txt matches in any case
+  for (const f of [
+    'requirements2.txt',
+    'requirements3.11.txt',
+    'requirementsdev.txt',
+    'devrequirements.txt',
+    'constraints2.txt',
+    'CMakeLists.TXT',
+    'sub/cmakelists.txt',
+  ]) {
+    assert.equal(isNonCodeFile(f), false, `Expected dependency/build file to be code: ${f}`);
+    assert.equal(isDocsOnlyFile(f), false, `Expected non-docs-only file: ${f}`);
+  }
+
+  // Instruction files in any case, and other harnesses' instruction files
+  for (const f of [
+    'claude.md',
+    'agents.md',
+    'AGENTS.MD',
+    'CLAUDE.MD',
+    'sub/claude.local.md',
+    'AGENT.md',
+    'WARP.md',
+    'CRUSH.md',
+    'QWEN.md',
+    'CONVENTIONS.md',
+    'pkg/Agents.md',
+  ]) {
+    assert.equal(isHarnessFile(f), true, `Expected harness file: ${f}`);
+    assert.equal(isDocsOnlyFile(f), false, `Expected harness file excluded from docs-only: ${f}`);
+  }
+
+  // Singular agent/prompt folders, output styles, and prompt-named markdown
+  for (const f of [
+    'src/agent/instructions.md',
+    'src/prompt/review.md',
+    'src/lib/system-prompt.md',
+    'notes/Prompts.md',
+    'output-styles/terse.md',
+  ]) {
+    assert.equal(isAgentOrSkillPrompt(f), true, `Expected agent/skill prompt: ${f}`);
+    assert.equal(isDocsOnlyFile(f), false, `Expected prompt excluded from docs-only: ${f}`);
+  }
+
+  // Plain docs stay docs-only
+  for (const f of ['README.md', 'docs/guide.md', 'docs/agent/overview.md', 'notes.txt']) {
+    assert.equal(isDocsOnlyFile(f), true, `Expected docs-only file: ${f}`);
+  }
+});
+
+test('parseRawDiff and isDocsOnlyEntry: read modes and keep symlinks and gitlinks out of docs-only', () => {
+  const z = '\0';
+  const raw =
+    ':100644 100644 aaaaaaa bbbbbbb M' + z + 'README.md' + z +
+    ':000000 120000 0000000 ccccccc A' + z + 'docs/link.md' + z +
+    ':000000 160000 0000000 ddddddd A' + z + 'docs/sub.md' + z +
+    ':100644 000000 eeeeeee 0000000 D' + z + 'docs/old.md' + z;
+  const entries = parseRawDiff(raw);
+  assert.deepEqual(entries, [
+    { path: 'README.md', srcMode: '100644', dstMode: '100644' },
+    { path: 'docs/link.md', srcMode: '000000', dstMode: '120000' },
+    { path: 'docs/sub.md', srcMode: '000000', dstMode: '160000' },
+    { path: 'docs/old.md', srcMode: '100644', dstMode: '000000' },
+  ]);
+  assert.deepEqual(
+    entries.map(isDocsOnlyEntry),
+    [true, false, false, true]
+  );
+  assert.deepEqual(parseRawDiff(''), []);
 });
 
 test('validateTriage: handles inapplicable N/A — docs-only diff while enforcing built-in and required gate rules', () => {
