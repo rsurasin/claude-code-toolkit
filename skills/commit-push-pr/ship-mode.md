@@ -330,15 +330,17 @@ yourself instead.
    skill's directory (write the triage report to a temp file or pipe via
    `--triage-file -`). Pass `--not-run` only for gates recorded `NOT RUN`
    because they never ran — never for gates marked `NOT RUN` only because
-   triage failed, and omit any gate that a fix round re-ran. Pass `--na`
-   for gates recorded `N/A` — unavailable built-in gates or, on a
-   docs-only diff, inapplicable reviewing gates recorded
-   `N/A — docs-only diff` (`Code review (built-in)`, `Security`,
+   triage failed. Pass `--na` for gates recorded `N/A` — unavailable
+   built-in gates or, on a docs-only diff, inapplicable reviewing gates
+   recorded `N/A — docs-only diff` (`Code review (built-in)`, `Security`,
    `Security (built-in)`, `Performance`; the validator rejects
-   `N/A — docs-only diff` on any gate not passed in `--na`) —
-   `--code-review-candidates <n>`
-   when `/code-review` reported candidates, and `--re-triage` on
-   re-triages:
+   `N/A — docs-only diff` on any gate not passed in `--na`). For both
+   `--not-run` and `--na`, omit any gate a fix round re-ran: it has a
+   fresh report now, and the validator rejects a real verdict on a gate
+   passed in either list (so on a docs-only diff, drop `Security` from
+   `--na` once a security-tagged fix re-ran `security-auditor`). Pass
+   `--code-review-candidates <n>` when `/code-review` reported
+   candidates, and `--re-triage` on re-triages:
 
    ```bash
    node <skill-dir>/scripts/validate-triage.js --triage-file <triage-file> \
