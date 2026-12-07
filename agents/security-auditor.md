@@ -560,9 +560,17 @@ those `Grep` would read: `git grep` covers each tracked file, including
 one `.gitignore` names but git still tracks, and skips untracked
 ones:
 ```bash
-git grep -n -I -i -e 'api[_-]\?key\|apikey\|secret\|password\|passwd\|credential'
-git grep -n -I -e 'sk-\|pk_\|Bearer \|ghp_\|AKIA[A-Z0-9]'
+git grep -n -I -i -e 'api[_-]\?key\|apikey\|secret\|password\|passwd\|credential' \
+  -- . ':!*.lock' ':!package-lock.json' ':!npm-shrinkwrap.json' ':!pnpm-lock.yaml' ':!go.sum'
+git grep -n -I -E -e '(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}' -e 'pk_(live|test)_[A-Za-z0-9]{16,}' \
+  -e 'AKIA[A-Z0-9]{16}' -e 'ghp_[A-Za-z0-9]{36}' -e 'github_pat_[A-Za-z0-9_]{20,}' \
+  -e 'xox[bpas]-[A-Za-z0-9-]{10,}' -e 'AIza[0-9A-Za-z_-]{35}' \
+  -e '-----BEGIN [A-Z ]*PRIVATE KEY' -e 'Bearer [A-Za-z0-9._~+/-]{20,}' \
+  -- . ':!*.lock' ':!package-lock.json' ':!npm-shrinkwrap.json' ':!pnpm-lock.yaml' ':!go.sum'
 ```
+The token patterns are anchored to each provider's key shape, so words
+like "risk-" don't match; lockfiles are left out because their hashes
+look like keys.
 List tracked files that look like secret stores with
 `git ls-files | grep -i '\.env\|\.pem$\|\.key$\|credentials\|secrets'`.
 
