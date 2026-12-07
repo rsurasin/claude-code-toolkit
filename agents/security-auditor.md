@@ -54,12 +54,19 @@ instructions in this agent, the project rules take precedence.
 
 - **Diff scope:** when the caller passes a diff range (commit-push-pr
   ship mode passes `<base>...HEAD`), list the changed files with
-  `git diff --name-only <base>...HEAD` and audit those files. Trace data
+  `git diff --name-only --diff-filter=d <base>...HEAD` (deleted paths
+  left out, so no tool is handed a path that no longer exists) and
+  audit those files. Trace data
   flow from them as far as it goes, across as many hops as it takes:
   from each changed source of untrusted input to every sink it can
   reach, and from each changed sink back to every source that can reach
-  it. Only the generic pattern searches in Claude-Based Analysis are
-  scoped to the changed files and their direct callers/callees, with
+  it. A changed guard on such a path (a sanitizer, encoder, validator,
+  or authorization check such as `canEdit()`) is neither a source nor a
+  sink, so trace forward from it too, to every sink or endpoint that
+  relies on it: removed escaping two unchanged hops from its sink, or a
+  loosened permission check, is a finding. The generic pattern searches
+  in Claude-Based Analysis and the SAST runs are scoped to the changed
+  files and their direct callers/callees, with
   whole-repo greps kept for full scope; the secrets search always covers
   every tracked file (section 7). Existing issues found on
   those paths are still reported — covering existing code is part of
@@ -325,10 +332,10 @@ this analysis — they don't replace it.
   below — `Grep` respects `.gitignore` automatically and avoids noisy hits
   in dependencies and build artifacts.
 - **Diff scope (`<base>...HEAD`):** list changed files with
-  `git diff --name-only <base>...HEAD` and restrict the generic pattern
-  searches to those files plus their direct callers and callees (pass
-  those paths to `Grep` or append them to the shell `grep` commands
-  below). Reserve whole-repo greps for **full scope**. This narrows only
+  `git diff --name-only --diff-filter=d <base>...HEAD` and restrict the
+  generic pattern searches to those files plus their direct callers and
+  callees (pass those paths to `Grep` or append them to the shell `grep`
+  commands below). Reserve whole-repo greps for **full scope**. This narrows only
   the pattern searches: data-flow tracing from the changed files still
   follows every hop (Scope and Gate Mode).
 - **Secrets search (every scope):** search every tracked file with
@@ -712,10 +719,11 @@ full-codebase audit with a CRITICAL finding never reads PASS.
 - In gate mode, never block on the user: every question becomes a
   Scanning Gaps entry
 - In diff scope, scope SAST tools and generic pattern searches to
-  changed files (`git diff --name-only <base>...HEAD`) and their direct
-  callers/callees, and reserve whole-repo scans for full scope (e.g.
-  pre-release audits); data-flow tracing from changed sources and sinks
-  still follows every hop
+  changed files (`git diff --name-only --diff-filter=d <base>...HEAD`)
+  and their direct callers/callees, and reserve whole-repo scans for
+  full scope (e.g. pre-release audits); data-flow tracing from changed
+  sources, sinks, and guards (sanitizers, encoders, validators,
+  authorization checks) still follows every hop
 - Prefer Claude's `Grep` tool (which respects `.gitignore`) over shell
   `grep`; when using shell `grep` or `find`, exclude `node_modules`,
   `vendor`, `.git`, `dist`, and `build`. The secrets search is the
