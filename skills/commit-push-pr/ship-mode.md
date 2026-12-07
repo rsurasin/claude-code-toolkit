@@ -189,13 +189,20 @@ runs all 8 gates below.
    or output bodies. Step 5 (Open PR) passes this to `pr-description`
    for its Screenshots / Output section.
 3. **`code-reviewer` agent** — review the branch diff (pass
-   `<base>...HEAD`). Always runs, including on docs-only diffs. Pass
-   `skip: Security, Performance` when both `security-auditor` and
-   `perf-audit` are running in parallel (more generally, skip Subagent 3
-   (Security) when `security-auditor` is running and Subagent 4
-   (Performance) when `perf-audit` is running, or both on a docs-only
-   diff where those surfaces are inapplicable), keeping Subagents 1, 2,
-   and 5 so dedicated gates aren't duplicated.
+   `<base>...HEAD`). Always runs, including on docs-only diffs. Skip
+   the axes a dedicated gate covers, keeping Subagents 1, 2, and 5:
+   pass `skip: Security, Performance` when both `security-auditor` and
+   `perf-audit` are running in parallel, `skip: Security` when only
+   `security-auditor` runs, and `skip: Performance` when only
+   `perf-audit` runs. On a docs-only diff pass only
+   `skip: Performance`: with `security-auditor` and `/security-review`
+   both `N/A — docs-only diff`, `code-reviewer`'s Security axis is the
+   diff's only security read (a README can still add a real key or
+   planted agent instructions). If `security-auditor` or `perf-audit`
+   ends `NOT RUN` after `code-reviewer` skipped its axis, that axis went
+   unreviewed: dispatch `code-reviewer` once more without skipping it
+   (still skipping the axis whose gate did run), hand its findings to
+   triage with the rest, and keep the gate's row `NOT RUN`.
 4. **`security-auditor` agent** — on a docs-only diff, skip and record
    `N/A — docs-only diff`. Otherwise, security audit of the branch diff
    (pass `<base>...HEAD`), in gate mode (it records questions under
