@@ -60,8 +60,12 @@ root file when they disagree.
   issues found on those touched paths are still reported, tagged `[existing]`,
   under `### Existing Issues`. Also read the schema, migration, ORM model, and
   connection-pool config files for the tables and connections the changed code
-  touches, since index and pool findings need them. Do not scan unrelated parts
-  of the repository.
+  touches, since index and pool findings need them. When the diff itself
+  changes a migration, schema, ORM model, or connection-pool config, trace
+  the other way too: find the queries and handlers that use those tables,
+  models, or connections (grep the table or model name) and audit them,
+  since a dropped index or a smaller pool slows code the diff never touched.
+  Do not scan unrelated parts of the repository.
 - **Full scope:** with no diff range (e.g. whole-repo or pre-release audit),
   audit the whole codebase. With no diff to compare against, every finding is
   tagged `[existing]`.
@@ -595,9 +599,11 @@ full-codebase audit with a Critical finding never reads `PASS`. The verdict is
 - Don't recommend premature optimization — when the code is unlikely to be a
   bottleneck, list it under `### Notes (optimize when needed)`, which never
   counts toward the verdict, not as a finding
-- In diff scope, audit only the changed files, their hot call paths, and the
+- In diff scope, audit only the changed files, their hot call paths, the
   schema, migration, ORM model, and pool config files for the tables and
-  connections those paths use — never scan unrelated files or
+  connections those paths use, and, when the diff changes one of those
+  files, the queries and handlers that use what it changed — never scan
+  unrelated files or
   `node_modules/`, `vendor/`, `dist/`, `build/`, `.git/`
 - Only run audit sections relevant to the detected stack
 - When multiple stacks are present, clearly separate findings by component
