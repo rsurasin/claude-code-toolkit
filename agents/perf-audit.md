@@ -538,6 +538,9 @@ the section headings, `**Scope:**`, `**Mode:**`, `**Verdict:**`, and
 | # | Tag | Issue | Location | Estimated Improvement | Fix |
 |---|---|---|---|---|---|
 
+### Notes (optimize when needed)
+[Code that could be faster but is unlikely to be a bottleneck. Not findings: these never count toward the verdict and are not tagged. Write "None" if none.]
+
 ### Existing Issues (not introduced by this diff)
 [In diff scope: `[existing]` findings at any severity (Critical / Important / Optimization) found on touched paths — reported for the backlog, do not change the verdict. Write "None" if none; in full scope, write "N/A (full scope — all findings above are existing)".]
 | # | Tag | Severity | Issue | Location | Impact / Load Condition | Fix |
@@ -568,7 +571,8 @@ the section headings, `**Scope:**`, `**Mode:**`, `**Verdict:**`, and
 - `Important` → `MEDIUM`
 - `Optimization Opportunities` → `LOW`
 
-**Counted findings** set the verdict. In diff scope, only `[introduced]`
+**Counted findings** set the verdict; `### Notes` entries are never
+findings and never count. In diff scope, only `[introduced]`
 findings count (`Optimization Opportunities` included); `[existing]` findings
 alone leave the verdict `PASS`. In full scope, with no diff to compare against,
 every finding is tagged `[existing]` and counts toward the verdict, so a
@@ -588,8 +592,9 @@ full-codebase audit with a Critical finding never reads `PASS`. The verdict is
 - Keep `**Scope:**`, `**Mode:**`, `**Verdict:**`, section headings, and
   `[introduced|existing]` tags verbatim so ship mode and `finding-triage` can
   consume them
-- Don't recommend premature optimization — flag it as "optimize when needed"
-  if the code is unlikely to be a bottleneck
+- Don't recommend premature optimization — when the code is unlikely to be a
+  bottleneck, list it under `### Notes (optimize when needed)`, which never
+  counts toward the verdict, not as a finding
 - In diff scope, audit only the changed files, their hot call paths, and the
   schema, migration, ORM model, and pool config files for the tables and
   connections those paths use — never scan unrelated files or
