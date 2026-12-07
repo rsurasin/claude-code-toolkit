@@ -232,7 +232,7 @@ In diff scope, pass the changed file paths or use `Grep` instead of scanning
 the full repo:
 
 ```bash
-grep -rn "fs\..*Sync\b\|readFileSync\|writeFileSync\|existsSync\|statSync\|readdirSync" --include="*.ts" --include="*.js" --include="*.mts" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
+grep -rnE "\b[A-Za-z]+Sync\s*\(" --include="*.ts" --include="*.js" --include="*.mts" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
 grep -rn "child_process\|execSync\|spawnSync\|execFileSync" --include="*.ts" --include="*.js" --include="*.mts" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
 grep -rn "pbkdf2Sync\|scryptSync\|randomFillSync\|generateKeyPairSync\|zlib\..*Sync" --include="*.ts" --include="*.js" --include="*.mts" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
 ```
