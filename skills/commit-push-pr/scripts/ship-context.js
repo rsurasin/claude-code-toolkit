@@ -233,6 +233,36 @@ function isDocsOnlyEntry(entry) {
   );
 }
 
+// Docusaurus v3 compiles .md as MDX (JSX and imports) by default, so in a
+// repo with a Docusaurus config no .md file is docs-only.
+const MDX_MARKDOWN_CONFIG_RE = /^docusaurus\.config\.(?:js|cjs|mjs|ts|cts|mts)$/i;
+
+/**
+ * List the configs at <ref> that make .md compile as MDX.
+ */
+function findMdxMarkdownConfigs(repoDir, ref) {
+  const out = execFileSync(
+    'git',
+    ['ls-tree', '-r', '--name-only', '-z', '--end-of-options', ref],
+    {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 256 * 1024 * 1024,
+    }
+  );
+  return out
+    .split('\0')
+    .filter((p) => p && MDX_MARKDOWN_CONFIG_RE.test(path.posix.basename(p)));
+}
+
+function isDocsOnlyDiff(entries, mdxMarkdown) {
+  return (
+    entries.length > 0 &&
+    entries.every((e) => isDocsOnlyEntry(e) && !(mdxMarkdown && /\.md$/i.test(e.path)))
+  );
+}
+
 const DOCS_ONLY_INAPPLICABLE_GATES = [
   'Runtime verification',
   'Code review (built-in)',
@@ -385,7 +415,8 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
 
   const codeFiles = changedFiles.filter((f) => !isNonCodeFile(f));
   const simplifyRequired = codeFiles.length > 0;
-  const docsOnlyGates = entries.length > 0 && entries.every(isDocsOnlyEntry);
+  const mdxMarkdownConfigs = findMdxMarkdownConfigs(rootDir, targetHead);
+  const docsOnlyGates = isDocsOnlyDiff(entries, mdxMarkdownConfigs.length > 0);
   let simplifySkipReason = null;
   if (!simplifyRequired) {
     if (changedFiles.length === 0) {
@@ -445,6 +476,7 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
     gateScope,
     inapplicableGates,
     changedHarnessFiles,
+    mdxMarkdownConfigs,
     repoInstructionModel: isAgentsRepo ? 'AGENTS.md' : 'CLAUDE.md',
     instructionFilesForTests: [...instructionFilesSet].sort(),
   };
@@ -609,6 +641,9 @@ function main(argv) {
       if (info.inapplicableGates.length > 0) {
         console.log(`inapplicable_gates: ${info.inapplicableGates.join(', ')}`);
       }
+      if (info.mdxMarkdownConfigs.length > 0) {
+        console.log(`md_compiled_as_mdx: ${info.mdxMarkdownConfigs.join(', ')}`);
+      }
       console.log(
         `changed_harness_files: ${info.changedHarnessFiles.length > 0 ? info.changedHarnessFiles.join(', ') : 'none'}`
       );
@@ -642,6 +677,9 @@ module.exports = {
   isDocsOnlyFile,
   parseRawDiff,
   isDocsOnlyEntry,
+  MDX_MARKDOWN_CONFIG_RE,
+  findMdxMarkdownConfigs,
+  isDocsOnlyDiff,
   extractNeedsHumanReview,
   resolveRepoRoot,
   computePrFlags,

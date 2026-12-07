@@ -404,6 +404,36 @@ function isDocsOnlyEntry(entry) {
   );
 }
 
+// Docusaurus v3 compiles .md as MDX (JSX and imports) by default, so in a
+// repo with a Docusaurus config no .md file is docs-only.
+const MDX_MARKDOWN_CONFIG_RE = /^docusaurus\.config\.(?:js|cjs|mjs|ts|cts|mts)$/i;
+
+/**
+ * List the configs at <ref> that make .md compile as MDX.
+ */
+function findMdxMarkdownConfigs(repoDir, ref) {
+  const out = execFileSync(
+    'git',
+    ['ls-tree', '-r', '--name-only', '-z', '--end-of-options', ref],
+    {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 256 * 1024 * 1024,
+    }
+  );
+  return out
+    .split('\0')
+    .filter((p) => p && MDX_MARKDOWN_CONFIG_RE.test(path.posix.basename(p)));
+}
+
+function isDocsOnlyDiff(entries, mdxMarkdown) {
+  return (
+    entries.length > 0 &&
+    entries.every((e) => isDocsOnlyEntry(e) && !(mdxMarkdown && /\.md$/i.test(e.path)))
+  );
+}
+
 /**
  * Find .env* files in repoDir (skipping example/sample/template and large/git/worktree dirs).
  */
@@ -1235,9 +1265,9 @@ function checkPrBody(markdown, options = {}) {
       }
       if (changedEntries !== null) {
         changedHarnessFiles = changedEntries.map((e) => e.path).filter(isHarnessFile);
-        const isDocsOnlyDiff =
-          changedEntries.length > 0 && changedEntries.every(isDocsOnlyEntry);
-        if (!isDocsOnlyDiff) {
+        const mdxMarkdown =
+          findMdxMarkdownConfigs(repoDir, options.headRef || 'HEAD').length > 0;
+        if (!isDocsOnlyDiff(changedEntries, mdxMarkdown)) {
           for (const dim of DIMENSIONS) {
             const parsed = parseResult(riskParsed.gates[dim] || '', dim);
             if (parsed.valid && parsed.status === 'N/A' && parsed.inapplicable) {
@@ -1405,6 +1435,9 @@ module.exports = {
   isDocsOnlyFile,
   parseRawDiff,
   isDocsOnlyEntry,
+  MDX_MARKDOWN_CONFIG_RE,
+  findMdxMarkdownConfigs,
+  isDocsOnlyDiff,
   resolveRepoRoot,
   findEnvFiles,
   extractEnvSecrets,

@@ -1502,6 +1502,19 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     assert.equal(resLower.ok, false);
     assert.ok(resLower.errors.some((e) => /not a docs-only diff/.test(e)));
     assert.deepEqual(resLower.changedHarnessFiles, ['docs/claude.md']);
+
+    // 7. A .md change in a Docusaurus repo compiles as MDX -> rejects N/A rows
+    git(['checkout', 'main']);
+    fs.writeFileSync(path.join(tmp, 'docusaurus.config.ts'), 'export default {};\n');
+    git(['add', 'docusaurus.config.ts']);
+    git(['commit', '-m', 'chore: add docs site']);
+    git(['checkout', '-b', 'docs/mdx']);
+    fs.writeFileSync(path.join(tmp, 'docs/guide.md'), '# Guide\nMDX\n');
+    git(['add', 'docs/guide.md']);
+    git(['commit', '-m', 'docs: edit guide']);
+    const resMdx = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resMdx.ok, false);
+    assert.ok(resMdx.errors.some((e) => /not a docs-only diff/.test(e)));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

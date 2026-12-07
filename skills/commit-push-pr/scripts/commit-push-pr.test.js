@@ -477,6 +477,15 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
   assert.equal(shipContext.isDocsOnlyFile.toString(), prBody.isDocsOnlyFile.toString());
   assert.equal(shipContext.parseRawDiff.toString(), prBody.parseRawDiff.toString());
   assert.equal(shipContext.isDocsOnlyEntry.toString(), prBody.isDocsOnlyEntry.toString());
+  assert.equal(shipContext.isDocsOnlyDiff.toString(), prBody.isDocsOnlyDiff.toString());
+  assert.equal(
+    shipContext.findMdxMarkdownConfigs.toString(),
+    prBody.findMdxMarkdownConfigs.toString()
+  );
+  assert.equal(
+    shipContext.MDX_MARKDOWN_CONFIG_RE.toString(),
+    prBody.MDX_MARKDOWN_CONFIG_RE.toString()
+  );
   assert.deepEqual([...shipContext.HARNESS_BASENAMES], [...prBody.HARNESS_BASENAMES]);
   assert.deepEqual([...shipContext.NON_DOCS_MODES], [...prBody.NON_DOCS_MODES]);
   // The functions above read these tables, so compare their contents too
@@ -1018,6 +1027,37 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     assert.deepEqual(gitlinkInfo.changedFiles, ['docs/vendored.md']);
     assert.equal(gitlinkInfo.docsOnlyGates, false);
     assert.equal(gitlinkInfo.gateScope, 'full');
+    assert.deepEqual(gitlinkInfo.mdxMarkdownConfigs, []);
+
+    // In a Docusaurus repo, .md compiles as MDX, so a .md change keeps full
+    // scope while a .txt change is still docs-only
+    git(['checkout', 'main']);
+    fs.mkdirSync(path.join(tmp, 'website'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'website/docusaurus.config.js'), 'module.exports = {};\n');
+    fs.writeFileSync(path.join(tmp, 'docs/notes.txt'), 'notes\n');
+    git(['add', 'website/docusaurus.config.js', 'docs/notes.txt']);
+    git(['commit', '-m', 'chore: add docs site']);
+    git(['checkout', '-b', 'docs/docusaurus-md']);
+    fs.writeFileSync(path.join(tmp, 'docs/guide.md'), '# Guide\nMDX now\n');
+    git(['add', 'docs/guide.md']);
+    git(['commit', '-m', 'docs: edit guide']);
+    const mdxInfo = inspectDiff(tmp, 'main');
+    assert.deepEqual(mdxInfo.mdxMarkdownConfigs, ['website/docusaurus.config.js']);
+    assert.equal(mdxInfo.docsOnlyGates, false);
+    assert.equal(mdxInfo.gateScope, 'full');
+    const mdxStdout = execFileSync(
+      process.execPath,
+      [scriptPath, 'diff-info', '--base', 'main', '--repo', tmp],
+      { encoding: 'utf8' }
+    );
+    assert.match(mdxStdout, /^md_compiled_as_mdx: website\/docusaurus\.config\.js$/m);
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'docs/docusaurus-txt']);
+    fs.writeFileSync(path.join(tmp, 'docs/notes.txt'), 'more notes\n');
+    git(['add', 'docs/notes.txt']);
+    git(['commit', '-m', 'docs: edit notes']);
+    const txtInfo = inspectDiff(tmp, 'main');
+    assert.equal(txtInfo.docsOnlyGates, true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

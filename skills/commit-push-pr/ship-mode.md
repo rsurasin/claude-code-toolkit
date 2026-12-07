@@ -124,6 +124,9 @@ excluding**:
 - `.mdx` (carries JSX and imports), `.svg` (can carry script), and
   `CODEOWNERS` at any path (decides who must approve a change) — these
   still skip `/simplify` but keep full gate scope;
+- any `.md` file when the branch has a `docusaurus.config.*` at any
+  depth, since Docusaurus v3 compiles `.md` as MDX by default
+  (`diff-info` lists those configs as `md_compiled_as_mdx`);
 - harness and agent instruction files at any depth (`AGENTS.md`,
   `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`,
   `.agents/`, `.claude/`, `.gemini/`, `.cursor/`, `.cursorrules`,
