@@ -47,8 +47,9 @@ run vs skip (with the skip reason), the Step 2 gate scope (`gate_scope`:
 and changed harness files. If Step 3 lands any fix commits, re-run
 `diff-info --base <confirmed-base>` before Step 5 so both the gate scope
 and the changed harness files list reflect the final `HEAD`. If `node`
-is unavailable, apply the rules below directly from
-`git diff --name-only --no-renames <base>...HEAD`.
+is unavailable, decide `/simplify` by the rules below from
+`git diff --name-only --no-renames <base>...HEAD`, and use
+`gate_scope: full`: never classify a diff as docs-only by hand.
 
 Run the built-in `/simplify` before the gates, so cleanup (reuse,
 simplification, efficiency) lands before review rather than as review
@@ -109,39 +110,47 @@ it must not ask the user anything (record the question as a gap in its
 report instead) and must not edit files — fixes happen in Step 3.
 
 **Diff-aware gate scoping (docs-only / non-code diffs):** use Step 1b's
-`ship-context.js diff-info` (`gate_scope: docs-only` vs `full`), or check
-`git diff --name-only --no-renames <base>...HEAD` directly when `node` is
-unavailable. A diff qualifies for **docs-only gate scoping** only when it
-is non-empty and **every** changed file is a plain documentation, content,
-or media file (`.md`, `.txt`, `.rst`, `.adoc`, raster images, video,
-fonts, `LICENSE*`, `NOTICE`, `AUTHORS`, `CHANGELOG`), **explicitly
+`ship-context.js diff-info` (`gate_scope: docs-only` vs `full`). When
+`node` is unavailable, use `gate_scope: full`: the boundary below is
+too fine to apply by hand. A diff qualifies for **docs-only gate
+scoping** only when it is non-empty and **every** changed file is a
+plain documentation, content, or media file (`.md`, `.txt`, `.rst`,
+`.adoc`, `.pdf`, raster images and `.ico` icons, video, fonts,
+`LICENSE*`, `NOTICE`, `AUTHORS`, `CHANGELOG`), **explicitly
 excluding**:
 
 - source or test code, scripts, and build, CI, or dependency files
-  (`CMakeLists.txt`, any `.txt` with `requirements` or `constraints` in
-  its name or under a `requirements/` folder, `runtime.txt`,
-  `packages.txt`, `apt.txt`, `bindep.txt`, `.github/workflows/*`, etc.);
+  (`CMakeLists.txt` in any case, any `.txt` with `requirements` or
+  `constraints` anywhere in its name or under a `requirements/`
+  folder, `runtime.txt`, `packages.txt`, `apt.txt`, `bindep.txt`,
+  `.github/workflows/*`, etc.);
 - `.mdx` (carries JSX and imports), `.svg` (can carry script), and
   `CODEOWNERS` at any path (decides who must approve a change) — these
   still skip `/simplify` but keep full gate scope;
 - any `.md` file when the branch has a `docusaurus.config.*` at any
   depth, since Docusaurus v3 compiles `.md` as MDX by default
   (`diff-info` lists those configs as `md_compiled_as_mdx`);
-- harness and agent instruction files at any depth (`AGENTS.md`,
-  `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`,
-  `.agents/`, `.claude/`, `.gemini/`, `.cursor/`, `.cursorrules`,
-  `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`,
-  `.github/instructions/`, and lint configs);
+- a symlink or gitlink (submodule), whatever its name, since what it
+  points to is outside the diff;
+- harness and agent instruction files at any depth, matched in any case
+  (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`,
+  `GEMINI.md`, `AGENT.md`, `WARP.md`, `CRUSH.md`, `QWEN.md`,
+  `CONVENTIONS.md`, `.agents/`, `.claude/`, `.gemini/`, `.cursor/`,
+  `.cursorrules`, `.windsurfrules`, `.clinerules`,
+  `.github/copilot-instructions.md`, `.github/instructions/`, and lint
+  configs);
 - executable or agent-interpreted prompt, definition, and tool config
   files, matched fail-closed: any file under a dot-folder at any depth
   (`.claude-plugin/`, `.github/`, `.windsurf/`, `.kiro/`, `.roo/`,
-  `.continue/`, `.junie/`, …), any file under an `agents`, `skills`,
-  `commands`, `prompts`, or `evals` folder at any depth outside the
-  top-level `docs/` folder (so eval prompts and graders count),
-  `SKILL.md` at any depth in any case, and any `*.prompt.md`,
-  `*.chatmode.md`, `*.instructions.md`, or `*.agent.md` — files that
-  tooling executes or interprets as instructions stay in full review
-  and security scope, even when no harness yet reads that path.
+  `.continue/`, `.junie/`, …), any file under an `agent`, `skill`,
+  `command`, `prompt` or `eval` folder (singular or plural) or an
+  `output-styles` folder at any depth outside the top-level `docs/`
+  folder (so eval prompts and graders count), `SKILL.md` at any depth
+  in any case, any markdown file with `prompt` in its name
+  (`system-prompt.md`), and any `*.prompt.md`, `*.chatmode.md`,
+  `*.instructions.md`, or `*.agent.md` — files that tooling executes
+  or interprets as instructions stay in full review and security
+  scope, even when no harness yet reads that path.
 
 When the diff qualifies (`gate_scope: docs-only`):
 

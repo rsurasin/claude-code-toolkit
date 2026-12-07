@@ -65,8 +65,10 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > (missing-tool gap), which keeps the PR's risk above LOW and goes on
 > `Needs human review`. On a pure docs-only diff (excluding code,
 > scripts, build/CI/dependency files, `.mdx`, `.svg`, `CODEOWNERS`,
-> harness/instruction files, anything under a dot-folder, and agent,
-> skill, and eval prompts), ship mode still runs `code-reviewer`,
+> `.md` in a Docusaurus repo, symlinks and submodules,
+> harness/instruction files in any case, anything under a dot-folder,
+> and agent, skill, eval, and other prompt files; ship mode's Step 2
+> has the full boundary), ship mode still runs `code-reviewer`,
 > `doc-sync`, and repo Tests (when defined), and records inapplicable
 > gates (`Runtime verification`, `perf-audit`, `security-auditor`,
 > `/security-review`, `/code-review`, and `Tests` only when no test
@@ -373,10 +375,10 @@ shows its source, not the page).
    quality gates once over the full branch diff (your repo's qa/verify
    skills, the code review, security, performance, and docs agents, and
    the built-in `/code-review` and `/security-review` side by side; on a
-   pure docs-only diff — excluding scripts, configs, harness files, and
-   agent/skill prompts — `code-reviewer`, `doc-sync`, and repo Tests
-   still run while inapplicable gates record `N/A — docs-only diff`
-   without raising risk or requiring human review),
+   pure docs-only diff, as bounded above, `code-reviewer`, `doc-sync`,
+   and repo Tests still run while inapplicable gates record
+   `N/A — docs-only diff` without raising risk or requiring human
+   review),
    has the `finding-triage` agent grade every reviewer's findings into
    one list, fixes the introduced findings it marks must fix or
    contained (at most two fix rounds, then one cleanup pass for LOW

@@ -207,9 +207,11 @@ off the release steps, and mark the folders `released`.
 - Ship mode runs the review agents and the built-in `/code-review` and
   `/security-review` side by side — never one instead of the other; an
   unavailable built-in skill is `N/A`, which keeps the PR above LOW. On
-  a pure docs-only / non-code diff (excluding scripts, configs, harness
-  files, and agent/skill prompts), inapplicable gates record
-  `N/A — docs-only diff` instead of running (`ship-mode.md` Step 2)
+  a pure docs-only diff (plain docs and media only, never code, configs,
+  `.mdx`, `.svg`, `CODEOWNERS`, harness files, dot-folders, symlinks,
+  or agent, skill, eval and other prompt files; `ship-mode.md` Step 2
+  has the full boundary), inapplicable gates record
+  `N/A — docs-only diff` instead of running
 - Never run `/code-review ultra` automatically — it is user-triggered
   and billed
 - Introduced findings above the threshold (any CRITICAL or HIGH, or 2+
