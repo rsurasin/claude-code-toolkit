@@ -382,9 +382,10 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
     <div>
       <h3>What a round re-runs</h3>
       <ul class="tight">
-        <li>Tests and runtime verification</li>
+        <li>Tests and runtime verification (on a pure docs-only diff, runtime verification is skipped, and Tests too when no test command exists; the cleanup pass does the same)</li>
         <li>The gates that raised the fixed findings</li>
         <li>Always <code>code-reviewer</code> and <code>security-auditor</code>, so every fix commit gets a code read and a security read (on a pure docs-only diff, <code>code-reviewer</code>'s Security axis gives the security read unless a fixed finding is security-tagged)</li>
+        <li>If a fix takes the diff out of docs-only scope, every gate recorded <code>N/A — docs-only diff</code> as well; a cleanup commit that does so is reverted instead</li>
         <li>Then <code>finding-triage</code> again, grading the fixes as cold as the original code</li>
       </ul>
     </div>
