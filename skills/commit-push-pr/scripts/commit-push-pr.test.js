@@ -978,6 +978,7 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
 
     const harnessInfo = inspectDiff(tmp, 'main');
     assert.equal(harnessInfo.simplifyRequired, false);
+    assert.equal(harnessInfo.simplifySkipReason, 'Skipped — non-code diff');
     assert.equal(harnessInfo.docsOnlyGates, false);
     assert.equal(harnessInfo.gateScope, 'full');
     assert.deepEqual(harnessInfo.inapplicableGates, []);
@@ -991,6 +992,7 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
 
     const promptInfo = inspectDiff(tmp, 'main');
     assert.equal(promptInfo.simplifyRequired, false);
+    assert.equal(promptInfo.simplifySkipReason, 'Skipped — non-code diff');
     assert.equal(promptInfo.docsOnlyGates, false);
     assert.equal(promptInfo.gateScope, 'full');
     assert.deepEqual(promptInfo.inapplicableGates, []);
