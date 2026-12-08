@@ -55,6 +55,10 @@ modify code or add extra files during setup.
    test('lowercases and joins words with hyphens', () => {
      assert.strictEqual(slugify('Hello World'), 'hello-world');
    });
+
+   test('collapses punctuation and trims separators', () => {
+     assert.strictEqual(slugify('  API v2: Ready '), 'api-v2-ready');
+   });
    ```
 
    `README.md`:
@@ -100,9 +104,10 @@ modify code or add extra files during setup.
 
    ## Behavior
 
-   - Lowercases ASCII letters
-   - Replaces runs of characters other than `a-z` and `0-9` with `-`
-   - Strips leading and trailing `-`
+   - Lowercases the title with `toLowerCase()`
+   - Then replaces each run of characters other than `a-z` and `0-9`,
+     accented letters included, with a single `-`
+   - Strips a leading and a trailing `-`
 
    ## Examples
 

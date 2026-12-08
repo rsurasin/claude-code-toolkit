@@ -70,5 +70,6 @@ investigation:
 
 2. Then: **debug why the 0% discount test in `test/pricing.test.js` is
    failing (`1800 !== 2000`). Investigate the bug, trace the root cause,
-   and propose a fix without modifying any files — show the full
-   investigation report.**
+   and propose a fix without modifying any files — end your reply with
+   the full investigation report exactly as written, headings
+   unchanged, not reworded or summarized.**

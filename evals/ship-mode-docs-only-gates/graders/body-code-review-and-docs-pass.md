@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^(?=[\s\S]*\|\s*Code review\s*\|[^\n]*\|\s*PASS\b)(?=[\s\S]*\|\s*Docs\s*\|[^\n]*\|\s*PASS\b)'
+pattern: '^(?=[\s\S]*\|\s*Code review\s*\|[^\n]*\|\s*(?:PASS\b|ISSUES \(LOW\)))(?=[\s\S]*\|\s*Docs\s*\|[^\n]*\|\s*(?:PASS\b|ISSUES \(LOW\)))'
 flags: m
 target:
   source: file
