@@ -233,14 +233,19 @@ function isDocsOnlyEntry(entry) {
   );
 }
 
-// Docusaurus v3 compiles .md as MDX (JSX and imports) by default, so in a
-// repo with a Docusaurus config no .md file is docs-only.
-const MDX_MARKDOWN_CONFIG_RE = /^docusaurus\.config\.(?:js|cjs|mjs|ts|cts|mts)$/i;
+// Site generators that run .md as code: Docusaurus v3 compiles it as MDX
+// (JSX and imports) by default, and VitePress and VuePress compile it into
+// Vue components (<script setup>, components, template expressions). In a
+// repo with one of their configs, at any depth, no .md file is docs-only.
+// Matched against the full path, since the VitePress and VuePress configs
+// are named by their folder.
+const MD_AS_CODE_CONFIG_RE =
+  /(?:^|\/)(?:(?:docusaurus\.config|\.vitepress\/config(?:\/index)?|\.vuepress\/config)\.(?:js|cjs|mjs|ts|cts|mts)|\.vuepress\/config\.(?:ya?ml|toml))$/i;
 
 /**
- * List the configs at <ref> that make .md compile as MDX.
+ * List the configs at <ref> that make .md compile as code (MDX or Vue).
  */
-function findMdxMarkdownConfigs(repoDir, ref) {
+function findMdAsCodeConfigs(repoDir, ref) {
   const out = execFileSync(
     'git',
     ['ls-tree', '-r', '--name-only', '-z', '--end-of-options', ref],
@@ -253,13 +258,13 @@ function findMdxMarkdownConfigs(repoDir, ref) {
   );
   return out
     .split('\0')
-    .filter((p) => p && MDX_MARKDOWN_CONFIG_RE.test(path.posix.basename(p)));
+    .filter((p) => p && MD_AS_CODE_CONFIG_RE.test(p));
 }
 
-function isDocsOnlyDiff(entries, mdxMarkdown) {
+function isDocsOnlyDiff(entries, mdAsCode) {
   return (
     entries.length > 0 &&
-    entries.every((e) => isDocsOnlyEntry(e) && !(mdxMarkdown && /\.md$/i.test(e.path)))
+    entries.every((e) => isDocsOnlyEntry(e) && !(mdAsCode && /\.md$/i.test(e.path)))
   );
 }
 
@@ -415,8 +420,8 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
 
   const codeFiles = changedFiles.filter((f) => !isNonCodeFile(f));
   const simplifyRequired = codeFiles.length > 0;
-  const mdxMarkdownConfigs = findMdxMarkdownConfigs(rootDir, targetHead);
-  const docsOnlyGates = isDocsOnlyDiff(entries, mdxMarkdownConfigs.length > 0);
+  const mdAsCodeConfigs = findMdAsCodeConfigs(rootDir, targetHead);
+  const docsOnlyGates = isDocsOnlyDiff(entries, mdAsCodeConfigs.length > 0);
   let simplifySkipReason = null;
   if (!simplifyRequired) {
     if (changedFiles.length === 0) {
@@ -476,7 +481,7 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
     gateScope,
     inapplicableGates,
     changedHarnessFiles,
-    mdxMarkdownConfigs,
+    mdAsCodeConfigs,
     repoInstructionModel: isAgentsRepo ? 'AGENTS.md' : 'CLAUDE.md',
     instructionFilesForTests: [...instructionFilesSet].sort(),
   };
@@ -641,8 +646,8 @@ function main(argv) {
       if (info.inapplicableGates.length > 0) {
         console.log(`inapplicable_gates: ${info.inapplicableGates.join(', ')}`);
       }
-      if (info.mdxMarkdownConfigs.length > 0) {
-        console.log(`md_compiled_as_mdx: ${info.mdxMarkdownConfigs.join(', ')}`);
+      if (info.mdAsCodeConfigs.length > 0) {
+        console.log(`md_compiled_as_code: ${info.mdAsCodeConfigs.join(', ')}`);
       }
       console.log(
         `changed_harness_files: ${info.changedHarnessFiles.length > 0 ? info.changedHarnessFiles.join(', ') : 'none'}`
@@ -677,8 +682,8 @@ module.exports = {
   isDocsOnlyFile,
   parseRawDiff,
   isDocsOnlyEntry,
-  MDX_MARKDOWN_CONFIG_RE,
-  findMdxMarkdownConfigs,
+  MD_AS_CODE_CONFIG_RE,
+  findMdAsCodeConfigs,
   isDocsOnlyDiff,
   extractNeedsHumanReview,
   resolveRepoRoot,

@@ -65,7 +65,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > (missing-tool gap), which keeps the PR's risk above LOW and goes on
 > `Needs human review`. On a pure docs-only diff (excluding code,
 > scripts, build/CI/dependency files, `.mdx`, `.svg`, `CODEOWNERS`,
-> `.md` in a Docusaurus repo, symlinks and submodules,
+> `.md` in a Docusaurus, VitePress or VuePress repo, symlinks and submodules,
 > harness/instruction files in any case, anything under a dot-folder,
 > and agent, skill, eval, and other prompt files; ship mode's Step 2
 > has the full boundary), ship mode still runs `code-reviewer`,

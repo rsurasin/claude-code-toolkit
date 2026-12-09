@@ -1515,6 +1515,21 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     const resMdx = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
     assert.equal(resMdx.ok, false);
     assert.ok(resMdx.errors.some((e) => /not a docs-only diff/.test(e)));
+
+    // 8. A .md change in a VitePress repo compiles into Vue -> rejects N/A rows
+    git(['checkout', 'main']);
+    git(['rm', '-q', 'docusaurus.config.ts']);
+    fs.mkdirSync(path.join(tmp, 'docs/.vitepress'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'docs/.vitepress/config.mts'), 'export default {};\n');
+    git(['add', 'docs/.vitepress/config.mts']);
+    git(['commit', '-m', 'chore: move docs site to VitePress']);
+    git(['checkout', '-b', 'docs/vitepress']);
+    fs.writeFileSync(path.join(tmp, 'docs/guide.md'), '# Guide\n{{ 1 + 1 }}\n');
+    git(['add', 'docs/guide.md']);
+    git(['commit', '-m', 'docs: edit guide']);
+    const resVite = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resVite.ok, false);
+    assert.ok(resVite.errors.some((e) => /not a docs-only diff/.test(e)));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

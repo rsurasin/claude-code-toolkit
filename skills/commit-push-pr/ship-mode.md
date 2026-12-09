@@ -127,9 +127,13 @@ excluding**:
 - `.mdx` (carries JSX and imports), `.svg` (can carry script), and
   `CODEOWNERS` at any path (decides who must approve a change) — these
   still skip `/simplify` but keep full gate scope;
-- any `.md` file when the branch has a `docusaurus.config.*` at any
-  depth, since Docusaurus v3 compiles `.md` as MDX by default
-  (`diff-info` lists those configs as `md_compiled_as_mdx`);
+- any `.md` file when the branch has a `docusaurus.config.*`,
+  `.vitepress/config.*` or `.vuepress/config.*` at any depth, since
+  Docusaurus v3 compiles `.md` as MDX by default and VitePress and
+  VuePress compile it into Vue components (`diff-info` lists those
+  configs as `md_compiled_as_code`). Other tools that run markdown as
+  code, such as MyST-NB or MkDocs macros, aren't detected: in a repo
+  that uses one, treat a `.md` change as `gate_scope: full`;
 - a symlink or gitlink (submodule), whatever its name, since what it
   points to is outside the diff;
 - harness and agent instruction files at any depth, matched in any case

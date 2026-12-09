@@ -479,12 +479,12 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
   assert.equal(shipContext.isDocsOnlyEntry.toString(), prBody.isDocsOnlyEntry.toString());
   assert.equal(shipContext.isDocsOnlyDiff.toString(), prBody.isDocsOnlyDiff.toString());
   assert.equal(
-    shipContext.findMdxMarkdownConfigs.toString(),
-    prBody.findMdxMarkdownConfigs.toString()
+    shipContext.findMdAsCodeConfigs.toString(),
+    prBody.findMdAsCodeConfigs.toString()
   );
   assert.equal(
-    shipContext.MDX_MARKDOWN_CONFIG_RE.toString(),
-    prBody.MDX_MARKDOWN_CONFIG_RE.toString()
+    shipContext.MD_AS_CODE_CONFIG_RE.toString(),
+    prBody.MD_AS_CODE_CONFIG_RE.toString()
   );
   assert.deepEqual([...shipContext.HARNESS_BASENAMES], [...prBody.HARNESS_BASENAMES]);
   assert.deepEqual([...shipContext.NON_DOCS_MODES], [...prBody.NON_DOCS_MODES]);
@@ -1027,7 +1027,7 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     assert.deepEqual(gitlinkInfo.changedFiles, ['docs/vendored.md']);
     assert.equal(gitlinkInfo.docsOnlyGates, false);
     assert.equal(gitlinkInfo.gateScope, 'full');
-    assert.deepEqual(gitlinkInfo.mdxMarkdownConfigs, []);
+    assert.deepEqual(gitlinkInfo.mdAsCodeConfigs, []);
 
     // In a Docusaurus repo, .md compiles as MDX, so a .md change keeps full
     // scope while a .txt change is still docs-only
@@ -1041,16 +1041,16 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     fs.writeFileSync(path.join(tmp, 'docs/guide.md'), '# Guide\nMDX now\n');
     git(['add', 'docs/guide.md']);
     git(['commit', '-m', 'docs: edit guide']);
-    const mdxInfo = inspectDiff(tmp, 'main');
-    assert.deepEqual(mdxInfo.mdxMarkdownConfigs, ['website/docusaurus.config.js']);
-    assert.equal(mdxInfo.docsOnlyGates, false);
-    assert.equal(mdxInfo.gateScope, 'full');
-    const mdxStdout = execFileSync(
+    const mdAsCodeInfo = inspectDiff(tmp, 'main');
+    assert.deepEqual(mdAsCodeInfo.mdAsCodeConfigs, ['website/docusaurus.config.js']);
+    assert.equal(mdAsCodeInfo.docsOnlyGates, false);
+    assert.equal(mdAsCodeInfo.gateScope, 'full');
+    const mdAsCodeStdout = execFileSync(
       process.execPath,
       [scriptPath, 'diff-info', '--base', 'main', '--repo', tmp],
       { encoding: 'utf8' }
     );
-    assert.match(mdxStdout, /^md_compiled_as_mdx: website\/docusaurus\.config\.js$/m);
+    assert.match(mdAsCodeStdout, /^md_compiled_as_code: website\/docusaurus\.config\.js$/m);
     git(['checkout', 'main']);
     git(['checkout', '-b', 'docs/docusaurus-txt']);
     fs.writeFileSync(path.join(tmp, 'docs/notes.txt'), 'more notes\n');
@@ -1058,8 +1058,51 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     git(['commit', '-m', 'docs: edit notes']);
     const txtInfo = inspectDiff(tmp, 'main');
     assert.equal(txtInfo.docsOnlyGates, true);
+
+    // VuePress compiles .md into Vue components, so a VuePress config at any
+    // depth also keeps a .md change at full scope
+    git(['checkout', 'main']);
+    git(['rm', '-q', 'website/docusaurus.config.js']);
+    fs.mkdirSync(path.join(tmp, 'docs/.vuepress'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'docs/.vuepress/config.js'), 'module.exports = {};\n');
+    git(['add', 'docs/.vuepress/config.js']);
+    git(['commit', '-m', 'chore: move docs site to VuePress']);
+    git(['checkout', '-b', 'docs/vuepress-md']);
+    fs.writeFileSync(path.join(tmp, 'docs/guide.md'), '# Guide\n<Badge text="beta" />\n');
+    git(['add', 'docs/guide.md']);
+    git(['commit', '-m', 'docs: edit guide']);
+    const vueInfo = inspectDiff(tmp, 'main');
+    assert.deepEqual(vueInfo.mdAsCodeConfigs, ['docs/.vuepress/config.js']);
+    assert.equal(vueInfo.docsOnlyGates, false);
+    assert.equal(vueInfo.gateScope, 'full');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('MD_AS_CODE_CONFIG_RE: matches Docusaurus, VitePress and VuePress configs at any depth, by full path', () => {
+  const { MD_AS_CODE_CONFIG_RE } = require('./ship-context');
+  for (const p of [
+    'docusaurus.config.ts',
+    'website/docusaurus.config.js',
+    '.vitepress/config.mts',
+    'docs/.vitepress/config.ts',
+    'docs/.vitepress/config/index.ts',
+    'docs/.vuepress/config.js',
+    '.vuepress/config.yml',
+    '.vuepress/config.toml',
+    'Docs/.VitePress/Config.TS',
+  ]) {
+    assert.ok(MD_AS_CODE_CONFIG_RE.test(p), `${p} should run .md as code`);
+  }
+  for (const p of [
+    'config.ts',
+    'docs/vitepress/config.ts',
+    '.vitepress/theme/index.ts',
+    'my.docusaurus.config.js',
+    'docs/config.toml',
+  ]) {
+    assert.ok(!MD_AS_CODE_CONFIG_RE.test(p), `${p} should not match`);
   }
 });
 
