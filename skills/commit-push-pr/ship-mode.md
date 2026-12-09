@@ -150,8 +150,10 @@ excluding**:
   `command`, `prompt` or `eval` folder (singular or plural) or an
   `output-styles` folder at any depth outside the top-level `docs/`
   folder (so eval prompts and graders count), `SKILL.md` at any depth
-  in any case, any markdown file with `prompt` in its name
-  (`system-prompt.md`), and any `*.prompt.md`, `*.chatmode.md`,
+  in any case, any markdown or `.txt` file with `prompt` in its name
+  (`system-prompt.md`, `system_prompt.txt`), any `.txt` under a
+  `src`, `lib` or `app` folder at any depth (likely loaded at
+  runtime), and any `*.prompt.md`, `*.chatmode.md`,
   `*.instructions.md`, or `*.agent.md` — files that tooling executes
   or interprets as instructions stay in full review and security
   scope, even when no harness yet reads that path.

@@ -1140,20 +1140,33 @@ test('isDocsOnlyFile: fails closed on dependency .txt names, instruction-file ca
     assert.equal(isDocsOnlyFile(f), false, `Expected harness file excluded from docs-only: ${f}`);
   }
 
-  // Singular agent/prompt folders, output styles, and prompt-named markdown
+  // Singular agent/prompt folders, output styles, prompt-named markdown and
+  // text, and text files under a source folder
   for (const f of [
     'src/agent/instructions.md',
     'src/prompt/review.md',
     'src/lib/system-prompt.md',
     'notes/Prompts.md',
     'output-styles/terse.md',
+    'src/llm/system_prompt.txt',
+    'notes/Prompt-v2.TXT',
+    'src/templates/greeting.txt',
+    'packages/api/lib/welcome.txt',
+    'app/messages.txt',
   ]) {
     assert.equal(isAgentOrSkillPrompt(f), true, `Expected agent/skill prompt: ${f}`);
     assert.equal(isDocsOnlyFile(f), false, `Expected prompt excluded from docs-only: ${f}`);
   }
 
   // Plain docs stay docs-only
-  for (const f of ['README.md', 'docs/guide.md', 'docs/agent/overview.md', 'notes.txt']) {
+  for (const f of [
+    'README.md',
+    'docs/guide.md',
+    'docs/agent/overview.md',
+    'notes.txt',
+    'docs/release-notes.txt',
+    'src/README.md',
+  ]) {
     assert.equal(isDocsOnlyFile(f), true, `Expected docs-only file: ${f}`);
   }
 });

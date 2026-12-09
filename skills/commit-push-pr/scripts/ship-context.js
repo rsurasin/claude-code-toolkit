@@ -147,10 +147,20 @@ function isAgentOrSkillPrompt(relPath) {
   }
 
   // Prompt, chat mode, instructions, and agent files by suffix, and any
-  // markdown file with "prompt" in its name (system-prompt.md)
+  // markdown or text file with "prompt" in its name (system-prompt.md,
+  // system_prompt.txt)
   if (
     /\.(?:prompt|chatmode|instructions|agent)\.mdx?$/i.test(base) ||
-    /prompt[^/]*\.mdx?$/i.test(base)
+    /prompt[^/]*\.(?:mdx?|txt)$/i.test(base)
+  ) {
+    return true;
+  }
+
+  // A .txt file under a source folder at any depth is likely loaded at
+  // runtime (a prompt or template), so it is reviewed as code
+  if (
+    /\.txt$/i.test(base) &&
+    dirs.some((dir) => /^(?:src|lib|app)$/i.test(dir))
   ) {
     return true;
   }

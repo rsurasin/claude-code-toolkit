@@ -1530,6 +1530,17 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     const resVite = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
     assert.equal(resVite.ok, false);
     assert.ok(resVite.errors.some((e) => /not a docs-only diff/.test(e)));
+
+    // 9. A prompt saved as .txt is interpreted, not docs -> rejects N/A rows
+    git(['checkout', 'main']);
+    git(['checkout', '-b', 'docs/prompt-txt']);
+    fs.mkdirSync(path.join(tmp, 'src/llm'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'src/llm/system_prompt.txt'), 'You are a helpful agent.\n');
+    git(['add', 'src/llm/system_prompt.txt']);
+    git(['commit', '-m', 'docs: edit prompt']);
+    const resPromptTxt = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
+    assert.equal(resPromptTxt.ok, false);
+    assert.ok(resPromptTxt.errors.some((e) => /not a docs-only diff/.test(e)));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
