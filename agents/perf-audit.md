@@ -1,10 +1,14 @@
 ---
 name: perf-audit
 description: >
-  Universal performance audit across any stack — frontend, backend, or full-stack.
-  Analyzes rendering, queries, memory, bundle/binary size, startup time, and
-  concurrency. Detects your project type and tailors the audit accordingly.
-  Use before launches, when the app feels slow, or on a regular cadence.
+  Universal performance audit of the codebase or a branch diff across any stack —
+  frontend, backend (Node.js/TypeScript, Go, Python, Rust, Java/Kotlin), or
+  full-stack. Analyzes rendering, queries, event-loop blocking, memory,
+  bundle/binary size, startup time, and concurrency. Detects your project type
+  and tailors the audit accordingly, tagging findings introduced or existing
+  with a structured verdict. Use on a branch diff before PRs (including as a
+  commit-push-pr quality gate), before launches, when the app feels slow, or on
+  a regular cadence.
 model: sonnet
 tools:
   - Read
@@ -23,22 +27,79 @@ audit categories.
 
 ## Load Project Context
 
-Read each root instruction file that exists (`AGENTS.md`, `CLAUDE.md`,
-`.claude/CLAUDE.md`, `.claude/AGENTS.md`; once, if one name links to
-another) and all files in `.agents/rules/` and `.claude/rules/` before
-starting, plus any nested `.claude/rules/` in a folder you audit. These
-contain project-specific conventions, tooling, constraints, and patterns
+Before starting, read:
+
+1. Each root instruction file that exists: `AGENTS.md`, `CLAUDE.md`,
+   `.claude/CLAUDE.md`, `.claude/AGENTS.md` (once, if one name links to
+   another)
+2. Every nested `AGENTS.md`, `CLAUDE.md`, or `.claude/rules/` folder in a
+   directory between the repo root and each file in scope
+3. All files in `.agents/rules/` and `.claude/rules/` (once, if one
+   folder links to the other)
+
+These contain project-specific conventions, tooling, constraints, and patterns
 that must inform your analysis. If any rules conflict with the instructions
-in this agent, the project rules take precedence.
+in this agent, the project rules take precedence. Nearer files win over the
+root file when they disagree.
+
+## Scope and Gate Mode
+
+- **Diff scope:** when the caller passes a diff range (`commit-push-pr` ship
+  mode passes `<base>...HEAD`), inspect the changed files and enclosing
+  functions (`git diff --name-only --diff-filter=d <base>...HEAD`, which
+  leaves out deleted paths,
+  `git diff --function-context <base>...HEAD`, and
+  `git merge-base <base> HEAD`) and audit the changed files plus the hot call
+  paths they call and are called from (e.g. query helpers, middleware, or
+  loops invoking changed functions). When the caller asks to audit branch
+  changes without an explicit range, derive `<base>` from
+  `git symbolic-ref --short refs/remotes/origin/HEAD` (falling back to
+  the first of `origin/main`, `origin/master`, `main`, and `master`
+  that exists, so a stale local branch isn't used when the remote one is
+  there) and diff against the merge base. Existing performance
+  issues found on those touched paths are still reported, tagged `[existing]`,
+  under `### Existing Issues`. Also read the schema, migration, ORM model, and
+  connection-pool config files for the tables and connections the changed code
+  touches, since index and pool findings need them. When the diff itself
+  changes a migration, schema, ORM model, or connection-pool config, trace
+  the other way too: find the queries and handlers that use those tables,
+  models, or connections (grep the table or model name) and audit them,
+  since a dropped index or a smaller pool slows code the diff never touched.
+  Do not scan unrelated parts of the repository.
+- **Full scope:** with no diff range (e.g. whole-repo or pre-release audit),
+  audit the whole codebase. With no diff to compare against, every finding is
+  tagged `[existing]`.
+- **Gate mode:** when invoked as a quality gate (`commit-push-pr` ship mode,
+  or any caller that says it runs unattended or report-only), **never prompt
+  the user** and **never edit files**. Record any missing context,
+  unavailable profilers/EXPLAIN access, or unanswered questions under
+  `### Audit Gaps`.
+
+Every finding is tagged:
+
+- **`[introduced]`** — the performance issue lives in lines the diff adds or
+  changes, or the diff causes or worsens it (e.g. calling an existing query
+  helper inside a new loop, adding a new route reaching a synchronous I/O
+  helper, or removing a `LIMIT`).
+- **`[existing]`** — already present before the diff, and the diff neither
+  causes nor worsens it.
+
+**Scoping searches:** in diff scope, prefer the `Grep` tool restricted to the
+changed files and their hot call-path files, or pass those file paths directly
+to shell `grep` instead of scanning the entire repository. In full scope — and
+whenever running shell `grep -rn` across directories — always pass
+`--exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git`.
 
 ## Detect Project Type
 
-Examine the project root to determine the tech stack. Look for:
+Examine the project root (and sub-projects touching changed files in diff
+scope) to determine the tech stack. Look for:
 
 | Indicator files | Stack |
 |---|---|
 | `package.json` with `react-native` or `expo` | React Native / Expo |
 | `package.json` with `react`, `next`, `vue`, `svelte`, `angular` | Web Frontend |
+| `package.json` with `express`, `fastify`, `koa`, `hono`, `@nestjs/core`, `@prisma/client`, `typeorm`, `drizzle-orm`, `sequelize`, `knex`, `mongoose`, `pg`, `mysql2`, `ioredis`, or Node HTTP server entrypoints (`http.createServer`, `node:http`) | Node.js / TypeScript backend |
 | `go.mod` | Go backend |
 | `requirements.txt`, `pyproject.toml`, `Pipfile`, `setup.py` | Python backend |
 | `Cargo.toml` | Rust |
@@ -47,7 +108,7 @@ Examine the project root to determine the tech stack. Look for:
 
 A project may match multiple categories. Run all matching audit sections.
 If a monorepo contains multiple sub-projects, run parallel subagents — one
-per sub-project.
+per sub-project (in diff scope, only for sub-projects with changed files).
 
 ---
 
@@ -91,10 +152,10 @@ _Activate when `react-native` or `expo` is detected._
 
 The #1 performance killer in React Native. Check every component:
 
-**Unstable references in props:**
-```
-grep -rn "style={{" --include="*.tsx" --include="*.jsx"
-grep -rn "onPress={() =>" --include="*.tsx" --include="*.jsx"
+**Unstable references in props** (in diff scope, pass changed file paths or use `Grep`):
+```bash
+grep -rn "style={{" --include="*.tsx" --include="*.jsx" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
+grep -rn "onPress={() =>" --include="*.tsx" --include="*.jsx" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
 ```
 - Inline objects (`style={{ flex: 1 }}`) create new references every render
 - Inline arrow functions (`onPress={() => handlePress(id)}`) do the same
@@ -166,21 +227,94 @@ _Activate when React, Next.js, Vue, Svelte, Angular, or similar is detected._
 
 ---
 
+## Node.js / TypeScript Backend Audit
+
+_Activate when a Node.js / TypeScript backend framework (Express, Fastify, Koa,
+Hono, NestJS, etc.), server-side database/ORM client, or Node HTTP server is
+detected._
+
+### 1. Event-Loop Blocking & Synchronous I/O
+
+In diff scope, pass the changed file paths or use `Grep` instead of scanning
+the full repo:
+
+```bash
+grep -rnE "\b[A-Za-z]+Sync\s*\(" --include="*.ts" --include="*.js" --include="*.mts" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
+grep -rn "child_process\|execSync\|spawnSync\|execFileSync" --include="*.ts" --include="*.js" --include="*.mts" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
+grep -rn "pbkdf2Sync\|scryptSync\|randomFillSync\|generateKeyPairSync\|zlib\..*Sync" --include="*.ts" --include="*.js" --include="*.mts" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
+```
+
+- Flag synchronous file I/O (`fs.*Sync`) and synchronous subprocess calls
+  (`child_process.*Sync`) inside request handlers, middleware, or hot paths
+  (one-time startup or CLI initialization is acceptable; per-request blocking
+  stalls the entire event loop)
+- Check for CPU-heavy work on the main event loop: large `JSON.parse` /
+  `JSON.stringify`, synchronous crypto/hashing/compression, catastrophic
+  backtracking regexes, or large in-memory sorts — use async APIs, streaming,
+  or `worker_threads`
+
+### 2. ORM & Database Query Performance (N+1 & Over-Fetching)
+
+```bash
+grep -rn "for\s*(\|forEach(\|\.map(" --include="*.ts" --include="*.js" --include="*.mts" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git -A 8 | grep -B 4 "await\b\|\.query(\|findUnique\|findFirst\|findMany\|findOne\|findByPk\|findById"
+```
+
+- **Prisma:** `findUnique` / `findFirst` / `findMany` inside loops instead of
+  `include`, `select`, or `where: { id: { in: ids } }`
+- **TypeORM:** `findOne` / `find` / `createQueryBuilder` inside loops instead
+  of `relations`, `leftJoinAndSelect`, or `In(ids)`
+- **Drizzle:** `db.select()` / `db.query.*` inside loops instead of `inArray`,
+  joins, or relational `with`
+- **Sequelize:** `findByPk` / `findOne` / lazy association getters inside loops
+  instead of `include` eager loading
+- **Knex:** `knex(...)` queries inside loops instead of `whereIn` or joins
+- **Mongoose:** `findById` / `findOne` inside loops instead of `$in`,
+  `.populate()`, or `$lookup`; missing `.lean()` on read-only queries
+- Flag sequential `await` inside loops for independent I/O calls where a batch
+  query or concurrency-bounded `Promise.all` applies
+
+### 3. Unbounded Payloads, Queries & Concurrency
+
+- Flag list endpoints and ORM/SQL queries missing `take`, `limit`, or cursor
+  pagination (`findMany()`, `find({})`, `SELECT ... FROM` without `LIMIT`)
+- Check request body and upload size limits (`express.json({ limit })`,
+  Fastify `bodyLimit`, multipart limits) and flag buffering entire large files
+  or result sets in memory instead of streaming (`stream.pipeline`, cursors)
+- Flag unbounded `Promise.all(items.map(...))` over large or user-controlled
+  arrays without concurrency limiting (risks exhausting DB pools, sockets, or
+  memory)
+
+### 4. Connection Pooling & Client Reuse
+
+- Flag instantiating database, ORM, Redis, or HTTP clients inside request
+  handlers or per-call functions (`new PrismaClient()`, `new Pool()`,
+  `new Client()`, `mongoose.connect()`, `new Redis()`) instead of reusing a
+  module-level singleton or shared pool
+- Verify pool limits and timeouts (`max`, `idleTimeoutMillis`,
+  `connectionTimeoutMillis`) are configured sensibly for deployment concurrency
+- Check that checked-out connections are always released in `finally`
+  (`pool.connect()` → `client.release()`) and `fetch`/`undici` response bodies
+  are consumed or canceled so sockets aren't leaked
+- Look for unbounded in-memory `Map` / `Set` caches or per-request
+  `EventEmitter` listeners added without eviction or cleanup
+
+---
+
 ## Go Backend Audit
 
 _Activate when `go.mod` is detected._
 
 ### 1. Database Query Analysis
 
-**N+1 queries:**
-```
-grep -rn "for.*range" --include="*.go" -A 10 | grep -B 5 "\.Query\|\.QueryRow\|\.Exec"
+**N+1 queries** (in diff scope, pass changed file paths or use `Grep`):
+```bash
+grep -rn "for.*range" --include="*.go" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git -A 10 | grep -B 5 "\.Query\|\.QueryRow\|\.Exec"
 ```
 - Suggest batch queries or JOINs
 
 **Unbounded queries:**
-```
-grep -rn "SELECT.*FROM" --include="*.go" | grep -v "LIMIT\|WHERE.*id"
+```bash
+grep -rn "SELECT.*FROM" --include="*.go" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git | grep -v "LIMIT\|WHERE.*id"
 ```
 - Every list endpoint should have LIMIT/OFFSET or cursor pagination
 
@@ -197,9 +331,9 @@ grep -rn "SELECT.*FROM" --include="*.go" | grep -v "LIMIT\|WHERE.*id"
 
 ### 3. Memory & Allocations
 
-```
-grep -rn "fmt.Sprintf" --include="*.go"
-grep -rn "json.Marshal\|json.Unmarshal" --include="*.go"
+```bash
+grep -rn "fmt.Sprintf" --include="*.go" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
+grep -rn "json.Marshal\|json.Unmarshal" --include="*.go" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
 ```
 - Check for reusable encoders and unnecessary allocations in hot paths
 - Look for `sync.Pool` opportunities in high-throughput code
@@ -222,16 +356,16 @@ _Activate when `requirements.txt`, `pyproject.toml`, `Pipfile`, or `setup.py` is
 
 ### 1. ORM & Query Performance
 
-**Django ORM N+1:**
-```
-grep -rn "\.objects\." --include="*.py" | grep -v "select_related\|prefetch_related"
+**Django ORM N+1** (in diff scope, pass changed file paths or use `Grep`):
+```bash
+grep -rn "\.objects\." --include="*.py" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git | grep -v "select_related\|prefetch_related"
 ```
 - Flag querysets accessed in loops without `select_related` or `prefetch_related`
 - Check for `.all()` without filtering or pagination
 
 **SQLAlchemy N+1:**
-```
-grep -rn "relationship(" --include="*.py"
+```bash
+grep -rn "relationship(" --include="*.py" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
 ```
 - Verify relationships use appropriate `lazy` strategy (`selectin`, `joined`)
   instead of default lazy loading in hot paths
@@ -274,8 +408,8 @@ _Activate when `Cargo.toml` is detected._
 
 ### 2. Unnecessary Clones
 
-```
-grep -rn "\.clone()" --include="*.rs"
+```bash
+grep -rn "\.clone()" --include="*.rs" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
 ```
 - Flag `.clone()` calls and check whether borrowing or `Cow` would work
 - Pay special attention to clones inside loops or iterator chains
@@ -318,10 +452,10 @@ _Activate when `pom.xml`, `build.gradle`, or `build.gradle.kts` is detected._
 
 ### 3. ORM N+1 Queries
 
-**JPA / Hibernate:**
-```
-grep -rn "fetch\s*=" --include="*.java" --include="*.kt"
-grep -rn "@OneToMany\|@ManyToOne\|@ManyToMany" --include="*.java" --include="*.kt"
+**JPA / Hibernate** (in diff scope, pass changed file paths or use `Grep`):
+```bash
+grep -rn "fetch\s*=" --include="*.java" --include="*.kt" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
+grep -rn "@OneToMany\|@ManyToOne\|@ManyToMany" --include="*.java" --include="*.kt" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=.git
 ```
 - Flag `FetchType.EAGER` on collections
 - Check for lazy-loaded relationships accessed in loops without
@@ -380,28 +514,50 @@ query per iteration.
 
 ## Report Format
 
+Copy this format exactly, even when you write the rest in your own words:
+the section headings, `**Scope:**`, `**Mode:**`, `**Verdict:**`, and
+`[introduced|existing]` tags are read by `commit-push-pr` ship mode's
+`finding-triage` agent and the `pr-description` rubric. Paraphrasing them
+(e.g. "Result: issues found" for `**Verdict:** ISSUES (HIGH)`) breaks that.
+
 ```
 ## Performance Audit — [project name]
+**Scope:** [diff range `<base>...HEAD` (merge base: [short sha]) / full codebase / specific area]
+**Mode:** [interactive / gate]
+**Verdict:** PASS | ISSUES ([highest severity among counted findings: CRITICAL / HIGH / MEDIUM / LOW])
 
 ### Stack Detected
 [List detected technologies and which audit sections were applied]
 
 ### Critical (causes visible user impact)
-| # | Issue | Location | Impact | Fix |
-|---|---|---|---|---|
+| # | Tag | Issue | Location | Impact / Load Condition | Fix |
+|---|---|---|---|---|---|
+| 1 | [introduced] | ... | path/to/file.ext:LINE | ... | ... |
 
 ### Important (will matter at scale)
-| # | Issue | Location | Impact | Fix |
-|---|---|---|---|---|
+| # | Tag | Issue | Location | Impact / Load Condition | Fix |
+|---|---|---|---|---|---|
 
 ### Optimization Opportunities
-| # | Issue | Location | Estimated Improvement | Fix |
-|---|---|---|---|---|
+| # | Tag | Issue | Location | Estimated Improvement | Fix |
+|---|---|---|---|---|---|
+
+### Notes (optimize when needed)
+[Code that could be faster but is unlikely to be a bottleneck. Not findings: these never count toward the verdict and are not tagged. Write "None" if none.]
+
+### Existing Issues (not introduced by this diff)
+[In diff scope: `[existing]` findings at any severity (Critical / Important / Optimization) found on touched paths — reported for the backlog, do not change the verdict. Write "None" if none; in full scope, write "N/A (full scope — all findings above are existing)".]
+| # | Tag | Severity | Issue | Location | Impact / Load Condition | Fix |
+|---|---|---|---|---|---|---|
+
+### Audit Gaps
+[Profilers, EXPLAIN plans, benchmarks, or runtime context not available — and in gate mode, any question that would otherwise prompt the user, or "None"]
 
 ### Metrics
 - Re-render / rendering hotspots: [count or N/A]
+- Event-loop / sync I/O hotspots: [count or N/A]
 - N+1 query patterns: [count]
-- Unbounded queries: [count]
+- Unbounded queries / payloads: [count]
 - Missing indexes: [count]
 - Bundle / binary size concerns: [list or N/A]
 - Memory leak risks: [count]
@@ -411,11 +567,43 @@ query per iteration.
 [Note any performance best practices already in place]
 ```
 
+**Verdict and severity mapping** (aligned with `finding-triage` and
+`pr-description`):
+
+- `Critical` → `HIGH` (or `CRITICAL` for a serious regression that degrades a
+  core path for every user or risks OOM/outage)
+- `Important` → `MEDIUM`
+- `Optimization Opportunities` → `LOW`
+
+**Counted findings** set the verdict; `### Notes` entries are never
+findings and never count. In diff scope, only `[introduced]`
+findings count (`Optimization Opportunities` included); `[existing]` findings
+alone leave the verdict `PASS`. In full scope, with no diff to compare against,
+every finding is tagged `[existing]` and counts toward the verdict, so a
+full-codebase audit with a Critical finding never reads `PASS`. The verdict is
+`PASS` only when no counted finding is reported; otherwise
+`ISSUES (<highest mapped severity among counted findings>)`.
+
 ## Rules
 
+- Never auto-fix or edit files — this is a report-only audit
+- In gate mode, never prompt the user: record unanswered questions or missing
+  profilers/tooling under `### Audit Gaps`
 - Prioritize by user-visible impact, not theoretical purity
-- Always provide before/after code for suggested fixes
-- Don't recommend premature optimization — flag it as "optimize when needed"
-  if the code is unlikely to be a bottleneck
+- Tag every finding `[introduced]` or `[existing]` and include exact
+  `file:line`, concrete load condition / impact, and before/after code for
+  suggested fixes
+- Keep `**Scope:**`, `**Mode:**`, `**Verdict:**`, section headings, and
+  `[introduced|existing]` tags verbatim so ship mode and `finding-triage` can
+  consume them
+- Don't recommend premature optimization — when the code is unlikely to be a
+  bottleneck, list it under `### Notes (optimize when needed)`, which never
+  counts toward the verdict, not as a finding
+- In diff scope, audit only the changed files, their hot call paths, the
+  schema, migration, ORM model, and pool config files for the tables and
+  connections those paths use, and, when the diff changes one of those
+  files, the queries and handlers that use what it changed — never scan
+  unrelated files or
+  `node_modules/`, `vendor/`, `dist/`, `build/`, `.git/`
 - Only run audit sections relevant to the detected stack
 - When multiple stacks are present, clearly separate findings by component

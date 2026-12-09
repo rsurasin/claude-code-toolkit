@@ -40,21 +40,42 @@ const NON_CODE_BASENAMES = new Set([
   'CODEOWNERS',
 ]);
 
+// Non-code for the /simplify skip but never docs-only for gate scoping: MDX
+// carries JSX and imports, SVG can carry script, and CODEOWNERS decides who
+// must approve a change.
+const DOCS_ONLY_EXCLUDED_EXTS = new Set(['.mdx', '.svg']);
+const DOCS_ONLY_EXCLUDED_BASENAMES = new Set(['CODEOWNERS']);
+
+// Agent instruction file names, in lower case (isHarnessFile compares in
+// lower case). AGENT.md is read by Amp and Zed, CONVENTIONS.md by Aider.
+const HARNESS_BASENAMES = new Set([
+  'agents.md',
+  'agents.override.md',
+  'agent.md',
+  'claude.md',
+  'claude.local.md',
+  'gemini.md',
+  'warp.md',
+  'crush.md',
+  'qwen.md',
+  'conventions.md',
+  '.cursorrules',
+  '.windsurfrules',
+  '.clinerules',
+]);
+
+// A symlink (120000) or gitlink (160000) is never docs-only, whatever its
+// name: its target is outside the reviewed text.
+const NON_DOCS_MODES = new Set(['120000', '160000']);
+
 function isHarnessFile(relPath) {
-  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  // Compared in lower case: a case-insensitive filesystem (macOS, Windows,
+  // WSL under /mnt) loads claude.md or AGENTS.MD as the instruction file.
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
   const base = path.posix.basename(norm);
 
   // Agent instruction files at any depth
-  if (
-    base === 'AGENTS.md' ||
-    base === 'AGENTS.override.md' ||
-    base === 'CLAUDE.md' ||
-    base === 'CLAUDE.local.md' ||
-    base === 'GEMINI.md' ||
-    base === '.cursorrules' ||
-    base === '.windsurfrules' ||
-    base === '.clinerules'
-  ) {
+  if (HARNESS_BASENAMES.has(base)) {
     return true;
   }
 
@@ -113,21 +134,157 @@ function isHarnessFile(relPath) {
   return false;
 }
 
+// Fails closed: a file that may instruct an agent or configure a tool is
+// never docs-only, even when no harness yet reads that path.
+function isAgentOrSkillPrompt(relPath) {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  const base = path.posix.basename(norm);
+  const dirs = norm.split('/').slice(0, -1);
+
+  // Skill definitions at any depth, in any case
+  if (base.toLowerCase() === 'skill.md') {
+    return true;
+  }
+
+  // Prompt, chat mode, instructions, and agent files by suffix, and any
+  // markdown or text file with "prompt" in its name (system-prompt.md,
+  // system_prompt.txt)
+  if (
+    /\.(?:prompt|chatmode|instructions|agent)\.mdx?$/i.test(base) ||
+    /prompt[^/]*\.(?:mdx?|txt)$/i.test(base)
+  ) {
+    return true;
+  }
+
+  // A .txt file under a source folder at any depth is likely loaded at
+  // runtime (a prompt or template), so it is reviewed as code
+  if (
+    /\.txt$/i.test(base) &&
+    dirs.some((dir) => /^(?:src|lib|app)$/i.test(dir))
+  ) {
+    return true;
+  }
+
+  // Anything under a dot-directory at any depth (.claude-plugin/, .github/,
+  // .windsurf/, .kiro/, .roo/, .continue/, .junie/, ...)
+  if (dirs.some((dir) => dir.startsWith('.'))) {
+    return true;
+  }
+
+  // Agent, skill, command, prompt, eval, and output style dirs at any depth,
+  // singular or plural, except under a top-level docs/ dir
+  if (
+    dirs[0] !== 'docs' &&
+    dirs.some((dir) =>
+      /^(?:agents?|skills?|commands?|prompts?|evals?|output-styles)$/i.test(dir)
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function isNonCodeFile(relPath) {
   const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
   const base = path.posix.basename(norm);
   // Build/CI/dependency manifests are code even if yaml/json/txt
   if (norm.startsWith('.github/workflows/')) return false;
   if (
-    base === 'CMakeLists.txt' ||
-    /^(?:requirements|constraints)(?:[-_.].+)?\.txt$/i.test(base)
+    base.toLowerCase() === 'cmakelists.txt' ||
+    /(?:requirements|constraints)[^/]*\.txt$/i.test(base) ||
+    /(?:^|\/)requirements\/(?:.+\/)?[^/]+\.txt$/i.test(norm) ||
+    /^(?:runtime|packages|apt|bindep)\.txt$/i.test(base)
   ) {
     return false;
   }
-  if (NON_CODE_BASENAMES.has(base)) return true;
+  if (
+    NON_CODE_BASENAMES.has(base) ||
+    /^LICENSE(?:-[A-Za-z0-9_-]+(?:\.\d+)*)?(?:\.(?:txt|md|rst|adoc))?$/i.test(base)
+  ) {
+    return true;
+  }
   const ext = path.posix.extname(base).toLowerCase();
   return NON_CODE_EXTS.has(ext);
 }
+
+function isDocsOnlyFile(relPath) {
+  const base = path.posix.basename(relPath.replace(/\\/g, '/'));
+  const ext = path.posix.extname(base).toLowerCase();
+  return (
+    isNonCodeFile(relPath) &&
+    !DOCS_ONLY_EXCLUDED_EXTS.has(ext) &&
+    !DOCS_ONLY_EXCLUDED_BASENAMES.has(base) &&
+    !isHarnessFile(relPath) &&
+    !isAgentOrSkillPrompt(relPath)
+  );
+}
+
+/**
+ * Parse `git diff --raw --no-renames -z` output into { path, srcMode, dstMode }.
+ */
+function parseRawDiff(out) {
+  const fields = String(out).split('\0');
+  const entries = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const meta = fields[i];
+    if (!meta.startsWith(':')) break;
+    const [srcMode, dstMode] = meta.slice(1).split(' ');
+    entries.push({ path: fields[i + 1], srcMode, dstMode });
+  }
+  return entries;
+}
+
+function isDocsOnlyEntry(entry) {
+  return (
+    !NON_DOCS_MODES.has(entry.srcMode) &&
+    !NON_DOCS_MODES.has(entry.dstMode) &&
+    isDocsOnlyFile(entry.path)
+  );
+}
+
+// Site generators that run .md as code: Docusaurus v3 compiles it as MDX
+// (JSX and imports) by default, and VitePress and VuePress compile it into
+// Vue components (<script setup>, components, template expressions). In a
+// repo with one of their configs, at any depth, no .md file is docs-only.
+// Matched against the full path, since the VitePress and VuePress configs
+// are named by their folder.
+const MD_AS_CODE_CONFIG_RE =
+  /(?:^|\/)(?:(?:docusaurus\.config|\.vitepress\/config(?:\/index)?|\.vuepress\/config)\.(?:js|cjs|mjs|ts|cts|mts)|\.vuepress\/config\.(?:ya?ml|toml))$/i;
+
+/**
+ * List the configs at <ref> that make .md compile as code (MDX or Vue).
+ */
+function findMdAsCodeConfigs(repoDir, ref) {
+  const out = execFileSync(
+    'git',
+    ['ls-tree', '-r', '--name-only', '-z', '--end-of-options', ref],
+    {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 256 * 1024 * 1024,
+    }
+  );
+  return out
+    .split('\0')
+    .filter((p) => p && MD_AS_CODE_CONFIG_RE.test(p));
+}
+
+function isDocsOnlyDiff(entries, mdAsCode) {
+  return (
+    entries.length > 0 &&
+    entries.every((e) => isDocsOnlyEntry(e) && !(mdAsCode && /\.md$/i.test(e.path)))
+  );
+}
+
+const DOCS_ONLY_INAPPLICABLE_GATES = [
+  'Runtime verification',
+  'Code review (built-in)',
+  'Security',
+  'Security (built-in)',
+  'Performance',
+];
 
 /**
  * Extract the full `**Needs human review:**` paragraph without eating newlines
@@ -248,6 +405,8 @@ function computePrFlags(options = {}) {
 /**
  * Inspect diff against baseBranch to determine:
  * - whether /simplify must run (any code file changed)
+ * - whether Step 2 gates qualify for docs-only scoping (non-empty diff where
+ *   every file is plain docs/content/media, excluding harness & prompt files)
  * - which harness files changed (must go on Needs human review)
  * - which root and nested AGENTS.md / CLAUDE.md files cover changed files (Step 2 Tests)
  */
@@ -258,31 +417,42 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
     'git',
     [
       'diff',
-      '--name-only',
+      '--raw',
       '--no-renames',
       '-z',
       '--end-of-options',
       `${baseBranch}...${targetHead}`,
     ],
-    { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // The default 1 MiB overflows (ENOBUFS) at about 14k changed files
+      maxBuffer: 256 * 1024 * 1024,
+    }
   );
-  const changedFiles = out
-    .split('\0')
-    .filter(Boolean);
+  const entries = parseRawDiff(out);
+  const changedFiles = entries.map((e) => e.path);
 
   const codeFiles = changedFiles.filter((f) => !isNonCodeFile(f));
   const simplifyRequired = codeFiles.length > 0;
+  const mdAsCodeConfigs = findMdAsCodeConfigs(rootDir, targetHead);
+  const docsOnlyGates = isDocsOnlyDiff(entries, mdAsCodeConfigs.length > 0);
   let simplifySkipReason = null;
   if (!simplifyRequired) {
     if (changedFiles.length === 0) {
       simplifySkipReason = 'Skipped — empty diff (no changed files; verify --base)';
     } else {
-      const allMd = changedFiles.every((f) => /\.mdx?$/i.test(f));
-      simplifySkipReason = allMd
+      // "docs-only" only when the gate scope agrees, so an AGENTS.md or
+      // SKILL.md change (full gate scope) is never called docs-only.
+      simplifySkipReason = docsOnlyGates
         ? 'Skipped — docs-only diff'
         : 'Skipped — non-code diff';
     }
   }
+
+  const gateScope = docsOnlyGates ? 'docs-only' : 'full';
+  const inapplicableGates = docsOnlyGates ? [...DOCS_ONLY_INAPPLICABLE_GATES] : [];
 
   const changedHarnessFiles = changedFiles.filter(isHarnessFile);
 
@@ -323,7 +493,11 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
     codeFiles,
     simplifyRequired,
     simplifySkipReason,
+    docsOnlyGates,
+    gateScope,
+    inapplicableGates,
     changedHarnessFiles,
+    mdAsCodeConfigs,
     repoInstructionModel: isAgentsRepo ? 'AGENTS.md' : 'CLAUDE.md',
     instructionFilesForTests: [...instructionFilesSet].sort(),
   };
@@ -334,7 +508,7 @@ function printHelp() {
   # Determine gh pr create / gh pr edit flags:
   node ship-context.js flags [--body-file <path>] [--hard-stop none|unattended-blocked|attended-proceed] [--triage-failed] [--title "<title>"] [--json]
 
-  # Inspect <base>...<head> for /simplify, changed harness files, and nested AGENTS.md/CLAUDE.md:
+  # Inspect <base>...<head> for /simplify, gate scope, changed harness files, and nested AGENTS.md/CLAUDE.md:
   node ship-context.js diff-info --base <ref> [--head <ref>] [--repo <dir>] [--json]
 `);
 }
@@ -484,6 +658,13 @@ function main(argv) {
       console.log(
         `simplify: ${info.simplifyRequired ? 'RUN' : info.simplifySkipReason}`
       );
+      console.log(`gate_scope: ${info.gateScope}`);
+      if (info.inapplicableGates.length > 0) {
+        console.log(`inapplicable_gates: ${info.inapplicableGates.join(', ')}`);
+      }
+      if (info.mdAsCodeConfigs.length > 0) {
+        console.log(`md_compiled_as_code: ${info.mdAsCodeConfigs.join(', ')}`);
+      }
       console.log(
         `changed_harness_files: ${info.changedHarnessFiles.length > 0 ? info.changedHarnessFiles.join(', ') : 'none'}`
       );
@@ -504,8 +685,22 @@ if (require.main === module) {
 }
 
 module.exports = {
+  NON_CODE_EXTS,
+  NON_CODE_BASENAMES,
+  DOCS_ONLY_EXCLUDED_EXTS,
+  DOCS_ONLY_EXCLUDED_BASENAMES,
+  HARNESS_BASENAMES,
+  NON_DOCS_MODES,
+  DOCS_ONLY_INAPPLICABLE_GATES,
   isHarnessFile,
+  isAgentOrSkillPrompt,
   isNonCodeFile,
+  isDocsOnlyFile,
+  parseRawDiff,
+  isDocsOnlyEntry,
+  MD_AS_CODE_CONFIG_RE,
+  findMdAsCodeConfigs,
+  isDocsOnlyDiff,
   extractNeedsHumanReview,
   resolveRepoRoot,
   computePrFlags,

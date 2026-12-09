@@ -53,12 +53,33 @@ instructions in this agent, the project rules take precedence.
 ## Scope and Gate Mode
 
 - **Diff scope:** when the caller passes a diff range (commit-push-pr
-  ship mode passes `<base>...HEAD`), audit the changed files plus the
-  code paths they call and are called from. Existing issues found on
+  ship mode passes `<base>...HEAD`), list the changed files with
+  `git diff --name-only --diff-filter=d <base>...HEAD` (deleted paths
+  left out, so no tool is handed a path that no longer exists) and
+  audit those files. Then list the deleted files with
+  `git diff --name-only --diff-filter=D <base>...HEAD` and read each
+  from the base (`git show <base>:<path>`): a deleted file that held a
+  guard, or loaded one (a middleware, an auth or validation module, a
+  file a framework autoloads, a security header or CSP config), is a
+  changed guard, traced as below to everything that relied on it.
+  Deleting a guard removes it as surely as editing it out. Trace data
+  flow from them as far as it goes, across as many hops as it takes:
+  from each changed source of untrusted input to every sink it can
+  reach, and from each changed sink back to every source that can reach
+  it. A changed guard on such a path (a sanitizer, encoder, validator,
+  or authorization check such as `canEdit()`) is neither a source nor a
+  sink, so trace forward from it too, to every sink or endpoint that
+  relies on it: removed escaping two unchanged hops from its sink, or a
+  loosened permission check, is a finding. The generic pattern searches
+  in Claude-Based Analysis and the SAST runs are scoped to the changed
+  files and their direct callers/callees, with
+  whole-repo greps kept for full scope; the secrets search always covers
+  every tracked file (section 7). Existing issues found on
   those paths are still reported — covering existing code is part of
   this agent's job — but tagged `existing`.
-- **Full scope:** with no diff range, audit the whole codebase. With no
-  diff to compare against, every finding is tagged `existing`.
+- **Full scope:** with no diff range, audit the whole codebase
+  (whole-repo pattern searches apply here). With no diff to compare
+  against, every finding is tagged `existing`.
 - **Gate mode:** when invoked as a quality gate (commit-push-pr ship
   mode, or any caller that says it runs unattended), **never prompt the
   user**. Anything that would otherwise ask — no tools found (Step 1.3),
@@ -111,13 +132,13 @@ precedent doesn't hold (then explain why it doesn't):
 ## Step 0: Detect Languages and Frameworks
 
 Before any scanning, identify what languages and frameworks are in use.
-This determines which grep patterns, tools, and vulnerability classes apply.
+This determines which pattern searches, tools, and vulnerability classes apply.
 
 ```bash
 # Detect languages by file extension
 echo "=== Languages ==="
 for ext in py rb java kt scala go rs ts tsx js jsx php cs cpp c swift dart; do
-  count=$(find . -name "*.${ext}" -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | wc -l)
+  count=$(find . -name "*.${ext}" -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' 2>/dev/null | wc -l)
   [ "$count" -gt 0 ] && echo "${ext}: ${count} files"
 done
 
@@ -129,7 +150,7 @@ ls Dockerfile docker-compose.yml 2>/dev/null
 # Detect web vs mobile vs API-only
 echo "=== App Type ==="
 ls -d ios/ android/ 2>/dev/null && echo "MOBILE_APP"
-find . -name "*.html" -o -name "*.ejs" -o -name "*.hbs" -o -name "*.jinja2" -o -name "*.erb" -o -name "*.blade.php" 2>/dev/null | head -5 && echo "WEB_APP"
+find . \( -name "*.html" -o -name "*.ejs" -o -name "*.hbs" -o -name "*.jinja2" -o -name "*.erb" -o -name "*.blade.php" \) -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' 2>/dev/null | head -5 && echo "WEB_APP"
 ```
 
 Record the detected languages and app type. Use them to select which
@@ -198,7 +219,12 @@ informs and supplements Claude's reasoning.
 
 ### SAST (Static Application Security Testing)
 
-If tools are available, scope to the codebase:
+If tools are available, run them over the codebase in full scope. In
+diff scope, pass the changed files and their direct callers/callees
+instead of `.` or `./...` (e.g. `semgrep --config auto --json <paths>`,
+`bandit -f json <paths>`); for tools that only take a package or the
+whole project (`gosec`, `golangci-lint`, `brakeman`), run them whole
+and keep only findings on those paths.
 
 ```bash
 # Semgrep (language-agnostic)
@@ -306,6 +332,29 @@ trivy fs --severity HIGH,CRITICAL . 2>/dev/null
 These sections always run regardless of tool availability. Tools supplement
 this analysis — they don't replace it.
 
+### Pattern Search Scope and Tooling
+
+- **Prefer Claude's `Grep` tool** over shell `grep` for all pattern searches
+  below — `Grep` respects `.gitignore` automatically and avoids noisy hits
+  in dependencies and build artifacts.
+- **Diff scope (`<base>...HEAD`):** list changed files with
+  `git diff --name-only --diff-filter=d <base>...HEAD` and restrict the
+  generic pattern searches to those files plus their direct callers and
+  callees (pass those paths to `Grep` or append them to the shell `grep`
+  commands below). Deleted files are read from the base, not searched
+  (Scope and Gate Mode). Reserve whole-repo greps for **full scope**. This narrows only
+  the pattern searches: data-flow tracing from the changed files still
+  follows every hop (Scope and Gate Mode).
+- **Secrets search (every scope):** search every tracked file with
+  `git grep` (section 7), not `Grep`: a committed secret is exposed
+  wherever it sits, including files `.gitignore` names but git still
+  tracks.
+- **Shell `grep` fallback (full scope):** every shell `grep` example below
+  explicitly excludes `node_modules`, `vendor`, `.git`, `dist`, and `build`
+  via `--exclude-dir`. `--exclude-dir=build` drops every folder named
+  `build`, such as `scripts/build/`; search such a folder on its own when
+  it holds source.
+
 ### 1. Authentication & Authorization
 
 **Detect the auth mechanism first.** Look for signs of:
@@ -351,11 +400,11 @@ For **API keys**:
 - Are admin/premium endpoints protected by role/tier checks?
 - Are there any endpoints that skip auth middleware?
 
-**Grep patterns (adapt extensions to detected languages):**
-```
-grep -rn "skipAuth\|noauth\|no_auth\|public" -i
-grep -rn "TODO.*auth\|FIXME.*auth\|HACK.*auth" -i
-grep -rn "@AllowAnonymous\|@PermitAll\|AllowAny\|skip_authorization" -i
+**Pattern searches (prefer the `Grep` tool; adapt extensions to detected languages):**
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "skipAuth\|noauth\|no_auth\|public"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "TODO.*auth\|FIXME.*auth\|HACK.*auth"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "@AllowAnonymous\|@PermitAll\|AllowAny\|skip_authorization"
 ```
 
 ### 2. Injection Vulnerabilities
@@ -364,50 +413,50 @@ grep -rn "@AllowAnonymous\|@PermitAll\|AllowAny\|skip_authorization" -i
 queries across all detected languages:**
 
 Go:
-```
-grep -rn "fmt.Sprintf.*\(SELECT\|INSERT\|UPDATE\|DELETE\)" --include="*.go"
-grep -rn 'Exec\|Query' --include="*.go" | grep -v '\$[0-9]'
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.go" "fmt.Sprintf.*\(SELECT\|INSERT\|UPDATE\|DELETE\)"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.go" 'Exec\|Query' | grep -v '\$[0-9]'
 ```
 
 Python:
-```
-grep -rn "f['\"].*\(SELECT\|INSERT\|UPDATE\|DELETE\)" --include="*.py"
-grep -rn "\.format(.*\(SELECT\|INSERT\|UPDATE\|DELETE\)" --include="*.py"
-grep -rn "execute(.*%" --include="*.py"
-grep -rn "\.raw(\|\.extra(\|RawSQL\|cursor\.execute" --include="*.py"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "f['\"].*\(SELECT\|INSERT\|UPDATE\|DELETE\)"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "\.format(.*\(SELECT\|INSERT\|UPDATE\|DELETE\)"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "execute(.*%"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "\.raw(\|\.extra(\|RawSQL\|cursor\.execute"
 ```
 
 Ruby:
-```
-grep -rn 'execute.*#{\|where.*#{\|find_by_sql.*#{' --include="*.rb"
-grep -rn '\.where(.*+\|\.where(.*#{' --include="*.rb"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.rb" 'execute.*#{\|where.*#{\|find_by_sql.*#{'
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.rb" '\.where(.*+\|\.where(.*#{'
 ```
 
 Java / Kotlin:
-```
-grep -rn 'createQuery\|createNativeQuery\|executeQuery\|prepareStatement' --include="*.java" --include="*.kt" | grep -v '?'
-grep -rn 'Statement\|executeUpdate' --include="*.java" --include="*.kt" | grep -i 'string.*+'
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.java" --include="*.kt" 'createQuery\|createNativeQuery\|executeQuery\|prepareStatement' | grep -v '?'
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.java" --include="*.kt" 'Statement\|executeUpdate' | grep -i 'string.*+'
 ```
 
 PHP:
-```
-grep -rn 'mysql_query\|mysqli_query\|->query(' --include="*.php" | grep '\$'
-grep -rn "->whereRaw\|->selectRaw\|DB::raw" --include="*.php"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.php" 'mysql_query\|mysqli_query\|->query(' | grep '\$'
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.php" -e '->whereRaw\|->selectRaw\|DB::raw'
 ```
 
 JavaScript / TypeScript:
-```
-grep -rn 'query.*`\|query.*+' --include="*.ts" --include="*.js"
-grep -rn 'sequelize\.query\|knex\.raw\|\.whereRaw' --include="*.ts" --include="*.js"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.ts" --include="*.js" 'query.*`\|query.*+'
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.ts" --include="*.js" 'sequelize\.query\|knex\.raw\|\.whereRaw'
 ```
 
 For each finding, verify whether user input can reach the query. Parameterized
 queries (`$1`, `?`, `:param`, `%s` with tuple args) are safe.
 
 **Command injection — search for shell execution with user input:**
-```
-grep -rn "exec\.Command\|os\.system\|subprocess\|child_process\|shell_exec\|system(" -i
-grep -rn "eval(\|exec(" --include="*.py" --include="*.js" --include="*.rb" --include="*.php"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "exec\.Command\|os\.system\|subprocess\|child_process\|shell_exec\|system("
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" --include="*.js" --include="*.rb" --include="*.php" "eval(\|exec("
 ```
 
 **XSS (Cross-Site Scripting):**
@@ -419,7 +468,8 @@ Assess risk based on the detected app type:
   - `dangerouslySetInnerHTML` (React), `v-html` (Vue), `[innerHTML]` (Angular),
     `{!! !!}` (Blade), `|safe` (Jinja2/Django), `raw` (ERB)
   - User content rendered without escaping in templates
-  - DOM manipulation with user input (`document.write`, `innerHTML`, `outerHTML`)
+  - DOM manipulation or dynamic execution with user input (`document.write`,
+    `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval(`, `new Function`)
   - URLs constructed from user input (`javascript:` protocol)
 
 - **Mobile-only apps (React Native, Flutter, native):** XSS is lower risk
@@ -428,18 +478,18 @@ Assess risk based on the detected app type:
   - `injectedJavaScript` or `evaluateJavaScript` with user input
   - Deep link handlers that pass data to WebViews
 
-```
-grep -rn "dangerouslySetInnerHTML\|v-html\|\[innerHTML\]\|innerHTML" -i
-grep -rn "document\.write\|\.innerText\|\.textContent" --include="*.js" --include="*.ts"
-grep -rn "WebView\|webview\|WKWebView\|UIWebView" -i
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "dangerouslySetInnerHTML\|v-html\|\[innerHTML\]\|innerHTML"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.js" --include="*.ts" --include="*.jsx" --include="*.tsx" "document\.write\|\.insertAdjacentHTML\|\.outerHTML\|eval(\|new Function\|javascript:"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "WebView\|webview\|WKWebView\|UIWebView"
 ```
 
 ### 3. SSRF (Server-Side Request Forgery)
 
 Search for places where user input controls URLs in server-side HTTP requests:
 
-```
-grep -rn "fetch(\|requests\.\(get\|post\|put\)\|http\.Get\|http\.Post\|HttpClient\|axios\|urllib\|Net::HTTP\|curl_exec\|file_get_contents" -i
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "fetch(\|requests\.\(get\|post\|put\)\|http\.Get\|http\.Post\|HttpClient\|axios\|urllib\|Net::HTTP\|curl_exec\|file_get_contents"
 ```
 
 For each finding, check:
@@ -452,9 +502,9 @@ For each finding, check:
 
 Search for user input used in file system operations:
 
-```
-grep -rn "os\.path\.join\|Path(\|open(\|readFile\|writeFile\|fs\.\|File\.new\|fopen\|file_get_contents" -i
-grep -rn "\.\./\|\.\.\\\\|path\.join.*req\.\|sendFile\|send_file\|serve_file" -i
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "os\.path\.join\|Path(\|open(\|readFile\|writeFile\|fs\.\|File\.new\|fopen\|file_get_contents"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "\.\./\|\.\.\\\\|path\.join.*req\.\|sendFile\|send_file\|serve_file"
 ```
 
 For each finding, check:
@@ -467,28 +517,28 @@ For each finding, check:
 Search for deserialization of untrusted data:
 
 Python:
-```
-grep -rn "pickle\.loads\|pickle\.load\|yaml\.load\|yaml\.unsafe_load\|marshal\.loads" --include="*.py"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.py" "pickle\.loads\|pickle\.load\|yaml\.load\|yaml\.unsafe_load\|marshal\.loads"
 ```
 
 Java / Kotlin:
-```
-grep -rn "ObjectInputStream\|readObject\|XMLDecoder\|fromXML\|readValue" --include="*.java" --include="*.kt"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.java" --include="*.kt" "ObjectInputStream\|readObject\|XMLDecoder\|fromXML\|readValue"
 ```
 
 Ruby:
-```
-grep -rn "Marshal\.load\|YAML\.load\b" --include="*.rb"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.rb" "Marshal\.load\|YAML\.load\b"
 ```
 
 PHP:
-```
-grep -rn "unserialize(" --include="*.php"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.php" "unserialize("
 ```
 
 JavaScript / TypeScript:
-```
-grep -rn "node-serialize\|serialize-javascript\|js-yaml.*load" --include="*.js" --include="*.ts"
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build --include="*.js" --include="*.ts" "node-serialize\|serialize-javascript\|js-yaml.*load"
 ```
 
 For each finding, verify whether the serialized data comes from an untrusted
@@ -499,9 +549,9 @@ source (user input, external API, message queue with public producers).
 Only relevant for web applications with cookie-based or session-based auth.
 Skip for API-only services using Bearer tokens (inherently CSRF-safe).
 
-```
-grep -rn "csrf\|CSRF\|csrftoken\|_token\|authenticity_token\|AntiForgery" -i
-grep -rn "@csrf_exempt\|csrf_exempt\|skip_before_action.*verify_authenticity\|VerifyCsrfToken.*except" -i
+```bash
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "csrf\|CSRF\|csrftoken\|_token\|authenticity_token\|AntiForgery"
+grep -rn --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=dist --exclude-dir=build -i "@csrf_exempt\|csrf_exempt\|skip_before_action.*verify_authenticity\|VerifyCsrfToken.*except"
 ```
 
 Check:
@@ -511,11 +561,25 @@ Check:
 
 ### 7. Secrets & Credentials
 
-**Hardcoded secrets (language-agnostic patterns):**
+**Hardcoded secrets (language-agnostic patterns).** In every scope,
+diff or full, search every tracked file, not only the changed ones or
+those `Grep` would read: `git grep` covers each tracked file, including
+one `.gitignore` names but git still tracks, and skips untracked
+ones:
+```bash
+git grep -n -I -i -e 'api[_-]\?key\|apikey\|secret\|password\|passwd\|credential' \
+  -- . ':!*.lock' ':!package-lock.json' ':!npm-shrinkwrap.json' ':!pnpm-lock.yaml' ':!go.sum'
+git grep -n -I -E -e '(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}' -e 'pk_(live|test)_[A-Za-z0-9]{16,}' \
+  -e 'AKIA[A-Z0-9]{16}' -e 'ghp_[A-Za-z0-9]{36}' -e 'github_pat_[A-Za-z0-9_]{20,}' \
+  -e 'xox[bpas]-[A-Za-z0-9-]{10,}' -e 'AIza[0-9A-Za-z_-]{35}' \
+  -e '-----BEGIN [A-Z ]*PRIVATE KEY' -e 'Bearer [A-Za-z0-9._~+/-]{20,}' \
+  -- . ':!*.lock' ':!package-lock.json' ':!npm-shrinkwrap.json' ':!pnpm-lock.yaml' ':!go.sum'
 ```
-grep -rn "api[_-]\?key\|apikey\|secret\|password\|passwd\|credential" -i --include="*.py" --include="*.rb" --include="*.java" --include="*.go" --include="*.ts" --include="*.js" --include="*.php" --include="*.rs" --include="*.env" --include="*.yml" --include="*.yaml" --include="*.json" --include="*.toml"
-grep -rn "sk-\|pk_\|Bearer \|ghp_\|AKIA[A-Z0-9]" --include="*.py" --include="*.rb" --include="*.java" --include="*.go" --include="*.ts" --include="*.js" --include="*.php" --include="*.rs"
-```
+The token patterns are anchored to each provider's key shape, so words
+like "risk-" don't match; lockfiles are left out because their hashes
+look like keys.
+List tracked files that look like secret stores with
+`git ls-files | grep -i '\.env\|\.pem$\|\.key$\|credentials\|secrets'`.
 
 **Environment handling:**
 - Are secrets loaded from environment variables, not hardcoded?
@@ -669,8 +733,17 @@ full-codebase audit with a CRITICAL finding never reads PASS.
   gate mode, never ask or start one; record it under Scanning Gaps
 - In gate mode, never block on the user: every question becomes a
   Scanning Gaps entry
-- Scope SAST tools to changed files when possible for faster feedback;
-  run full-codebase scans for pre-release audits
+- In diff scope, scope SAST tools and generic pattern searches to
+  changed files (`git diff --name-only --diff-filter=d <base>...HEAD`)
+  and their direct callers/callees, and reserve whole-repo scans for
+  full scope (e.g. pre-release audits); data-flow tracing from changed
+  sources, sinks, and guards (sanitizers, encoders, validators,
+  authorization checks), deleted guards included
+  (`--diff-filter=D`, read from the base), still follows every hop
+- Prefer Claude's `Grep` tool (which respects `.gitignore`) over shell
+  `grep`; when using shell `grep` or `find`, exclude `node_modules`,
+  `vendor`, `.git`, `dist`, and `build`. The secrets search is the
+  exception: it runs `git grep` over every tracked file in every scope
 - Only check vulnerability classes relevant to the detected languages and
   app type — do not waste time on inapplicable checks
 - This agent should be re-run before every major release

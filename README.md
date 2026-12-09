@@ -12,12 +12,12 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 
 | Agent | What It Does |
 |-------|--------------|
-| `code-reviewer` | Parallel multi-axis review of the branch diff — bugs, change impact (removed behavior, callers), security, performance, design and conventions — with a verification pass, defined severities, and introduced/existing tags |
+| `code-reviewer` | Parallel multi-axis review of the branch diff — bugs, change impact (removed behavior, callers), security, performance, design and conventions — with a verification pass, defined severities, and introduced/existing tags; callers (ship mode) may skip axes already covered by dedicated agents, and the report names any skipped axes |
 | `security-auditor` | Deep OWASP-aligned security audit with language-aware vulnerability detection, installed-tool scanning, and confidence-scored false-positive filtering |
 | `finding-triage` | Dispatched by ship and release mode (or on explicit request). Grades every gate's findings cold, so the author never grades its own work — severities on one scale, `/code-review` candidates verified, duplicates merged, introduced/existing tags, the fix-loop decision, the contained / not-contained call measured against the issue, not the diff, and each gate's verdict |
-| `debugger` | Systematic hypothesis-driven bug investigation |
-| `perf-audit` | Runtime perf: startup time, re-renders, N+1 queries, bundle size, memory, concurrency |
-| `doc-sync` | Audits docs against code, fixes documentation drift |
+| `debugger` | Systematic hypothesis-driven bug investigation (read-only; can search the web for error messages and known issues) |
+| `perf-audit` | Runtime perf of the codebase or a branch diff: startup time, re-renders, N+1 queries, event-loop blocking, bundle size, memory, concurrency, with introduced/existing tags |
+| `doc-sync` | Audits docs against code and fixes documentation drift; in ship-mode gate mode it is report-only and scoped to the branch diff |
 | `agent-sync` | Audits every agent harness's instruction files (`AGENTS.md`, `.agents/rules/`, `CLAUDE.md`, `.claude/` rules, Gemini, Cursor, Copilot) against the codebase, reports where they contradict each other, and checks the `AGENTS.md` / `.agents/rules` setup (files that hide `AGENTS.md` from Claude Code, an unlinked `.claude/rules`, rules Antigravity drops) |
 | `cross-repo-audit` | Compares two related repos for contract breaks and doc conflicts |
 
@@ -61,8 +61,20 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > `finding-triage` agent, not the session that wrote the code, assigns
 > severities, merges duplicates, and separates introduced findings
 > (fixed before the PR) from existing ones (reported or filed).
-> A built-in skill your Claude Code version lacks is recorded `N/A`,
-> which keeps the PR's risk above LOW.
+> A built-in skill your Claude Code version lacks is recorded `N/A`
+> (missing-tool gap), which keeps the PR's risk above LOW and goes on
+> `Needs human review`. On a pure docs-only diff (excluding code,
+> scripts, build/CI/dependency files, `.mdx`, `.svg`, `CODEOWNERS`,
+> `.md` in a Docusaurus, VitePress or VuePress repo, symlinks and submodules,
+> harness/instruction files in any case, anything under a dot-folder,
+> and agent, skill, eval, and other prompt files; ship mode's Step 2
+> has the full boundary), ship mode still runs `code-reviewer`,
+> `doc-sync`, and repo Tests (when defined), and records inapplicable
+> gates (`Runtime verification`, `perf-audit`, `security-auditor`,
+> `/security-review`, `/code-review`, and `Tests` only when no test
+> command is defined) as `N/A — docs-only diff`, which is not a
+> verification gap and does not prevent LOW risk or trigger
+> `Needs human review`.
 
 ---
 
@@ -362,7 +374,11 @@ shows its source, not the page).
 6. Ship: when the feature is complete, "open a PR" — ship mode runs the
    quality gates once over the full branch diff (your repo's qa/verify
    skills, the code review, security, performance, and docs agents, and
-   the built-in `/code-review` and `/security-review` side by side),
+   the built-in `/code-review` and `/security-review` side by side; on a
+   pure docs-only diff, as bounded above, `code-reviewer`, `doc-sync`,
+   and repo Tests still run while inapplicable gates record
+   `N/A — docs-only diff` without raising risk or requiring human
+   review),
    has the `finding-triage` agent grade every reviewer's findings into
    one list, fixes the introduced findings it marks must fix or
    contained (at most two fix rounds, then one cleanup pass for LOW
@@ -449,7 +465,7 @@ claude-code-toolkit/
 │   │   ├── release-mode.md          # Release PR + post-merge closeout (read in release mode)
 │   │   └── scripts/
 │   │       ├── validate-triage.js   # finding-triage output invariant checker
-│   │       ├── ship-context.js      # gh pr create flags & diff inspector (/simplify, harness files, instruction files)
+│   │       ├── ship-context.js      # gh pr create flags & diff inspector (/simplify, gate scope, harness files, instruction files)
 │   │       └── commit-push-pr.test.js # Unit tests for commit-push-pr scripts
 │   ├── dev-tasks/
 │   │   ├── SKILL.md                 # Task-specific cross-session context

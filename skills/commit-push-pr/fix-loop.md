@@ -61,8 +61,29 @@ each round:
    `code-reviewer` and `security-auditor`, whether or not they raised
    one of those findings, so every fix commit gets a code read and a
    security read (a fix for a non-security finding can still open a
-   security hole). A gate that is neither is not re-run. Each re-run
-   still passes `<base>...HEAD` as its range and reference point (so an
+   security hole). While the full diff stays within Step 2's docs-only
+   gate scope, `code-reviewer`'s Security axis gives that security read
+   in place of `security-auditor`: skip `security-auditor` and
+   `Runtime verification` (and `Tests` if the repo defines none), and
+   pass `skip: Performance` to `code-reviewer`, but re-run
+   `security-auditor` too when a fixed finding is security-tagged.
+   Whether the diff is still docs-only is `diff-info`'s call, not
+   yours: re-run `ship-context.js diff-info --base <confirmed-base>`
+   after the round's fix commits. If it now reports `gate_scope: full`
+   (a fix touched a file outside the boundary, such as an `AGENTS.md`
+   fact), the branch has left docs-only scope for the rest of the run:
+   besides this round's re-runs, run every gate recorded
+   `N/A — docs-only diff` over `<base>...HEAD` (and `Tests` if it was
+   `N/A`), hand their reports to the re-triage as first runs, drop
+   them from `--na`, record their real verdicts in place of the `N/A`
+   rows, and use the full-scope rules from here on. A gate
+   that is neither is not re-run. On full-scope re-runs, when re-running
+   `code-reviewer`, pass `skip: Security, Performance` if `perf-audit`
+   is also re-running in this round, or `skip: Security` otherwise
+   (since `security-auditor` always re-runs, while `code-reviewer`'s
+   Performance axis still checks the fix when `perf-audit` does not).
+   Each re-run still passes `<base>...HEAD` as its range and reference
+   point (so an
    incomplete fix stays `introduced`, and `/code-review`'s range check
    holds); the fix commits' files and the flagged locations are its
    *focus*, not its range (`security-auditor` skips DAST and
@@ -104,11 +125,23 @@ ran, if any introduced LOW marked **contained** is still open:
    fix every one of them, each with the smallest change (in a harness
    file, facts only, as in a round's item 3), and commit atomically (e.g. `refactor(<scope>): …`, `test(<scope>): …`,
    `docs(<scope>): …`)
-2. Re-run Tests and runtime verification. If a test fails, revert the
-   cleanup commit that broke it
+2. Re-run Tests and runtime verification (while the diff is docs-only,
+   skip runtime verification, and Tests when the repo defines none, as
+   in Step 2). If a test fails, revert the cleanup commit that broke
+   it. While the branch was docs-only, re-run
+   `ship-context.js diff-info --base <confirmed-base>` too: if a cleanup
+   commit took it out of docs-only scope, revert that commit, since the
+   gates recorded `N/A — docs-only diff` would never read it; its LOW
+   goes back on the list with `cleanup fix not confirmed`
 3. **Closing review.** No commit ships unreviewed: dispatch
-   `code-reviewer` and `security-auditor` once more, each told to
-   review only what the cleanup commits changed
+   `code-reviewer` and `security-auditor` once more — passing
+   `skip: Security` to `code-reviewer` on a full-scope diff (since
+   `security-auditor` runs and `perf-audit` does not), or skipping
+   `security-auditor` and passing `skip: Performance` to
+   `code-reviewer` (its Security axis gives the security read) while the
+   branch diff including cleanup commits stays within Step 2's docs-only
+   gate scope — each told to review only what
+   the cleanup commits changed
    (`git diff <commit before the cleanup pass>..HEAD`) and to report
    only defects those changes introduce. Don't re-run the other gates
 4. Re-triage once more, with the cleanup commits and the closing

@@ -40,12 +40,16 @@ node <skill-dir>/scripts/ship-context.js diff-info --base <confirmed-base>
 ```
 
 Keep its output for Steps 1b and 2: it checks whether `/simplify` must
-run vs skip (with the skip reason), which root and nested
+run vs skip (with the skip reason), the Step 2 gate scope (`gate_scope`:
+`docs-only` vs `full`, plus the list of inapplicable gates when
+`docs-only`), which root and nested
 `AGENTS.md`/`CLAUDE.md` files cover the changed paths for Step 2 Tests,
 and changed harness files. If Step 3 lands any fix commits, re-run
-`diff-info --base <confirmed-base>` before Step 5 so the changed harness
-files list reflects the final `HEAD`. If `node` is unavailable, apply
-the rules below directly from `git diff --name-only --no-renames <base>...HEAD`.
+`diff-info --base <confirmed-base>` before Step 5 so both the gate scope
+and the changed harness files list reflect the final `HEAD`. If `node`
+is unavailable, decide `/simplify` by the rules below from
+`git diff --name-only --no-renames <base>...HEAD`, and use
+`gate_scope: full`: never classify a diff as docs-only by hand.
 
 Run the built-in `/simplify` before the gates, so cleanup (reuse,
 simplification, efficiency) lands before review rather than as review
@@ -105,6 +109,69 @@ Tell every spawned agent that it runs **unattended and report-only**:
 it must not ask the user anything (record the question as a gap in its
 report instead) and must not edit files — fixes happen in Step 3.
 
+**Diff-aware gate scoping (docs-only / non-code diffs):** use Step 1b's
+`ship-context.js diff-info` (`gate_scope: docs-only` vs `full`). When
+`node` is unavailable, use `gate_scope: full`: the boundary below is
+too fine to apply by hand. A diff qualifies for **docs-only gate
+scoping** only when it is non-empty and **every** changed file is a
+plain documentation, content, or media file (`.md`, `.txt`, `.rst`,
+`.adoc`, `.pdf`, raster images and `.ico` icons, video, fonts,
+`LICENSE*`, `NOTICE`, `AUTHORS`, `CHANGELOG`), **explicitly
+excluding**:
+
+- source or test code, scripts, and build, CI, or dependency files
+  (`CMakeLists.txt` in any case, any `.txt` with `requirements` or
+  `constraints` anywhere in its name or under a `requirements/`
+  folder, `runtime.txt`, `packages.txt`, `apt.txt`, `bindep.txt`,
+  `.github/workflows/*`, etc.);
+- `.mdx` (carries JSX and imports), `.svg` (can carry script), and
+  `CODEOWNERS` at any path (decides who must approve a change) — these
+  still skip `/simplify` but keep full gate scope;
+- any `.md` file when the branch has a `docusaurus.config.*`,
+  `.vitepress/config.*` or `.vuepress/config.*` at any depth, since
+  Docusaurus v3 compiles `.md` as MDX by default and VitePress and
+  VuePress compile it into Vue components (`diff-info` lists those
+  configs as `md_compiled_as_code`). Other tools that run markdown as
+  code, such as MyST-NB or MkDocs macros, aren't detected: in a repo
+  that uses one, treat a `.md` change as `gate_scope: full`;
+- a symlink or gitlink (submodule), whatever its name, since what it
+  points to is outside the diff;
+- harness and agent instruction files at any depth, matched in any case
+  (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`,
+  `GEMINI.md`, `AGENT.md`, `WARP.md`, `CRUSH.md`, `QWEN.md`,
+  `CONVENTIONS.md`, `.agents/`, `.claude/`, `.gemini/`, `.cursor/`,
+  `.cursorrules`, `.windsurfrules`, `.clinerules`,
+  `.github/copilot-instructions.md`, `.github/instructions/`, and lint
+  configs);
+- executable or agent-interpreted prompt, definition, and tool config
+  files, matched fail-closed: any file under a dot-folder at any depth
+  (`.claude-plugin/`, `.github/`, `.windsurf/`, `.kiro/`, `.roo/`,
+  `.continue/`, `.junie/`, …), any file under an `agent`, `skill`,
+  `command`, `prompt` or `eval` folder (singular or plural) or an
+  `output-styles` folder at any depth outside the top-level `docs/`
+  folder (so eval prompts and graders count), `SKILL.md` at any depth
+  in any case, any markdown or `.txt` file with `prompt` in its name
+  (`system-prompt.md`, `system_prompt.txt`), any `.txt` under a
+  `src`, `lib` or `app` folder at any depth (likely loaded at
+  runtime), and any `*.prompt.md`, `*.chatmode.md`,
+  `*.instructions.md`, or `*.agent.md` — files that tooling executes
+  or interprets as instructions stay in full review and security
+  scope, even when no harness yet reads that path.
+
+When the diff qualifies (`gate_scope: docs-only`):
+
+- **Still run:** `code-reviewer`, `doc-sync`, and **Tests** if the repo
+  defines a qa/test skill or agent, a test command in its instruction
+  files, or a package test script (e.g., doc/link checks or unit tests).
+- **Skip and record `N/A — docs-only diff`** (inapplicable surface, NOT a
+  verification gap): `Runtime verification`, `Code review (built-in)`
+  (`/code-review`), `Security` (`security-auditor`), `Security (built-in)`
+  (`/security-review`), `Performance` (`perf-audit`), and `Tests` **only**
+  when the repo defines no test command or qa skill at all.
+
+Any file outside that boundary puts the branch in **full** gate scope and
+runs all 8 gates below.
+
 1. **Tests** — If the target repo defines a qa/test skill or agent in its
    `.claude/` directory, run that. Otherwise run the test suite using the
    commands documented in the repo's instruction files: `AGENTS.md` and
@@ -117,21 +184,46 @@ report instead) and must not edit files — fixes happen in Step 3.
    available), and run every test command these files name: a nested
    command adds to the root one, never replaces it. When they name no
    test command, use the package scripts. If none of these exists,
-   record `NOT RUN`.
-2. **Runtime verification** — If the repo defines a verify skill or agent
-   in its `.claude/` directory, run that. Otherwise record `NOT RUN`.
+   record `N/A — docs-only diff` on a docs-only diff, or `NOT RUN` on a
+   full-scope diff.
+2. **Runtime verification** — On a docs-only diff, skip and record
+   `N/A — docs-only diff`. Otherwise, if the repo defines a verify skill
+   or agent in its `.claude/` directory, run that; if not, record
+   `NOT RUN`.
    Besides the verdict, keep the output it produced: the requests or
    commands it ran, their exit codes or status lines, and the response
    or output bodies. Step 5 (Open PR) passes this to `pr-description`
    for its Screenshots / Output section.
 3. **`code-reviewer` agent** — review the branch diff (pass
-   `<base>...HEAD`).
-4. **`security-auditor` agent** — security audit of the branch diff, in
-   gate mode (it records questions under Scanning Gaps).
-5. **`perf-audit` agent** — performance audit of the branch diff.
-6. **`doc-sync` agent** — report-only check of whether docs drifted from
-   the changes; it proposes edits but applies none.
-7. **Built-in `/code-review`** — invoke the skill with an **explicit
+   `<base>...HEAD`). Always runs, including on docs-only diffs. Skip
+   the axes a dedicated gate covers, keeping Subagents 1, 2, and 5:
+   pass `skip: Security, Performance` when both `security-auditor` and
+   `perf-audit` are running in parallel, `skip: Security` when only
+   `security-auditor` runs, and `skip: Performance` when only
+   `perf-audit` runs. On a docs-only diff pass only
+   `skip: Performance`: with `security-auditor` and `/security-review`
+   both `N/A — docs-only diff`, `code-reviewer`'s Security axis is the
+   diff's only security read (a README can still add a real key or
+   planted agent instructions). If `security-auditor` or `perf-audit`
+   ends `NOT RUN` after `code-reviewer` skipped its axis, that axis went
+   unreviewed: dispatch `code-reviewer` once more without skipping it
+   (still skipping the axis whose gate did run), hand its findings to
+   triage with the rest, and keep the gate's row `NOT RUN`.
+4. **`security-auditor` agent** — on a docs-only diff, skip and record
+   `N/A — docs-only diff`. Otherwise, security audit of the branch diff
+   (pass `<base>...HEAD`), in gate mode (it records questions under
+   Scanning Gaps).
+5. **`perf-audit` agent** — on a docs-only diff, skip and record
+   `N/A — docs-only diff`. Otherwise, performance audit of the branch
+   diff (pass `<base>...HEAD`), in gate mode (report-only, unattended;
+   it records questions and missing profilers under Audit Gaps).
+6. **`doc-sync` agent** — report-only check, in gate mode, of whether
+   docs and instruction-file factual claims drifted from the branch
+   changes (pass `<base>...HEAD` and the changed files list from
+   `git diff --name-only <base>...HEAD`); it proposes edits but applies
+   none. Always runs, including on docs-only diffs.
+7. **Built-in `/code-review`** — on a docs-only diff, skip and record
+   `N/A — docs-only diff`. Otherwise, invoke the skill with an **explicit
    effort level and target**: `high` and the range `<base>...HEAD` (or
    the current feature branch's name, if the skill only takes a branch —
    never the base branch's name, which reviews the base itself). Never
@@ -145,7 +237,8 @@ report instead) and must not edit files — fixes happen in Step 3.
    runs in the cloud and is billed to the user, so only the user
    triggers it. Don't pass `--fix` (fixes go through Step 3) or
    `--comment` (no PR exists yet).
-8. **Built-in `/security-review`** — run it through a
+8. **Built-in `/security-review`** — on a docs-only diff, skip and record
+   `N/A — docs-only diff`. Otherwise, run it through a
    `general-purpose` subagent: tell the subagent to invoke the
    `/security-review` skill and return its report verbatim. Don't
    invoke the skill in your own session: its instructions make the
@@ -165,22 +258,32 @@ A built-in skill's report is a gate result, not your reply. When
 the same turn (the remaining gates, then Step 2b onwards); never end
 the turn on a gate's report.
 
-Agents and built-in skills run side by side, never one instead of the
-other: side-by-side runs showed each catches defects the other misses.
-The agents bring installed tooling, existing-code coverage, performance,
-docs, test coverage, and the rules folders; `/code-review` traces callers
-and audits removed behavior; `/security-review` confirms every finding
-with a strict false-positive check. Step 2b merges them into one verdict.
+On full-scope diffs, agents and built-in skills run side by side, never
+one instead of the other: side-by-side runs showed each catches defects
+the other misses. The agents bring installed tooling, existing-code
+coverage, performance, docs, test coverage, and the rules folders;
+`/code-review` traces callers and audits removed behavior;
+`/security-review` confirms every finding with a strict false-positive
+check. Step 2b merges them into one verdict.
 
-If a built-in skill isn't available in the running Claude Code version
-(not in the available skills list, or the Skill tool can't invoke it),
-record it as **`N/A`**. `N/A` is a verification gap and raises the risk
-level — a PR with an `N/A` gate is never LOW (see the `pr-description`
-floors).
+Keep the two kinds of `N/A` distinct:
+
+- **Missing-tool `N/A`** — on a full-scope diff, if a built-in skill isn't
+  available in the running Claude Code version (not in the available
+  skills list, or the Skill tool can't invoke it), record it as **`N/A`**
+  (or `N/A (unavailable)`). Missing-tool `N/A` is a verification gap: it
+  raises the risk level (never LOW; see the `pr-description` floors) and
+  goes on `Needs human review`.
+- **Inapplicable-surface `N/A — docs-only diff`** — on a docs-only diff,
+  the skipped gates above record **`N/A — docs-only diff`**. This is not
+  a verification gap: it does not raise the risk level and does not
+  trigger `Needs human review`, so a clean two-way docs-only PR can reach
+  `Risk Level: LOW` and `Needs human review: nothing beyond a normal review`.
 
 Capture each gate's outcome verbatim enough to normalize later. Do not
-skip gates in ship mode; a gate that is available but didn't run (or
-errored) is recorded as `NOT RUN`, which raises the risk level.
+skip applicable gates in ship mode; a gate that is applicable and
+available but didn't run (or errored) is recorded as `NOT RUN`, which
+raises the risk level.
 
 ## Step 2b: Triage — dispatch `finding-triage`
 
@@ -233,13 +336,22 @@ yourself instead.
    skill's directory (write the triage report to a temp file or pipe via
    `--triage-file -`). Pass `--not-run` only for gates recorded `NOT RUN`
    because they never ran — never for gates marked `NOT RUN` only because
-   triage failed, and omit any gate that a fix round re-ran. Pass `--na`
-   for built-in gates recorded `N/A`, `--code-review-candidates <n>` when
-   `/code-review` reported candidates, and `--re-triage` on re-triages:
+   triage failed. Pass `--na` for gates recorded `N/A` — unavailable
+   built-in gates or, on a docs-only diff, inapplicable reviewing gates
+   recorded `N/A — docs-only diff` (`Code review (built-in)`, `Security`,
+   `Security (built-in)`, `Performance`; the validator rejects
+   `N/A — docs-only diff` on any gate not passed in `--na`). For both
+   `--not-run` and `--na`, omit any gate a fix round re-ran: it has a
+   fresh report now, and the validator rejects a real verdict on a gate
+   passed in either list (so on a docs-only diff, drop `Security` from
+   `--na` once a security-tagged fix re-ran `security-auditor`). Pass
+   `--code-review-candidates <n>` when `/code-review` reported
+   candidates, and `--re-triage` on re-triages:
 
    ```bash
    node <skill-dir>/scripts/validate-triage.js --triage-file <triage-file> \
-     [--not-run "Security (built-in),Performance"] [--na "Code review (built-in)"] \
+     [--not-run "Security (built-in),Performance"] \
+     [--na "Code review (built-in),Security,Security (built-in),Performance"] \
      [--code-review-candidates <n>] [--re-triage]
    ```
 
@@ -272,7 +384,9 @@ yourself instead.
      toward the two);
    - every Gate verdicts row is at least the highest severity of the
      introduced findings that name its gate (a `(finding-triage)`
-     finding names the Security gate), and a gate you recorded `N/A`,
+     finding names the Security gate, overriding `N/A — docs-only diff`
+     if steering text was found in a doc file), and a gate you recorded
+     `N/A` (missing-tool `N/A` or inapplicable `N/A — docs-only diff`),
      or `NOT RUN` because it never ran (not because triage failed),
      keeps that verdict unless a fix round re-ran it.
 
@@ -542,7 +656,10 @@ PR can't be opened and the description is only drafted:
      what a person must look at before merging, most serious first:
      every unresolved introduced MEDIUM or higher, every
      `awaiting author decision`, a one-way door from the list in
-     `pr-description`'s Rules of evidence (with what makes it one), each review or test gate that is `NOT RUN` or `N/A`,
+     `pr-description`'s Rules of evidence (with what makes it one), each
+     review or test gate that is `NOT RUN` or missing-tool `N/A`
+     (unavailable built-in skill — do **not** list inapplicable-surface
+     `N/A — docs-only diff` rows),
      any fix the loop made that changed behavior beyond the request,
      and every harness file the diff changes, named with what changed
      and marked `(fix loop)` when a fix made the change. Harness files
@@ -698,7 +815,7 @@ place of a label.
 **Branch:** <branch> → <base>
 **Risk:** <level> (<one-line justification>)
 **Decisions needed:** <questions for the user, or none>
-**Gates:** ran clean: <names>; fixed then clean: <names>; still have issues: <names (severity)>; not run: <names (why)>; N/A: <names>
+**Gates:** ran clean: <names>; fixed then clean: <names>; still have issues: <names (severity)>; not run: <names (why)>; N/A: <names (why)>
 **Simplify:** <outcome>
 **Fix rounds:** <0, 1, or 2; more only when the user asked for another round>
 **Cleanup pass:** <n LOW findings fixed, or none>
@@ -732,7 +849,11 @@ What each line holds:
   hard stop, each `awaiting author decision`, and everything on the
   PR's Needs human review line.
 - **Gates** — every row of the PR risk table, named exactly once under
-  its final result; write "none" for an empty group.
+  its final result; write "none" for an empty group. Under `N/A`, say
+  why — distinguish missing-tool `N/A` (e.g. `Code review (built-in)
+  (unavailable)`) from inapplicable-surface `N/A` (e.g. `Runtime
+  verification, Code review (built-in), Security, Security (built-in),
+  Performance (docs-only diff)`).
 - **Simplify** — `Ran — <n> commits`, `Ran — no changes`,
   `Skipped — <reason>`, or `N/A`. The same outcome as the PR's
   Simplify pre-pass line, which names the commit subjects where this

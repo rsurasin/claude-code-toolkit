@@ -281,7 +281,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
         <div class="gate-group"><span class="label">Toolkit agents</span><span class="chip">code-reviewer</span><span class="chip">security-auditor</span><span class="chip">perf-audit</span><span class="chip">doc-sync (gate mode)</span></div>
         <div class="gate-group"><span class="label">Built into Claude Code</span><span class="chip">/code-review</span><span class="chip">/security-review</span></div>
       </div>
-      <p>Agents and built-ins run side by side: each catches what the other misses. A gate that can't run is <code>NOT RUN</code>; a missing built-in is <code>N/A</code>. Both keep the PR above LOW.</p></div></li>
+      <p>Agents and built-ins run side by side: each catches what the other misses. A gate that can't run is <code>NOT RUN</code>; a missing built-in is <code>N/A</code> (missing-tool gap). Both keep the PR above LOW and go on <code>Needs human review</code>. On a pure docs-only diff (excluding code, scripts, build/CI/dependency files, <code>.mdx</code>, <code>.svg</code>, <code>CODEOWNERS</code>, <code>.md</code> in a Docusaurus, VitePress or VuePress repo, symlinks and submodules, harness/instruction files, dot-folders, and agent, skill, eval and other prompt files; ship mode's Step 2 has the full boundary), <code>code-reviewer</code>, <code>doc-sync</code>, and repo Tests (when defined) still run while inapplicable gates (<code>Runtime verification</code>, <code>perf-audit</code>, <code>security-auditor</code>, <code>/security-review</code>, <code>/code-review</code>, and <code>Tests</code> only when no test command exists) record <code>N/A — docs-only diff</code>, which is not a gap and does not prevent LOW.</p></div></li>
     <li><span class="id">2b</span><div class="body"><h3>Triage by <code>finding-triage</code></h3><p>A separate agent with no stake in the code grades every raw finding: one severity scale, duplicates merged, <em>introduced</em> vs <em>existing</em>, and a <em>contained</em> call measured against the issue. Ship mode applies its list as written and never triages inline.</p></div></li>
     <li><span class="id">3</span><div class="body"><h3>Fix loop</h3><p>Introduced findings are fixed before the PR opens, in at most two rounds plus one cleanup pass (below). Existing findings are reported or filed, never blocking.</p></div></li>
     <li><span class="id">4</span><div class="body"><h3>Push</h3><p>Never a force push. A divergence is reported, not overwritten.</p></div></li>
@@ -382,9 +382,10 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
     <div>
       <h3>What a round re-runs</h3>
       <ul class="tight">
-        <li>Tests and runtime verification</li>
+        <li>Tests and runtime verification (on a pure docs-only diff, runtime verification is skipped, and Tests too when no test command exists; the cleanup pass does the same)</li>
         <li>The gates that raised the fixed findings</li>
-        <li>Always <code>code-reviewer</code> and <code>security-auditor</code>, so every fix commit gets a code read and a security read</li>
+        <li>Always <code>code-reviewer</code> and <code>security-auditor</code>, so every fix commit gets a code read and a security read (on a pure docs-only diff, <code>code-reviewer</code>'s Security axis gives the security read unless a fixed finding is security-tagged)</li>
+        <li>If a fix takes the diff out of docs-only scope, every gate recorded <code>N/A — docs-only diff</code> as well; a cleanup commit that does so is reverted instead</li>
         <li>Then <code>finding-triage</code> again, grading the fixes as cold as the original code</li>
       </ul>
     </div>
@@ -418,9 +419,9 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
     <div>
       <h3>Risk level on the PR</h3>
       <ul class="tight">
-        <li><span class="pill pass">LOW</span> two-way door and every gate ran clean</li>
-        <li><span class="pill med">MEDIUM</span> a minor gap (docs, perf, runtime, one of two review rows) or only listed LOWs</li>
-        <li><span class="pill high">HIGH</span> one-way door, tests or <code>security-auditor</code> not run, neither code-review gate run, or unresolved MEDIUM/HIGH, labeled <em>unverified</em>, <em>findings</em> or both</li>
+        <li><span class="pill pass">LOW</span> two-way door and every applicable gate ran clean (on a pure docs-only diff, inapplicable <code>N/A — docs-only diff</code> rows do not prevent LOW)</li>
+        <li><span class="pill med">MEDIUM</span> a minor verification gap (<code>NOT RUN</code> or missing-tool <code>N/A</code> on docs, perf, runtime, or one of two review rows) or only listed LOWs</li>
+        <li><span class="pill high">HIGH</span> one-way door, tests or <code>security-auditor</code> <code>NOT RUN</code>, neither code-review gate run, or unresolved MEDIUM/HIGH, labeled <em>unverified</em>, <em>findings</em> or both</li>
         <li><span class="pill crit">CRITICAL</span> one-way door with gaps or findings, an introduced CRITICAL, a serious performance regression, failing tests, or gates skipped at the author's request</li>
       </ul>
     </div>
@@ -489,10 +490,10 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
         <dt>code-reviewer</dt><dd>Multi-axis branch review with severities and introduced/existing tags</dd>
         <dt>security-auditor</dt><dd>Security audit plus the scanners you have installed</dd>
         <dt>finding-triage</dt><dd>Grades every gate's findings cold; dispatched by ship and release mode</dd>
-        <dt>perf-audit</dt><dd>Startup, rendering, queries, bundle size, memory, concurrency</dd>
+        <dt>perf-audit</dt><dd>Startup, rendering, queries, event-loop blocking, bundle size, memory, concurrency; scoped to the branch diff in ship mode</dd>
         <dt>doc-sync</dt><dd>Docs against code; report-only in gate mode</dd>
         <dt>agent-sync</dt><dd>Every harness's instruction files against the code</dd>
-        <dt>debugger</dt><dd>Hypothesis-driven investigation, read-only</dd>
+        <dt>debugger</dt><dd>Hypothesis-driven investigation, read-only; can search the web for error messages and known issues</dd>
         <dt>cross-repo-audit</dt><dd>Contract and doc drift between two repos</dd>
       </dl>
     </div>

@@ -172,25 +172,81 @@ const REQUIRED_SECTIONS = [
   'Checklist',
 ];
 
+// Non-code extensions/basenames matching ship-context.js (checked by sync test)
+const NON_CODE_EXTS = new Set([
+  '.md',
+  '.mdx',
+  '.txt',
+  '.rst',
+  '.adoc',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.svg',
+  '.webp',
+  '.ico',
+  '.pdf',
+  '.mp4',
+  '.mov',
+  '.webm',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.eot',
+  '.otf',
+]);
+
+const NON_CODE_BASENAMES = new Set([
+  'LICENSE',
+  'LICENSE.txt',
+  'LICENSE.md',
+  'NOTICE',
+  'AUTHORS',
+  'CHANGELOG',
+  'CODEOWNERS',
+]);
+
+// Non-code for the /simplify skip but never docs-only for gate scoping: MDX
+// carries JSX and imports, SVG can carry script, and CODEOWNERS decides who
+// must approve a change.
+const DOCS_ONLY_EXCLUDED_EXTS = new Set(['.mdx', '.svg']);
+const DOCS_ONLY_EXCLUDED_BASENAMES = new Set(['CODEOWNERS']);
+
+// Agent instruction file names, in lower case (isHarnessFile compares in
+// lower case). AGENT.md is read by Amp and Zed, CONVENTIONS.md by Aider.
+const HARNESS_BASENAMES = new Set([
+  'agents.md',
+  'agents.override.md',
+  'agent.md',
+  'claude.md',
+  'claude.local.md',
+  'gemini.md',
+  'warp.md',
+  'crush.md',
+  'qwen.md',
+  'conventions.md',
+  '.cursorrules',
+  '.windsurfrules',
+  '.clinerules',
+]);
+
+// A symlink (120000) or gitlink (160000) is never docs-only, whatever its
+// name: its target is outside the reviewed text.
+const NON_DOCS_MODES = new Set(['120000', '160000']);
+
 /**
  * Determine whether a repo-relative file path is a harness file per
  * pr-description / ship-mode Step 5.
  */
 function isHarnessFile(relPath) {
-  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  // Compared in lower case: a case-insensitive filesystem (macOS, Windows,
+  // WSL under /mnt) loads claude.md or AGENTS.MD as the instruction file.
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
   const base = path.posix.basename(norm);
 
   // Agent instruction files at any depth
-  if (
-    base === 'AGENTS.md' ||
-    base === 'AGENTS.override.md' ||
-    base === 'CLAUDE.md' ||
-    base === 'CLAUDE.local.md' ||
-    base === 'GEMINI.md' ||
-    base === '.cursorrules' ||
-    base === '.windsurfrules' ||
-    base === '.clinerules'
-  ) {
+  if (HARNESS_BASENAMES.has(base)) {
     return true;
   }
 
@@ -247,6 +303,150 @@ function isHarnessFile(relPath) {
   }
 
   return false;
+}
+
+// Fails closed: a file that may instruct an agent or configure a tool is
+// never docs-only, even when no harness yet reads that path.
+function isAgentOrSkillPrompt(relPath) {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  const base = path.posix.basename(norm);
+  const dirs = norm.split('/').slice(0, -1);
+
+  // Skill definitions at any depth, in any case
+  if (base.toLowerCase() === 'skill.md') {
+    return true;
+  }
+
+  // Prompt, chat mode, instructions, and agent files by suffix, and any
+  // markdown or text file with "prompt" in its name (system-prompt.md,
+  // system_prompt.txt)
+  if (
+    /\.(?:prompt|chatmode|instructions|agent)\.mdx?$/i.test(base) ||
+    /prompt[^/]*\.(?:mdx?|txt)$/i.test(base)
+  ) {
+    return true;
+  }
+
+  // A .txt file under a source folder at any depth is likely loaded at
+  // runtime (a prompt or template), so it is reviewed as code
+  if (
+    /\.txt$/i.test(base) &&
+    dirs.some((dir) => /^(?:src|lib|app)$/i.test(dir))
+  ) {
+    return true;
+  }
+
+  // Anything under a dot-directory at any depth (.claude-plugin/, .github/,
+  // .windsurf/, .kiro/, .roo/, .continue/, .junie/, ...)
+  if (dirs.some((dir) => dir.startsWith('.'))) {
+    return true;
+  }
+
+  // Agent, skill, command, prompt, eval, and output style dirs at any depth,
+  // singular or plural, except under a top-level docs/ dir
+  if (
+    dirs[0] !== 'docs' &&
+    dirs.some((dir) =>
+      /^(?:agents?|skills?|commands?|prompts?|evals?|output-styles)$/i.test(dir)
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function isNonCodeFile(relPath) {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  const base = path.posix.basename(norm);
+  // Build/CI/dependency manifests are code even if yaml/json/txt
+  if (norm.startsWith('.github/workflows/')) return false;
+  if (
+    base.toLowerCase() === 'cmakelists.txt' ||
+    /(?:requirements|constraints)[^/]*\.txt$/i.test(base) ||
+    /(?:^|\/)requirements\/(?:.+\/)?[^/]+\.txt$/i.test(norm) ||
+    /^(?:runtime|packages|apt|bindep)\.txt$/i.test(base)
+  ) {
+    return false;
+  }
+  if (
+    NON_CODE_BASENAMES.has(base) ||
+    /^LICENSE(?:-[A-Za-z0-9_-]+(?:\.\d+)*)?(?:\.(?:txt|md|rst|adoc))?$/i.test(base)
+  ) {
+    return true;
+  }
+  const ext = path.posix.extname(base).toLowerCase();
+  return NON_CODE_EXTS.has(ext);
+}
+
+function isDocsOnlyFile(relPath) {
+  const base = path.posix.basename(relPath.replace(/\\/g, '/'));
+  const ext = path.posix.extname(base).toLowerCase();
+  return (
+    isNonCodeFile(relPath) &&
+    !DOCS_ONLY_EXCLUDED_EXTS.has(ext) &&
+    !DOCS_ONLY_EXCLUDED_BASENAMES.has(base) &&
+    !isHarnessFile(relPath) &&
+    !isAgentOrSkillPrompt(relPath)
+  );
+}
+
+/**
+ * Parse `git diff --raw --no-renames -z` output into { path, srcMode, dstMode }.
+ */
+function parseRawDiff(out) {
+  const fields = String(out).split('\0');
+  const entries = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const meta = fields[i];
+    if (!meta.startsWith(':')) break;
+    const [srcMode, dstMode] = meta.slice(1).split(' ');
+    entries.push({ path: fields[i + 1], srcMode, dstMode });
+  }
+  return entries;
+}
+
+function isDocsOnlyEntry(entry) {
+  return (
+    !NON_DOCS_MODES.has(entry.srcMode) &&
+    !NON_DOCS_MODES.has(entry.dstMode) &&
+    isDocsOnlyFile(entry.path)
+  );
+}
+
+// Site generators that run .md as code: Docusaurus v3 compiles it as MDX
+// (JSX and imports) by default, and VitePress and VuePress compile it into
+// Vue components (<script setup>, components, template expressions). In a
+// repo with one of their configs, at any depth, no .md file is docs-only.
+// Matched against the full path, since the VitePress and VuePress configs
+// are named by their folder.
+const MD_AS_CODE_CONFIG_RE =
+  /(?:^|\/)(?:(?:docusaurus\.config|\.vitepress\/config(?:\/index)?|\.vuepress\/config)\.(?:js|cjs|mjs|ts|cts|mts)|\.vuepress\/config\.(?:ya?ml|toml))$/i;
+
+/**
+ * List the configs at <ref> that make .md compile as code (MDX or Vue).
+ */
+function findMdAsCodeConfigs(repoDir, ref) {
+  const out = execFileSync(
+    'git',
+    ['ls-tree', '-r', '--name-only', '-z', '--end-of-options', ref],
+    {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 256 * 1024 * 1024,
+    }
+  );
+  return out
+    .split('\0')
+    .filter((p) => p && MD_AS_CODE_CONFIG_RE.test(p));
+}
+
+function isDocsOnlyDiff(entries, mdAsCode) {
+  return (
+    entries.length > 0 &&
+    entries.every((e) => isDocsOnlyEntry(e) && !(mdAsCode && /\.md$/i.test(e.path)))
+  );
 }
 
 /**
@@ -811,7 +1011,9 @@ function extractNeedsHumanReview(markdown) {
 function formatNormalizedGateResult(raw, dim) {
   const parsed = parseResult(raw, dim);
   if (!parsed.valid) return 'invalid';
-  return parsed.status === 'ISSUES' ? `ISSUES (${parsed.severity})` : parsed.status;
+  if (parsed.status === 'ISSUES') return `ISSUES (${parsed.severity})`;
+  if (parsed.status === 'N/A' && parsed.inapplicable) return 'N/A — docs-only diff';
+  return parsed.status;
 }
 
 function mentionsHarnessFile(text, filePath) {
@@ -823,27 +1025,45 @@ function mentionsHarnessFile(text, filePath) {
 }
 
 /**
- * Get changed harness files from git diff <base>...<head>.
+ * Get changed files from git diff <base>...<head>.
  */
-function getChangedHarnessFiles(repoDir, baseBranch, headRef = 'HEAD') {
+function getChangedFiles(repoDir, baseBranch, headRef = 'HEAD') {
+  return getChangedEntries(repoDir, baseBranch, headRef).map((e) => e.path);
+}
+
+/**
+ * Get changed files with their modes ({ path, srcMode, dstMode }) from git
+ * diff <base>...<head>.
+ */
+function getChangedEntries(repoDir, baseBranch, headRef = 'HEAD') {
   if (!baseBranch) return [];
   const targetHead = headRef || 'HEAD';
   const out = execFileSync(
     'git',
     [
       'diff',
-      '--name-only',
+      '--raw',
       '--no-renames',
       '-z',
       '--end-of-options',
       `${baseBranch}...${targetHead}`,
     ],
-    { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // The default 1 MiB overflows (ENOBUFS) at about 14k changed files
+      maxBuffer: 256 * 1024 * 1024,
+    }
   );
-  return out
-    .split('\0')
-    .filter(Boolean)
-    .filter(isHarnessFile);
+  return parseRawDiff(out);
+}
+
+/**
+ * Get changed harness files from git diff <base>...<head>.
+ */
+function getChangedHarnessFiles(repoDir, baseBranch, headRef = 'HEAD') {
+  return getChangedFiles(repoDir, baseBranch, headRef).filter(isHarnessFile);
 }
 
 /**
@@ -996,7 +1216,7 @@ function checkPrBody(markdown, options = {}) {
     for (const dim of DIMENSIONS) {
       const parsed = parseResult(riskParsed.gates[dim] || '', dim);
       if (!parsed.valid) continue;
-      if (parsed.status === 'NOT RUN' || parsed.status === 'N/A') {
+      if (parsed.status === 'NOT RUN' || (parsed.status === 'N/A' && !parsed.inapplicable)) {
         needsHumanReasons.push(`gate "${dim}" is ${parsed.status}`);
       } else if (dim === 'Tests' && parsed.status === 'ISSUES') {
         needsHumanReasons.push(`Tests gate is ISSUES (${parsed.severity})`);
@@ -1033,7 +1253,20 @@ function checkPrBody(markdown, options = {}) {
     needsHumanReasons.push('existing critical security issue');
   }
 
-  // Changed harness files check (when --base is supplied)
+  // An inapplicable N/A row is only as good as the diff behind it, so it
+  // needs --base to check the diff is docs-only.
+  if (!options.baseBranch) {
+    for (const dim of DIMENSIONS) {
+      const parsed = parseResult(riskParsed.gates[dim] || '', dim);
+      if (parsed.valid && parsed.status === 'N/A' && parsed.inapplicable) {
+        errors.push(
+          `Gate "${dim}" uses inapplicable N/A (docs-only/non-code diff): pass --base to verify docs-only scope`
+        );
+      }
+    }
+  }
+
+  // Changed harness files & docs-only gate scope check (when --base is supplied)
   let changedHarnessFiles = [];
   if (options.baseBranch) {
     if (!repoDir) {
@@ -1041,14 +1274,30 @@ function checkPrBody(markdown, options = {}) {
         `Could not diff against base "${options.baseBranch}": repository directory is unavailable`
       );
     } else {
+      let changedEntries = null;
       try {
-        changedHarnessFiles = getChangedHarnessFiles(
+        changedEntries = getChangedEntries(
           repoDir,
           options.baseBranch,
           options.headRef
         );
       } catch (err) {
         errors.push(`Could not diff against base "${options.baseBranch}": ${err.message}`);
+      }
+      if (changedEntries !== null) {
+        changedHarnessFiles = changedEntries.map((e) => e.path).filter(isHarnessFile);
+        const mdAsCode =
+          findMdAsCodeConfigs(repoDir, options.headRef || 'HEAD').length > 0;
+        if (!isDocsOnlyDiff(changedEntries, mdAsCode)) {
+          for (const dim of DIMENSIONS) {
+            const parsed = parseResult(riskParsed.gates[dim] || '', dim);
+            if (parsed.valid && parsed.status === 'N/A' && parsed.inapplicable) {
+              errors.push(
+                `Gate "${dim}" cannot use inapplicable N/A (docs-only/non-code diff): diff against "${options.baseBranch}" is not a docs-only diff`
+              );
+            }
+          }
+        }
       }
     }
     for (const hf of changedHarnessFiles) {
@@ -1195,7 +1444,21 @@ module.exports = {
   SOURCE_TO_GATE,
   REVIEWING_GATES,
   SECURITY_SOURCES,
+  NON_CODE_EXTS,
+  NON_CODE_BASENAMES,
+  DOCS_ONLY_EXCLUDED_EXTS,
+  DOCS_ONLY_EXCLUDED_BASENAMES,
+  HARNESS_BASENAMES,
+  NON_DOCS_MODES,
   isHarnessFile,
+  isAgentOrSkillPrompt,
+  isNonCodeFile,
+  isDocsOnlyFile,
+  parseRawDiff,
+  isDocsOnlyEntry,
+  MD_AS_CODE_CONFIG_RE,
+  findMdAsCodeConfigs,
+  isDocsOnlyDiff,
   resolveRepoRoot,
   findEnvFiles,
   extractEnvSecrets,

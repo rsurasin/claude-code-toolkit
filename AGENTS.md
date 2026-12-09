@@ -36,7 +36,8 @@ consistent.
   - `skills/commit-push-pr/scripts/validate-triage.js` and
     `ship-context.js` (triage output invariant checks, `gh pr create`
     flag computation, `<base>...HEAD` diff inspection for `/simplify`,
-    harness files, and nested `AGENTS.md`/`CLAUDE.md`)
+    gate scope (docs-only or full), harness files, and nested
+    `AGENTS.md`/`CLAUDE.md`)
   - `skills/commit-message/scripts/check-commit-msg.js` (Conventional
     Commits, dev-tasks separation, and staged-file hygiene)
   - `skills/dev-tasks/scripts/dev-tasks.js` (folder status/release-step
@@ -80,12 +81,14 @@ drift easily.
   ecosystem-guessing agents.
 - **Gates run at the PR boundary, not per commit.** `commit-push-pr` is
   two-mode: commit mode (fast, atomic, gate-free) and ship mode (all gates
-  once over the full branch diff, findings fixed before the PR opens).
+  once over the full branch diff, findings fixed before the PR opens; a
+  pure docs-only diff skips the gates with nothing to review).
 - **The fix loop is bounded and never hides a serious finding.**
   `fix-loop.md` allows at most two fix rounds (which re-run the
   reviewers) and then one cleanup pass for LOW findings. A closing
-  review by `code-reviewer` and `security-auditor` reads only the
-  cleanup commits and can only revert one, never start more fixing, so
+  review by `code-reviewer` and `security-auditor` (on a pure docs-only
+  diff, `code-reviewer`'s Security axis in place of `security-auditor`)
+  reads only the cleanup commits and can only revert one, never start more fixing, so
   no commit ships unreviewed and the loop still ends. Unbounded rounds
   did not converge: every fix raised new minor findings. LOW findings
   are still fixed, not just listed. A MEDIUM that asks for behavior
@@ -180,9 +183,16 @@ drift easily.
   coverage, and the rules folders (`.agents/rules/` and `.claude/rules/`);
   `/code-review` traces callers and
   audits removed behavior; `/security-review` filters false positives
-  hard. Don't drop either side as redundant. A built-in skill missing
-  from the running Claude Code version is `N/A`, which raises the risk
-  level (never LOW). Never auto-run `/code-review ultra` — it is
+  hard. Don't drop either side as redundant. The one exception is a
+  pure docs-only diff (`ship-context.js diff-info` reports
+  `gate_scope: docs-only`: plain docs and media only, no code, config,
+  harness file, or agent, skill or eval prompt). There the gates with
+  nothing to review (Runtime verification, `/code-review`,
+  `security-auditor`, `/security-review`, `perf-audit`) record
+  `N/A — docs-only diff` and don't run, which doesn't raise the risk
+  level. `code-reviewer`, `doc-sync` and Tests still run. That differs
+  from a built-in skill missing from the running Claude Code version,
+  which is `N/A` and raises the risk level (never LOW). Never auto-run `/code-review ultra` — it is
   user-triggered and billed.
 - **Sharpen is proactive but consent-gated.** The skill fires on
   agent- or user-detected mistakes and inefficiencies, but never modifies
