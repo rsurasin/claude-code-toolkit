@@ -1048,7 +1048,13 @@ function getChangedEntries(repoDir, baseBranch, headRef = 'HEAD') {
       '--end-of-options',
       `${baseBranch}...${targetHead}`,
     ],
-    { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // The default 1 MiB overflows (ENOBUFS) at about 14k changed files
+      maxBuffer: 256 * 1024 * 1024,
+    }
   );
   return parseRawDiff(out);
 }

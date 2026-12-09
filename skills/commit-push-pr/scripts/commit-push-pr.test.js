@@ -1080,6 +1080,39 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
   }
 });
 
+test('inspectDiff and checkPrBody --base: read a diff larger than the default 1 MiB buffer', () => {
+  const { checkPrBody } = require(path.join(__dirname, '..', '..', 'pr-description', 'scripts', 'check-pr-body'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-ctx-big-'));
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    git(['commit', '--allow-empty', '-m', 'init']);
+    git(['checkout', '-b', 'docs/big']);
+    // About 1.3 MB of `git diff --raw -z` output: 12,000 entries of ~108 bytes
+    const dir = 'docs/a-fairly-long-directory-name-to-pad-each-raw-diff-entry';
+    fs.mkdirSync(path.join(tmp, dir), { recursive: true });
+    for (let i = 0; i < 12000; i++) {
+      fs.writeFileSync(path.join(tmp, dir, `page-${String(i).padStart(5, '0')}.md`), '');
+    }
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'docs: add pages']);
+
+    const info = inspectDiff(tmp, 'main');
+    assert.equal(info.changedFiles.length, 12000);
+    assert.equal(info.gateScope, 'docs-only');
+
+    const res = checkPrBody('## Summary\nDocs.\n', { repoDir: tmp, baseBranch: 'main' });
+    assert.ok(
+      !res.errors.some((e) => /Could not diff/.test(e)),
+      `unexpected diff error: ${res.errors.join('; ')}`
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('MD_AS_CODE_CONFIG_RE: matches Docusaurus, VitePress and VuePress configs at any depth, by full path', () => {
   const { MD_AS_CODE_CONFIG_RE } = require('./ship-context');
   for (const p of [

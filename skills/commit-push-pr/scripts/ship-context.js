@@ -423,7 +423,13 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
       '--end-of-options',
       `${baseBranch}...${targetHead}`,
     ],
-    { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // The default 1 MiB overflows (ENOBUFS) at about 14k changed files
+      maxBuffer: 256 * 1024 * 1024,
+    }
   );
   const entries = parseRawDiff(out);
   const changedFiles = entries.map((e) => e.path);
