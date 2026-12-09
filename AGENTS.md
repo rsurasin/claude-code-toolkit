@@ -10,9 +10,8 @@ It ships markdown component definitions, two JSON manifests, and small
 zero-dependency Node.js helper scripts bundled inside skills
 (`skills/<name>/scripts/*.js`) for deterministic validation and bookkeeping.
 There is no build step or third-party dependency tree; verification means
-running the script unit tests (`node --test 'skills/*/scripts/*.test.js'`),
-checking that the JSON manifests parse, and keeping the markdown internally
-consistent.
+running the repo consistency check (`node scripts/check-repo.js`) and the
+script unit tests (`node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`).
 
 ## Structure and How Components Relate
 
@@ -46,7 +45,15 @@ consistent.
   (`<skill-dir>/scripts/<name>.js`) rather than relying on Claude-only
   environment variables, so they work across plugin install caches and
   other harnesses (Antigravity, pi). Run all unit tests with:
-  `node --test 'skills/*/scripts/*.test.js'`.
+  `node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`.
+- `scripts/check-repo.js` (and `scripts/check-repo.test.js`) — fast,
+  zero-dependency repo consistency check verifying `.claude-plugin/`
+  manifests (JSON validity, version sync, `"source": "./"`), component
+  YAML frontmatter (`agents/*.md`, `skills/*/SKILL.md`), eval case
+  frontmatter and `evals/README.md` table parity, `README.md` component
+  roster and directory tree, and the verbatim Severity Scale across
+  `skills/pr-description/SKILL.md`, `agents/code-reviewer.md`, and
+  `agents/finding-triage.md`. Run with `node scripts/check-repo.js`.
 - `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` — the
   plugin manifest and the marketplace catalog. Both carry a `version`
   field that must stay in sync.
@@ -322,8 +329,10 @@ update or add the matching eval case in the same commit.
    `claude plugin update` in shells without a loaded key) or the `git`
    type (not a supported plugin source type; only marketplaces accept
    it — plugins accept a relative path or `{"source": "url", ...}`).
-3. Validate the manifests parse:
-   `node -e "require('./.claude-plugin/plugin.json'); require('./.claude-plugin/marketplace.json')"`
+3. Run the repo consistency check and unit tests (verifies the manifests
+   parse, versions match, `"source": "./"` is preserved, and duplicated
+   specs stay in sync):
+   `node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`
 4. Commit and push to `main`.
 5. Update the installed copy — marketplace refresh first (the plugin is
    served from the marketplace clone, so this is what fetches the new
