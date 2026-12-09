@@ -391,14 +391,21 @@ Distinguish the three non-pass cell values:
   (built-in) shows, or neither code-review gate ran — including `Code
   review` `NOT RUN` when `Code review (built-in)` is `N/A` or
   `N/A — docs-only diff`), OR unresolved MEDIUM/HIGH-severity findings.
-  Qualify the label so reviewers can tell the cause apart:
-  **HIGH (unverified)** when driven by `NOT RUN` / missing-tool `N/A`
-  gaps or a one-way door with clean checks; **HIGH (findings)** when
-  driven by unresolved findings; **HIGH (findings, unverified)** when
-  both apply.
+  Qualify the label by which HIGH-level cause(s) apply so reviewers can
+  tell them apart:
+  **HIGH (unverified)** when driven by significant verification gaps (or
+  a one-way door with clean checks, or with no verification evidence at
+  all) and no unresolved MEDIUM/HIGH findings; **HIGH (findings)** when
+  driven by unresolved MEDIUM/HIGH findings with no significant
+  verification gap (minor MEDIUM-floor gaps such as `Runtime verification`,
+  `Performance`, `Docs`, one of the two code-review gates, or
+  `Security (built-in)` while `Security` ran do not add `unverified`);
+  **HIGH (findings, unverified)** when both a significant verification
+  gap and unresolved MEDIUM/HIGH findings apply (a one-way door combined
+  with findings is CRITICAL, not HIGH).
   Check both causes before picking: an introduced MEDIUM or HIGH under
-  Unresolved findings adds `findings` even when a gap is what reached
-  HIGH first.
+  Unresolved findings adds `findings` even when a significant gap is
+  what reached HIGH first.
 - **CRITICAL** — One-way door combined with gaps or findings, OR an
   introduced CRITICAL finding of any kind (security, data loss, a core
   path broken for every user), OR a serious performance regression, OR

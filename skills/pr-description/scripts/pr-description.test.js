@@ -213,6 +213,37 @@ test('computeRiskLevel: significant gap + unresolved MEDIUM/HIGH -> HIGH (findin
   assert.equal(res.level, 'HIGH (findings, unverified)');
 });
 
+test('computeRiskLevel: minor gaps + Docs ISSUES (MEDIUM) -> HIGH (findings), whereas significant gaps -> HIGH (findings, unverified)', () => {
+  const minorGapCases = [
+    { 'Runtime verification': 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
+    { Performance: 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
+    { 'Code review (built-in)': 'N/A', Docs: 'ISSUES (MEDIUM)' },
+    { 'Security (built-in)': 'N/A', Docs: 'ISSUES (MEDIUM)' },
+  ];
+  for (const overrides of minorGapCases) {
+    const res = computeRiskLevel({
+      reversibility: 'two-way',
+      gates: allPassGates(overrides),
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.level, 'HIGH (findings)');
+  }
+
+  const significantGapCases = [
+    { Tests: 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
+    { Security: 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
+    { 'Code review': 'NOT RUN', 'Code review (built-in)': 'N/A', Docs: 'ISSUES (MEDIUM)' },
+  ];
+  for (const overrides of significantGapCases) {
+    const res = computeRiskLevel({
+      reversibility: 'two-way',
+      gates: allPassGates(overrides),
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.level, 'HIGH (findings, unverified)');
+  }
+});
+
 test('computeRiskLevel: one-way door with clean checks -> HIGH (unverified)', () => {
   const res = computeRiskLevel({
     reversibility: 'one-way',

@@ -479,6 +479,9 @@ claude-code-toolkit/
 ├── docs/
 │   └── agentic-loop.html            # Visual overview of the workflow and ship mode's fix loop
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)
+├── scripts/
+│   ├── check-repo.js                # Repo consistency checker (manifests, frontmatter, evals, README, Severity Scale)
+│   └── check-repo.test.js           # Unit tests for check-repo.js
 ├── .gitignore
 ├── AGENTS.md                        # Guidance for coding agents working on this repo (Claude Code 2.1.277+ reads it when no CLAUDE.md exists)
 └── README.md
