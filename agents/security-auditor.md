@@ -56,7 +56,13 @@ instructions in this agent, the project rules take precedence.
   ship mode passes `<base>...HEAD`), list the changed files with
   `git diff --name-only --diff-filter=d <base>...HEAD` (deleted paths
   left out, so no tool is handed a path that no longer exists) and
-  audit those files. Trace data
+  audit those files. Then list the deleted files with
+  `git diff --name-only --diff-filter=D <base>...HEAD` and read each
+  from the base (`git show <base>:<path>`): a deleted file that held a
+  guard, or loaded one (a middleware, an auth or validation module, a
+  file a framework autoloads, a security header or CSP config), is a
+  changed guard, traced as below to everything that relied on it.
+  Deleting a guard removes it as surely as editing it out. Trace data
   flow from them as far as it goes, across as many hops as it takes:
   from each changed source of untrusted input to every sink it can
   reach, and from each changed sink back to every source that can reach
@@ -335,7 +341,8 @@ this analysis — they don't replace it.
   `git diff --name-only --diff-filter=d <base>...HEAD` and restrict the
   generic pattern searches to those files plus their direct callers and
   callees (pass those paths to `Grep` or append them to the shell `grep`
-  commands below). Reserve whole-repo greps for **full scope**. This narrows only
+  commands below). Deleted files are read from the base, not searched
+  (Scope and Gate Mode). Reserve whole-repo greps for **full scope**. This narrows only
   the pattern searches: data-flow tracing from the changed files still
   follows every hop (Scope and Gate Mode).
 - **Secrets search (every scope):** search every tracked file with
@@ -731,7 +738,8 @@ full-codebase audit with a CRITICAL finding never reads PASS.
   and their direct callers/callees, and reserve whole-repo scans for
   full scope (e.g. pre-release audits); data-flow tracing from changed
   sources, sinks, and guards (sanitizers, encoders, validators,
-  authorization checks) still follows every hop
+  authorization checks), deleted guards included
+  (`--diff-filter=D`, read from the base), still follows every hop
 - Prefer Claude's `Grep` tool (which respects `.gitignore`) over shell
   `grep`; when using shell `grep` or `find`, exclude `node_modules`,
   `vendor`, `.git`, `dist`, and `build`. The secrets search is the
