@@ -421,7 +421,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <ul class="tight">
         <li><span class="pill pass">LOW</span> two-way door and every applicable gate ran clean (on a pure docs-only diff, inapplicable <code>N/A — docs-only diff</code> rows do not prevent LOW)</li>
         <li><span class="pill med">MEDIUM</span> a minor verification gap (<code>NOT RUN</code> or missing-tool <code>N/A</code> on docs, perf, runtime, or one of two review rows) or only listed LOWs</li>
-        <li><span class="pill high">HIGH</span> one-way door, tests or <code>security-auditor</code> <code>NOT RUN</code>, neither code-review gate run, or unresolved MEDIUM/HIGH, labeled <em>unverified</em>, <em>findings</em> or both</li>
+        <li><span class="pill high">HIGH</span> one-way door with clean checks, a significant gap (tests or <code>security-auditor</code> <code>NOT RUN</code>, or neither code-review gate run), or unresolved MEDIUM/HIGH — labeled <em>unverified</em>, <em>findings</em>, or both when a significant gap and unresolved MEDIUM/HIGH both apply (minor MEDIUM-floor gaps don't add <em>unverified</em>)</li>
         <li><span class="pill crit">CRITICAL</span> one-way door with gaps or findings, an introduced CRITICAL, a serious performance regression, failing tests, or gates skipped at the author's request</li>
       </ul>
     </div>
