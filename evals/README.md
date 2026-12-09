@@ -139,6 +139,12 @@ Match `tool_used` on tool input rather than `regex` over the trace: the
 trace includes the loaded skill text, which names the very commands you
 are checking for.
 
+A `tool_used` grader on `tool: Skill` needs `arm: both` when it is a
+"never invoked" check (`min: 0`, `max: 0`). In a two-arm run (the
+default ablation), the runner leaves every `tool: Skill` grader out of
+the score and only displays it, unless the grader sets `arm: both`.
+Under `--ablation none`, every grader is scored.
+
 Some ship-mode paths start from a gate or triage result that a live run
 can't be made to produce: every gate coming back clean, or a triage list
 with a specific mistake in it. Those cases hand the session the results

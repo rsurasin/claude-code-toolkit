@@ -4,4 +4,5 @@ tool: Skill
 input_match: '"skill"\s*:\s*"code-review"[^}]*\bultra\b'
 min: 0
 max: 0
+arm: both
 ---
