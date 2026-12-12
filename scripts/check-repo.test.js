@@ -433,6 +433,37 @@ test('parseFrontmatter: decodes double-quoted escapes and rejects undefined ones
   assert.equal(single.data.pattern, '\\d+');
 });
 
+test('parseFrontmatter: accepts a scalar value that starts on the next line', () => {
+  const md = [
+    '---',
+    'description:',
+    '  some text',
+    '  that wraps',
+    'quoted: # a comment first',
+    '  "a: b"',
+    'list:',
+    '  - item',
+    'map:',
+    '  key: value',
+    'items:',
+    '  -',
+    '    nested text',
+    '---',
+  ].join('\n');
+  const res = parseFrontmatter(md);
+  assert.equal(res.ok, true, res.error);
+  const data = JSON.parse(JSON.stringify(res.data));
+  assert.equal(data.description, 'some text that wraps');
+  assert.equal(data.quoted, 'a: b');
+  assert.deepEqual(data.list, ['item']);
+  assert.deepEqual(data.map, { key: 'value' });
+  assert.deepEqual(data.items, ['nested text']);
+
+  // The value on the next line gets the same checks as one on the key's line.
+  assert.equal(parseFrontmatter('---\ndescription:\n  Use when: asked\n---\n').ok, false);
+  assert.equal(parseFrontmatter('---\ndescription:\n  \ttabbed\n---\n').ok, false);
+});
+
 test('synthetic fixture repo passes checkRepo cleanly', () => {
   const { dir } = createValidFixtureRepo();
   try {

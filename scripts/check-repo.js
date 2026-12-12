@@ -692,9 +692,13 @@ function parseNodeValue(ctx, rest, parentIndent, path, idx, isMappingValue) {
     const ind = indentOf(ctx.lines[next]);
     const text = ctx.lines[next].slice(ind);
     if (ind > parentIndent) {
-      return SEQ_ITEM_RE.test(text)
-        ? parseBlockSequence(ctx, ind, path, false)
-        : parseBlockMapping(ctx, ind, path);
+      if (hasTabIndent(ctx.lines[next])) return fmError(ctx, 'YAML tab indentation not allowed', next);
+      if (SEQ_ITEM_RE.test(text)) return parseBlockSequence(ctx, ind, path, false);
+      if (COMPACT_KEY_RE.test(text)) return parseBlockMapping(ctx, ind, path);
+      // Anything else is a scalar that starts on the next line
+      // (`description:\n  some text`), parsed as if it followed the key.
+      ctx.i = next + 1;
+      return parseNodeValue(ctx, text, parentIndent, path, next, isMappingValue);
     }
     if (ind === parentIndent && isMappingValue && SEQ_ITEM_RE.test(text)) {
       return parseBlockSequence(ctx, ind, path, true);
