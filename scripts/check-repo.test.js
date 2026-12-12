@@ -433,6 +433,30 @@ test('parseFrontmatter: decodes double-quoted escapes and rejects undefined ones
   assert.equal(single.data.pattern, '\\d+');
 });
 
+test('parseFrontmatter: a backslash at the end of a double-quoted line joins the next', () => {
+  const md = [
+    '---',
+    'spaced: "a \\',
+    '  b"',
+    'joined: "one\\',
+    '  two"',
+    'kept: "C:\\\\',
+    '  dir"',
+    "single: 'a \\",
+    "  b'",
+    '---',
+  ].join('\n');
+  const res = parseFrontmatter(md);
+  assert.equal(res.ok, true, res.error);
+  // The space before the backslash stays; the line break and indent go.
+  assert.equal(res.data.spaced, 'a b');
+  assert.equal(res.data.joined, 'onetwo');
+  // An escaped backslash doesn't escape the line break, which folds to a space.
+  assert.equal(res.data.kept, 'C:\\ dir');
+  // Single quotes keep the backslash, and the line break folds as usual.
+  assert.equal(res.data.single, 'a \\ b');
+});
+
 test('parseFrontmatter: accepts a scalar value that starts on the next line', () => {
   const md = [
     '---',

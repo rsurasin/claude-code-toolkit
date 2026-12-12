@@ -626,6 +626,29 @@ function foldLines(lines) {
 }
 
 /**
+ * Fold the lines of a double-quoted scalar. Like `foldLines`, except that a
+ * line ending in an escaping backslash (`\` at the end of the line) joins the
+ * next line with no space, as YAML's escaped line break does.
+ */
+function foldDoubleQuotedLines(lines) {
+  let result = '';
+  let joinNext = false;
+  for (let k = 0; k < lines.length; k++) {
+    let line = lines[k];
+    if (line === '') {
+      result += '\n';
+      continue;
+    }
+    if (!(result === '' || result.endsWith('\n') || joinNext)) result += ' ';
+    const trailing = line.length - line.replace(/\\+$/, '').length;
+    joinNext = trailing % 2 === 1 && k < lines.length - 1;
+    if (joinNext) line = line.slice(0, -1);
+    result += line;
+  }
+  return result;
+}
+
+/**
  * Parse a block scalar (`|` or `>`) whose header sat on line `idx`. Only
  * spaces count as its indentation; a tab after them is part of the text.
  */
@@ -738,7 +761,8 @@ function parseNodeValue(ctx, rest, parentIndent, path, idx, isMappingValue) {
   }
 
   if (quoted) {
-    const joined = foldLines(stripFlowComments([raw, ...continuation]));
+    const fold = raw[0] === '"' ? foldDoubleQuotedLines : foldLines;
+    const joined = fold(stripFlowComments([raw, ...continuation]));
     const end = quotedScalarEnd(joined);
     if (end !== -1 && joined.slice(end).trim() !== '') {
       return fmError(ctx, `unexpected text after the quoted value of "${path}"`, idx);
