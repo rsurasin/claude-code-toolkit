@@ -411,9 +411,10 @@ Distinguish the three non-pass cell values:
   path broken for every user), OR a serious performance regression, OR
   the user chose to skip the gates in ship mode. A description with no
   verification evidence at all (every applicable dimension `NOT RUN` or
-  missing-tool `N/A`) is **HIGH (unverified)**, not CRITICAL: CRITICAL
-  means a known danger, and "nothing ran" is what the unverified label
-  is for.
+  missing-tool `N/A`) and no findings is **HIGH (unverified)**, not
+  CRITICAL: CRITICAL means a known danger, and "nothing ran" is what the
+  unverified label is for. A one-way door with no evidence and a listed
+  finding of any severity is CRITICAL.
 
 ### Floors (a floor can only raise the level, never lower it)
 
