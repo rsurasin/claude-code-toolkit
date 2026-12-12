@@ -391,6 +391,48 @@ test('parseFrontmatter: accepts valid YAML constructs used in plugin frontmatter
   assert.equal(res.body, 'Body');
 });
 
+test('parseFrontmatter: decodes double-quoted escapes and rejects undefined ones', () => {
+  const md = [
+    '---',
+    'newline: "a\\nb"',
+    'tab: "a\\tb"',
+    'quote: "say \\"hi\\""',
+    'slash: "a\\/b"',
+    'backslash: "C:\\\\dir"',
+    'hex: "\\x41\\u00e9\\U0001F600"',
+    'flow: ["a\\nb", "c\\\\d"]',
+    '---',
+  ].join('\n');
+  const res = parseFrontmatter(md);
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.data.newline, 'a\nb');
+  assert.equal(res.data.tab, 'a\tb');
+  assert.equal(res.data.quote, 'say "hi"');
+  assert.equal(res.data.slash, 'a/b');
+  assert.equal(res.data.backslash, 'C:\\dir');
+  assert.equal(res.data.hex, 'A\u00e9\u{1F600}');
+  assert.deepEqual([...res.data.flow], ['a\nb', 'c\\d']);
+
+  // Strict YAML parsers refuse an escape YAML doesn't define.
+  const rejected = [
+    'pattern: "\\d+"',
+    'pattern: "a\\qb"',
+    'pattern: "\\x4"',
+    'pattern: "\\uZZZZ"',
+    'pattern: "\\UFFFFFFFF"',
+    'patterns: ["\\d+"]',
+  ];
+  for (const line of rejected) {
+    const bad = parseFrontmatter(`---\n${line}\n---\n`);
+    assert.equal(bad.ok, false, `expected rejection for ${JSON.stringify(line)}`);
+    assert.match(bad.error, /invalid escape/);
+  }
+  // Single quotes keep a backslash as text.
+  const single = parseFrontmatter("---\npattern: '\\d+'\n---\n");
+  assert.equal(single.ok, true, single.error);
+  assert.equal(single.data.pattern, '\\d+');
+});
+
 test('synthetic fixture repo passes checkRepo cleanly', () => {
   const { dir } = createValidFixtureRepo();
   try {

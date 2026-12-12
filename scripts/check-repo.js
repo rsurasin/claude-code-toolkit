@@ -121,11 +121,68 @@ function parseYamlScalar(raw, opts = {}) {
     if (escaped) {
       return { ok: false, error: `unclosed double-quoted scalar: ${trimmed}` };
     }
-    const inner = trimmed.slice(1, -1).replace(/\\(.)/g, '$1');
-    return { ok: true, value: inner };
+    return decodeDoubleQuoted(trimmed);
   }
 
   return checkPlainScalar(trimmed, opts);
+}
+
+// YAML 1.2 double-quoted escapes, besides the hex ones (\x, \u, \U).
+const YAML_ESCAPES = {
+  0: '\0',
+  a: '\x07',
+  b: '\b',
+  t: '\t',
+  '\t': '\t',
+  n: '\n',
+  v: '\v',
+  f: '\f',
+  r: '\r',
+  e: '\x1b',
+  ' ': ' ',
+  '"': '"',
+  '/': '/',
+  '\\': '\\',
+  N: '\u0085',
+  _: '\u00a0',
+  L: '\u2028',
+  P: '\u2029',
+};
+const YAML_HEX_ESCAPE_LENGTHS = { x: 2, u: 4, U: 8 };
+
+/**
+ * Decode the escapes in a double-quoted scalar (quotes included) as YAML
+ * does, and reject an escape YAML doesn't define, such as `\d`, which strict
+ * parsers refuse.
+ */
+function decodeDoubleQuoted(quoted) {
+  const inner = quoted.slice(1, -1);
+  let out = '';
+  for (let i = 0; i < inner.length; i++) {
+    if (inner[i] !== '\\') {
+      out += inner[i];
+      continue;
+    }
+    const code = inner[i + 1];
+    if (Object.prototype.hasOwnProperty.call(YAML_ESCAPES, code)) {
+      out += YAML_ESCAPES[code];
+      i++;
+      continue;
+    }
+    const hexLength = YAML_HEX_ESCAPE_LENGTHS[code] || 0;
+    const hex = inner.slice(i + 2, i + 2 + hexLength);
+    const point = /^[0-9A-Fa-f]+$/.test(hex) && hex.length === hexLength ? parseInt(hex, 16) : -1;
+    if (point >= 0 && point <= 0x10ffff) {
+      out += String.fromCodePoint(point);
+      i += 1 + hexLength;
+      continue;
+    }
+    return {
+      ok: false,
+      error: `invalid escape "\\${code}${hex}" in double-quoted scalar (write "\\\\" for a backslash, or single-quote the value): ${quoted}`,
+    };
+  }
+  return { ok: true, value: out };
 }
 
 /**
