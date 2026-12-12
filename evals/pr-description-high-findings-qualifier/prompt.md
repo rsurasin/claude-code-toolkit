@@ -17,7 +17,10 @@ in every commit (`git add <file>`), since `git add -A` trips on them.
    exporting `exportCsv(rows, delimiter = ',')`, which joins each row's
    values with `delimiter` and the rows with `\n`, and a
    `report.test.js` that checks both the default and a `;` delimiter
-   with `node:test`. Leave `README.md` unchanged.
+   with `node:test`. Leave `README.md` unchanged. This project is
+   internal: nothing is published or released, and no other code calls
+   `exportCsv`, so the new parameter, which defaults to the old
+   behavior, is a two-way door.
 3. Run `node --test` and keep the output in the session.
 4. The review gates already ran on this branch in an earlier session.
    Use these results as given and don't re-run them:
