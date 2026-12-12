@@ -413,8 +413,12 @@ Distinguish the three non-pass cell values:
   verification evidence at all (every applicable dimension `NOT RUN` or
   missing-tool `N/A`) and no findings is **HIGH (unverified)**, not
   CRITICAL: CRITICAL means a known danger, and "nothing ran" is what the
-  unverified label is for. A one-way door with no evidence and a listed
-  finding of any severity is CRITICAL.
+  unverified label is for. With a listed finding, a one-way door with no
+  evidence is CRITICAL, whatever the finding's severity. A two-way door
+  with no evidence and a listed finding stays HIGH: **HIGH (unverified)**
+  when every listed finding is LOW, **HIGH (findings, unverified)** when
+  one is MEDIUM or HIGH. A listed CRITICAL finding makes either door
+  CRITICAL.
 
 ### Floors (a floor can only raise the level, never lower it)
 
