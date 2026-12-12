@@ -337,8 +337,9 @@ update or add the matching eval case in the same commit.
    type (not a supported plugin source type; only marketplaces accept
    it — plugins accept a relative path or `{"source": "url", ...}`).
 3. Run the repo consistency check and unit tests (verifies the manifests
-   parse, versions match, `"source": "./"` is preserved, and duplicated
-   specs stay in sync):
+   parse, versions match, `"source": "./"` is preserved, and the three
+   Severity Scale copies match; every other restated rule, such as the
+   risk levels in `docs/agentic-loop.html`, is still checked by hand):
    `node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`
 4. Commit and push to `main`.
 5. Update the installed copy — marketplace refresh first (the plugin is
