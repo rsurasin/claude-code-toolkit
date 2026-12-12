@@ -437,6 +437,9 @@ claude-code-toolkit/
 ├── .claude-plugin/
 │   ├── plugin.json                  # Plugin manifest
 │   └── marketplace.json             # Distribution catalog
+├── .github/
+│   └── workflows/
+│       └── ci.yml                   # CI: repo consistency check + unit tests on pushes and PRs to main
 ├── agents/
 │   ├── code-reviewer.md             # Parallel multi-axis code review
 │   ├── security-auditor.md          # Deep security audit (OWASP-aligned)

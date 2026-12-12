@@ -11,7 +11,10 @@ zero-dependency Node.js helper scripts bundled inside skills
 (`skills/<name>/scripts/*.js`) for deterministic validation and bookkeeping.
 There is no build step or third-party dependency tree; verification means
 running the repo consistency check (`node scripts/check-repo.js`) and the
-script unit tests (`node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`).
+script unit tests (`node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`),
+and keeping the markdown the check doesn't cover internally consistent
+(component-name references, the specs `docs/agentic-loop.html` restates,
+and the README's workflow section).
 
 ## Structure and How Components Relate
 
@@ -44,8 +47,7 @@ script unit tests (`node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'
   Skills invoke their own scripts relative to the skill's directory
   (`<skill-dir>/scripts/<name>.js`) rather than relying on Claude-only
   environment variables, so they work across plugin install caches and
-  other harnesses (Antigravity, pi). Run all unit tests with:
-  `node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`.
+  other harnesses (Antigravity, pi).
 - `scripts/check-repo.js` (and `scripts/check-repo.test.js`) — fast,
   zero-dependency repo consistency check verifying `.claude-plugin/`
   manifests (JSON validity, version sync, `"source": "./"`), component
@@ -54,6 +56,11 @@ script unit tests (`node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'
   roster and directory tree, and the verbatim Severity Scale across
   `skills/pr-description/SKILL.md`, `agents/code-reviewer.md`, and
   `agents/finding-triage.md`. Run with `node scripts/check-repo.js`.
+  Run all unit tests (skill scripts and `scripts/`) with:
+  `node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`.
+- `.github/workflows/ci.yml` — CI that runs the consistency check and
+  all unit tests on pushes and pull requests to `main`; change it with
+  the check's command or the test globs.
 - `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` — the
   plugin manifest and the marketplace catalog. Both carry a `version`
   field that must stay in sync.
