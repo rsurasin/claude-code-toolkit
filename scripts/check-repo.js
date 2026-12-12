@@ -24,6 +24,16 @@ const SEVERITY_SCALE_TARGETS = [
 
 const IGNORED_EVAL_DIRS = new Set(['results']);
 
+// Sections of evals/README.md whose tables list eval cases.
+const EVAL_CASE_SECTION_RE = /^##\s+.*\bCases\s*$/;
+
+/**
+ * Read a text file with any UTF-8 BOM removed and CRLF line endings normalized.
+ */
+function readText(filePath) {
+  return fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+}
+
 /**
  * Strip an unquoted inline YAML comment (` # ...`) from a scalar value.
  */
@@ -65,9 +75,12 @@ function stripInlineComment(raw) {
 }
 
 /**
- * Unquote a YAML scalar string and validate balanced quotes.
+ * Unquote a YAML scalar string, validate balanced quotes, and reject plain
+ * (unquoted) scalars that a real YAML parser would refuse. `opts.flow` marks
+ * an item inside an inline `[...]` sequence, where `key: value` is a valid
+ * single-pair mapping.
  */
-function parseYamlScalar(raw) {
+function parseYamlScalar(raw, opts = {}) {
   const trimmed = stripInlineComment(raw).trim();
   if (trimmed === '') return { ok: true, value: '' };
 
@@ -112,93 +125,472 @@ function parseYamlScalar(raw) {
     return { ok: true, value: inner };
   }
 
-  return { ok: true, value: trimmed };
+  return checkPlainScalar(trimmed, opts);
 }
 
 /**
- * Parse an inline YAML array like `[Read, Glob, 'Bash']`.
+ * Validate an unquoted scalar against the YAML rules that make strict
+ * parsers (js-yaml, yaml, and so Claude Code) reject frontmatter.
  */
-function parseInlineArray(raw) {
-  const trimmed = stripInlineComment(raw).trim();
-  if (!trimmed.startsWith('[') || !trimmed.endsWith(']')) {
-    return { ok: false, error: `malformed inline YAML sequence: ${trimmed}` };
+function checkPlainScalar(text, opts = {}) {
+  const quoteHint = 'quote the value';
+  const first = text[0];
+  if ('@`%,'.includes(first)) {
+    return {
+      ok: false,
+      error: `plain YAML scalar cannot start with "${first}" (reserved indicator); ${quoteHint}: ${text}`,
+    };
   }
-  const inner = trimmed.slice(1, -1).trim();
-  if (inner === '') return { ok: true, value: [] };
+  if (first === '*') {
+    return { ok: false, error: `YAML alias is not supported; ${quoteHint} if it is text: ${text}` };
+  }
+  if (first === '!') {
+    return { ok: false, error: `YAML tag is not supported; ${quoteHint}: ${text}` };
+  }
+  if ('|>]}'.includes(first) || (opts.flow && '[{'.includes(first))) {
+    return {
+      ok: false,
+      error: `plain YAML scalar cannot start with "${first}"; ${quoteHint}: ${text}`,
+    };
+  }
+  if (/^[-?:](?:\s|$)/.test(text)) {
+    return {
+      ok: false,
+      error: `plain YAML scalar cannot start with "${first} "; ${quoteHint}: ${text}`,
+    };
+  }
+  if (!opts.flow && (/:\s/.test(text) || text.endsWith(':'))) {
+    return {
+      ok: false,
+      error: `plain YAML scalar contains ": " or ends with ":", which YAML reads as a mapping; ${quoteHint}: ${text}`,
+    };
+  }
+  return { ok: true, value: text };
+}
 
-  const items = [];
-  let current = '';
-  let inSingle = false;
-  let inDouble = false;
-  let escaped = false;
+/**
+ * Parse an inline (flow) YAML collection such as `[Read, 'Bash']` or
+ * `{ source: file, path: out.md }`, nesting allowed. Scalars stay strings;
+ * a `key: value` entry inside `[...]` is a single-pair mapping, as in YAML.
+ */
+function parseFlowCollection(raw) {
+  const text = stripInlineComment(raw).trim();
+  const kind = text[0] === '{' ? 'mapping' : 'sequence';
+  const fail = (msg) => ({ ok: false, error: `${msg} in inline YAML ${kind}: ${text}` });
+  let pos = 0;
 
-  for (let i = 0; i < inner.length; i++) {
-    const ch = inner[i];
-    if (inDouble) {
-      current += ch;
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === '"') {
-        inDouble = false;
-      }
-      continue;
-    }
-    if (inSingle) {
-      if (ch === "'" && inner[i + 1] === "'") {
-        current += "''";
-        i++;
+  const skipWs = () => {
+    while (pos < text.length && /\s/.test(text[pos])) pos++;
+  };
+
+  // A quoted scalar starting at pos; returns its raw text including quotes.
+  const readQuoted = () => {
+    const q = text[pos];
+    let j = pos + 1;
+    while (j < text.length) {
+      if (q === '"' && text[j] === '\\') {
+        j += 2;
         continue;
       }
-      if (ch === "'") inSingle = false;
-      current += ch;
-      continue;
-    }
-    if (ch === "'") {
-      inSingle = true;
-      current += ch;
-    } else if (ch === '"') {
-      inDouble = true;
-      current += ch;
-    } else if (ch === ',') {
-      if (current.trim() === '') {
-        return { ok: false, error: `empty item in inline YAML sequence: ${trimmed}` };
+      if (text[j] === q) {
+        if (q === "'" && text[j + 1] === "'") {
+          j += 2;
+          continue;
+        }
+        break;
       }
-      const parsed = parseYamlScalar(current);
-      if (!parsed.ok) return parsed;
-      items.push(parsed.value);
-      current = '';
-    } else {
-      current += ch;
+      j++;
     }
-  }
-  if (inSingle || inDouble) {
-    return { ok: false, error: `unclosed quote in inline YAML sequence: ${trimmed}` };
-  }
-  if (current.trim() !== '') {
-    const parsed = parseYamlScalar(current);
-    if (!parsed.ok) return parsed;
-    items.push(parsed.value);
-  }
-  return { ok: true, value: items };
+    if (j >= text.length) return null;
+    const out = text.slice(pos, j + 1);
+    pos = j + 1;
+    return out;
+  };
+
+  // A plain scalar ends at `,` `[` `]` `{` `}` or at a `:` that is followed
+  // by whitespace or a flow indicator.
+  const readPlain = () => {
+    const start = pos;
+    while (pos < text.length) {
+      const ch = text[pos];
+      if (',[]{}'.includes(ch)) break;
+      if (ch === ':' && (pos + 1 >= text.length || /[\s,\[\]{}]/.test(text[pos + 1]))) break;
+      pos++;
+    }
+    return text.slice(start, pos).trim();
+  };
+
+  const parseScalar = () => {
+    if (text[pos] === '"' || text[pos] === "'") {
+      const quoted = readQuoted();
+      if (quoted === null) return fail('unclosed quote');
+      return parseYamlScalar(quoted, { flow: true });
+    }
+    const plain = readPlain();
+    if (plain === '') return { ok: true, value: '', empty: true };
+    return parseYamlScalar(plain, { flow: true });
+  };
+
+  let parseNode;
+
+  // After a key, an optional `: value` pair.
+  const parsePairValue = () => {
+    skipWs();
+    if (text[pos] !== ':') return null;
+    pos++;
+    skipWs();
+    if (pos >= text.length || ',]}'.includes(text[pos])) return { ok: true, value: '' };
+    return parseNode();
+  };
+
+  const parseCollection = (open, close) => {
+    const isMap = open === '{';
+    const result = isMap ? Object.create(null) : [];
+    pos++; // consume the opener
+    while (true) {
+      skipWs();
+      if (pos >= text.length) return fail(`missing closing "${close}"`);
+      if (text[pos] === close) {
+        pos++;
+        return { ok: true, value: result };
+      }
+      if (text[pos] === ',') return fail('empty item');
+
+      const entry = parseNode();
+      if (!entry.ok) return entry;
+      const pair = parsePairValue();
+      if (pair && !pair.ok) return pair;
+      if (isMap) {
+        if (typeof entry.value !== 'string' || (entry.empty && !pair)) {
+          return fail('malformed key');
+        }
+        if (Object.prototype.hasOwnProperty.call(result, entry.value)) {
+          return fail(`duplicate key "${entry.value}"`);
+        }
+        result[entry.value] = pair ? pair.value : '';
+      } else if (pair) {
+        const single = Object.create(null);
+        single[entry.value] = pair.value;
+        result.push(single);
+      } else {
+        if (entry.empty) return fail('empty item');
+        result.push(entry.value);
+      }
+
+      skipWs();
+      if (text[pos] === ',') {
+        pos++;
+        continue;
+      }
+      if (text[pos] !== close) return fail(`missing closing "${close}"`);
+    }
+  };
+
+  parseNode = () => {
+    skipWs();
+    if (text[pos] === '[') return parseCollection('[', ']');
+    if (text[pos] === '{') return parseCollection('{', '}');
+    return parseScalar();
+  };
+
+  const parsed = parseNode();
+  if (!parsed.ok) return parsed;
+  skipWs();
+  if (pos < text.length) return fail('unexpected text after closing bracket');
+  return { ok: true, value: parsed.value };
+}
+
+const KEY_LINE_RE = /^([A-Za-z_][A-Za-z0-9_-]*):(.*)$/;
+const COMPACT_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]*:(?:\s|$)/;
+const SEQ_ITEM_RE = /^-(?:\s|$)/;
+const BLOCK_SCALAR_RE = /^([>|])(?:([1-9])([+-]?)|([+-])([1-9]?))?(?:\s+#.*)?$/;
+
+function indentOf(line) {
+  return line.length - line.trimStart().length;
+}
+
+function isInsignificant(line) {
+  const t = line.trim();
+  return t === '' || t.startsWith('#');
 }
 
 /**
- * Parse YAML frontmatter from a markdown file.
- * Supports top-level scalars, block scalars (> / |), inline/block arrays,
- * and nested mappings as used by plugin agents, skills, and evals.
+ * Advance past blank and comment-only lines; return the next line index or -1.
+ */
+function nextSignificant(ctx) {
+  while (ctx.i < ctx.lines.length && isInsignificant(ctx.lines[ctx.i])) ctx.i++;
+  return ctx.i < ctx.lines.length ? ctx.i : -1;
+}
+
+function fmError(ctx, message, idx) {
+  return { ok: false, error: `${message} (line ${idx + ctx.lineOffset})` };
+}
+
+/**
+ * Parse a block mapping whose keys sit at exactly `indent` columns.
+ * `path` is '' for the top level and the dotted parent path otherwise.
+ */
+function parseBlockMapping(ctx, indent, path) {
+  const obj = Object.create(null);
+  while (true) {
+    const idx = nextSignificant(ctx);
+    if (idx === -1) break;
+    const line = ctx.lines[idx];
+    const ind = indentOf(line);
+    if (ind < indent) break;
+    if (ind > indent) {
+      return fmError(ctx, 'unexpected indented line without parent key', idx);
+    }
+
+    const keyMatch = line.slice(ind).match(KEY_LINE_RE);
+    if (!keyMatch) {
+      if (path === '') {
+        return { ok: false, error: `invalid YAML frontmatter line (line ${idx + ctx.lineOffset}): ${line}` };
+      }
+      return fmError(ctx, `malformed nested YAML entry under "${path}"`, idx);
+    }
+
+    const key = keyMatch[1];
+    const rest = keyMatch[2];
+    const fullKey = path === '' ? key : `${path}.${key}`;
+    if (Object.prototype.hasOwnProperty.call(obj, key)) {
+      return fmError(
+        ctx,
+        path === '' ? `duplicate frontmatter key "${key}"` : `duplicate nested key "${fullKey}"`,
+        idx
+      );
+    }
+    if (rest.length > 0 && !/^\s/.test(rest)) {
+      return fmError(
+        ctx,
+        path === ''
+          ? `missing space after colon for key "${key}"`
+          : `missing space after colon for "${fullKey}"`,
+        idx
+      );
+    }
+
+    ctx.i = idx + 1;
+    const value = parseNodeValue(ctx, rest, indent, fullKey, idx, true);
+    if (!value.ok) return value;
+    obj[key] = value.value;
+  }
+  return { ok: true, value: obj };
+}
+
+/**
+ * Parse a block sequence whose `-` markers sit at exactly `indent` columns.
+ * `sharedIndent` is true when the sequence is a mapping value written at the
+ * key's own indentation (`key:\n- a`), so a following key ends it.
+ */
+function parseBlockSequence(ctx, indent, path, sharedIndent) {
+  const arr = [];
+  while (true) {
+    const idx = nextSignificant(ctx);
+    if (idx === -1) break;
+    const line = ctx.lines[idx];
+    const ind = indentOf(line);
+    if (ind < indent) break;
+    const text = line.slice(ind);
+    if (ind > indent || !SEQ_ITEM_RE.test(text)) {
+      if (ind === indent && sharedIndent) break;
+      return fmError(ctx, `malformed YAML sequence item under "${path}"`, idx);
+    }
+
+    const itemRest = text.slice(1);
+    const content = itemRest.trimStart();
+    const contentCol = ind + 1 + (itemRest.length - content.length);
+    const itemPath = `${path}[${arr.length}]`;
+
+    let value;
+    if (COMPACT_KEY_RE.test(content)) {
+      // `- key: value` opens a mapping at the column after the dash.
+      ctx.lines[idx] = ' '.repeat(contentCol) + content;
+      ctx.i = idx;
+      value = parseBlockMapping(ctx, contentCol, itemPath);
+    } else if (SEQ_ITEM_RE.test(content)) {
+      // `- - a` opens a nested sequence at the column after the dash.
+      ctx.lines[idx] = ' '.repeat(contentCol) + content;
+      ctx.i = idx;
+      value = parseBlockSequence(ctx, contentCol, itemPath, false);
+    } else {
+      ctx.i = idx + 1;
+      value = parseNodeValue(ctx, itemRest, indent, itemPath, idx, false);
+    }
+    if (!value.ok) return value;
+    arr.push(value.value);
+  }
+  return { ok: true, value: arr };
+}
+
+/**
+ * Collect the lines that continue a scalar begun on line `idx`: every
+ * following line that is blank or indented deeper than `parentIndent`.
+ * Stops early at a comment line when `stopAtComment` is set (plain scalars).
+ */
+function takeContinuation(ctx, parentIndent, stopAtComment) {
+  const out = [];
+  let j = ctx.i;
+  let lastContent = ctx.i;
+  while (j < ctx.lines.length) {
+    const line = ctx.lines[j];
+    if (line.trim() === '') {
+      out.push('');
+      j++;
+      continue;
+    }
+    if (indentOf(line) <= parentIndent) break;
+    if (stopAtComment && line.trim().startsWith('#')) break;
+    out.push(line.trim());
+    j++;
+    lastContent = j;
+  }
+  // Leave trailing blank lines for the caller.
+  while (out.length > 0 && out[out.length - 1] === '') out.pop();
+  ctx.i = out.length > 0 ? lastContent : ctx.i;
+  return out;
+}
+
+/**
+ * Fold continuation lines the way YAML folds a multi-line flow scalar:
+ * a single line break becomes a space, each blank line becomes a newline.
+ */
+function foldLines(lines) {
+  let result = '';
+  for (const line of lines) {
+    if (line === '') {
+      result += '\n';
+    } else if (result === '' || result.endsWith('\n')) {
+      result += line;
+    } else {
+      result += ` ${line}`;
+    }
+  }
+  return result;
+}
+
+/**
+ * Parse a block scalar (`|` or `>`) whose header sat on line `idx`.
+ */
+function parseBlockScalar(ctx, header, parentIndent, idx) {
+  const m = header.match(BLOCK_SCALAR_RE);
+  const style = m[1];
+  const explicitIndent = m[2] || m[5];
+  const raw = [];
+  let j = ctx.i;
+  while (j < ctx.lines.length) {
+    const line = ctx.lines[j];
+    if (line.trim() !== '' && indentOf(line) <= parentIndent) break;
+    raw.push(line);
+    j++;
+  }
+  ctx.i = j;
+
+  const firstContent = raw.find((l) => l.trim() !== '');
+  if (firstContent === undefined) return { ok: true, value: '' };
+  const contentIndent = explicitIndent
+    ? parentIndent + Number(explicitIndent)
+    : indentOf(firstContent);
+
+  const lines = [];
+  for (let k = 0; k < raw.length; k++) {
+    const line = raw[k];
+    if (line.trim() === '') {
+      lines.push('');
+    } else if (indentOf(line) < contentIndent) {
+      return fmError(ctx, 'block scalar line is indented less than its first line', idx + 1 + k);
+    } else {
+      lines.push(line.slice(contentIndent));
+    }
+  }
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+
+  const value = style === '|' ? lines.join('\n') : foldLines(lines);
+  return { ok: true, value: value.trim() };
+}
+
+/**
+ * Parse the value of a mapping key or sequence item. `rest` is the text after
+ * `key:` or `-` on line `idx`; nested content must be indented deeper than
+ * `parentIndent`. `isMappingValue` allows a sequence at the key's own indent.
+ */
+function parseNodeValue(ctx, rest, parentIndent, path, idx, isMappingValue) {
+  let raw = rest.trim();
+
+  // An anchor (`&name`) or a standard tag (`!!str`) labels the node without
+  // changing the string this check compares.
+  while (/^(?:&|!!)\S+(?:\s|$)/.test(raw)) {
+    raw = raw.replace(/^(?:&|!!)\S+\s*/, '');
+  }
+
+  if (raw === '' || raw.startsWith('#')) {
+    const next = nextSignificant(ctx);
+    if (next === -1) return { ok: true, value: '' };
+    const ind = indentOf(ctx.lines[next]);
+    const text = ctx.lines[next].slice(ind);
+    if (ind > parentIndent) {
+      return SEQ_ITEM_RE.test(text)
+        ? parseBlockSequence(ctx, ind, path, false)
+        : parseBlockMapping(ctx, ind, path);
+    }
+    if (ind === parentIndent && isMappingValue && SEQ_ITEM_RE.test(text)) {
+      return parseBlockSequence(ctx, ind, path, true);
+    }
+    return { ok: true, value: '' };
+  }
+
+  if (raw[0] === '|' || raw[0] === '>') {
+    if (!BLOCK_SCALAR_RE.test(raw)) {
+      return fmError(ctx, `invalid YAML block scalar header "${raw}"`, idx);
+    }
+    return parseBlockScalar(ctx, raw, parentIndent, idx);
+  }
+
+  const quoted = raw[0] === '"' || raw[0] === "'";
+  const flow = raw[0] === '[' || raw[0] === '{';
+  const continuation = takeContinuation(ctx, parentIndent, !quoted && !flow);
+
+  if (flow) {
+    const joined = [raw, ...continuation.filter((l) => l !== '')].join(' ');
+    const parsed = parseFlowCollection(joined);
+    return parsed.ok ? parsed : fmError(ctx, parsed.error, idx);
+  }
+
+  if (quoted) {
+    const joined = foldLines([raw, ...continuation]);
+    const parsed = parseYamlScalar(joined);
+    return parsed.ok ? parsed : fmError(ctx, parsed.error, idx);
+  }
+
+  // Plain scalar: comments end each line; the lines fold into one value.
+  const parts = [stripInlineComment(raw).trim()];
+  for (const line of continuation) {
+    parts.push(line === '' ? '' : stripInlineComment(line).trim());
+  }
+  const parsed = checkPlainScalar(foldLines(parts));
+  return parsed.ok ? parsed : fmError(ctx, parsed.error, idx);
+}
+
+/**
+ * Parse YAML frontmatter from a markdown file. Supports the block subset
+ * plugin agents, skills, and evals use: nested mappings and sequences
+ * (including `- key: value` items), plain, quoted, and multi-line scalars,
+ * block scalars (`|` / `>` with chomping, indent, and comment), inline
+ * `[...]` sequences, and comments. It rejects what strict YAML parsers
+ * reject, such as an unquoted value containing `: `.
  */
 function parseFrontmatter(content) {
-  const normalized = String(content || '').replace(/\r\n/g, '\n');
-  if (!/^---\n/.test(normalized)) {
+  const normalized = String(content || '')
+    .replace(/^﻿/, '')
+    .replace(/\r\n/g, '\n');
+  if (!/^---[ \t]*\n/.test(normalized)) {
     return { ok: false, error: 'missing opening frontmatter delimiter (---)' };
   }
 
   const lines = normalized.split('\n');
   let closeIdx = -1;
   for (let i = 1; i < lines.length; i++) {
-    if (lines[i] === '---') {
+    if (/^---[ \t]*$/.test(lines[i])) {
       closeIdx = i;
       break;
     }
@@ -208,169 +600,26 @@ function parseFrontmatter(content) {
   }
 
   const fmLines = lines.slice(1, closeIdx);
-  const data = Object.create(null);
-
-  let i = 0;
-  while (i < fmLines.length) {
-    const line = fmLines[i];
-    const lineNum = i + 2; // 1-based line number in file
-
-    if (/^\s*$/.test(line) || /^\s*#/.test(line)) {
-      i++;
-      continue;
+  for (let i = 0; i < fmLines.length; i++) {
+    if (/^ *\t/.test(fmLines[i]) && fmLines[i].trim() !== '') {
+      return { ok: false, error: `YAML tab indentation not allowed (line ${i + 2})` };
     }
-    if (/^\t/.test(line)) {
-      return { ok: false, error: `YAML tab indentation not allowed (line ${lineNum})` };
-    }
-    if (/^\s+/.test(line)) {
-      return { ok: false, error: `unexpected indented line without parent key (line ${lineNum})` };
-    }
-
-    const keyMatch = line.match(/^([A-Za-z_][A-Za-z0-9_-]*):(.*)$/);
-    if (!keyMatch) {
-      return { ok: false, error: `invalid YAML frontmatter line (line ${lineNum}): ${line}` };
-    }
-
-    const key = keyMatch[1];
-    const rest = keyMatch[2];
-    if (Object.prototype.hasOwnProperty.call(data, key)) {
-      return { ok: false, error: `duplicate frontmatter key "${key}" (line ${lineNum})` };
-    }
-    if (rest.length > 0 && !/^\s/.test(rest)) {
-      return { ok: false, error: `missing space after colon for key "${key}" (line ${lineNum})` };
-    }
-
-    const valueRaw = rest.trim();
-
-    // Block scalar (> / >- / >+ / | / |- / |+)
-    if (/^[>|][+-]?$/.test(valueRaw)) {
-      const style = valueRaw[0];
-      const blockLines = [];
-      i++;
-      while (i < fmLines.length) {
-        const next = fmLines[i];
-        if (next === '' || /^\s+$/.test(next)) {
-          blockLines.push('');
-          i++;
-          continue;
-        }
-        if (/^\t/.test(next)) {
-          return { ok: false, error: `YAML tab indentation not allowed (line ${i + 2})` };
-        }
-        if (/^ +/.test(next)) {
-          blockLines.push(next.trim());
-          i++;
-          continue;
-        }
-        break;
-      }
-      while (blockLines.length > 0 && blockLines[blockLines.length - 1] === '') {
-        blockLines.pop();
-      }
-      data[key] = style === '>' ? blockLines.join(' ').trim() : blockLines.join('\n').trim();
-      continue;
-    }
-
-    // Empty value: inspect indented children (block sequence or nested mapping)
-    if (valueRaw === '' || valueRaw.startsWith('#')) {
-      const children = [];
-      i++;
-      while (i < fmLines.length) {
-        const next = fmLines[i];
-        if (/^\s*$/.test(next) || /^\s*#/.test(next)) {
-          i++;
-          continue;
-        }
-        if (/^\t/.test(next)) {
-          return { ok: false, error: `YAML tab indentation not allowed (line ${i + 2})` };
-        }
-        if (/^ +/.test(next)) {
-          children.push({ text: next, lineNum: i + 2 });
-          i++;
-          continue;
-        }
-        break;
-      }
-
-      if (children.length === 0) {
-        data[key] = '';
-        continue;
-      }
-
-      const firstTrimmed = children[0].text.trim();
-      if (firstTrimmed.startsWith('-')) {
-        const arr = [];
-        for (const child of children) {
-          const itemMatch = child.text.trim().match(/^-\s+(.*)$/);
-          if (!itemMatch) {
-            return {
-              ok: false,
-              error: `malformed YAML sequence item under "${key}" (line ${child.lineNum})`,
-            };
-          }
-          const parsed = parseYamlScalar(itemMatch[1]);
-          if (!parsed.ok) {
-            return { ok: false, error: `${parsed.error} (line ${child.lineNum})` };
-          }
-          arr.push(parsed.value);
-        }
-        data[key] = arr;
-      } else {
-        const obj = Object.create(null);
-        for (const child of children) {
-          const nestedMatch = child.text.trim().match(/^([A-Za-z_][A-Za-z0-9_-]*):(.*)$/);
-          if (!nestedMatch) {
-            return {
-              ok: false,
-              error: `malformed nested YAML entry under "${key}" (line ${child.lineNum})`,
-            };
-          }
-          const subKey = nestedMatch[1];
-          if (Object.prototype.hasOwnProperty.call(obj, subKey)) {
-            return {
-              ok: false,
-              error: `duplicate nested key "${key}.${subKey}" (line ${child.lineNum})`,
-            };
-          }
-          const subRest = nestedMatch[2];
-          if (subRest.length > 0 && !/^\s/.test(subRest)) {
-            return {
-              ok: false,
-              error: `missing space after colon for "${key}.${subKey}" (line ${child.lineNum})`,
-            };
-          }
-          const parsed = parseYamlScalar(subRest);
-          if (!parsed.ok) {
-            return { ok: false, error: `${parsed.error} (line ${child.lineNum})` };
-          }
-          obj[subKey] = parsed.value;
-        }
-        data[key] = obj;
-      }
-      continue;
-    }
-
-    // Inline sequence `[...]`
-    if (valueRaw.startsWith('[')) {
-      const parsed = parseInlineArray(valueRaw);
-      if (!parsed.ok) {
-        return { ok: false, error: `${parsed.error} (line ${lineNum})` };
-      }
-      data[key] = parsed.value;
-      i++;
-      continue;
-    }
-
-    // Scalar value
-    const parsed = parseYamlScalar(valueRaw);
-    if (!parsed.ok) {
-      return { ok: false, error: `${parsed.error} (line ${lineNum})` };
-    }
-    data[key] = parsed.value;
-    i++;
   }
 
-  return { ok: true, data, body: lines.slice(closeIdx + 1).join('\n') };
+  const ctx = { lines: fmLines, i: 0, lineOffset: 2 };
+  const first = nextSignificant(ctx);
+  if (first !== -1 && indentOf(fmLines[first]) !== 0) {
+    return fmError(ctx, 'unexpected indented line without parent key', first);
+  }
+
+  const parsed = parseBlockMapping(ctx, 0, '');
+  if (!parsed.ok) return parsed;
+  const leftover = nextSignificant(ctx);
+  if (leftover !== -1) {
+    return fmError(ctx, 'unexpected indented line without parent key', leftover);
+  }
+
+  return { ok: true, data: parsed.value, body: lines.slice(closeIdx + 1).join('\n') };
 }
 
 /**
@@ -731,27 +980,33 @@ function checkEvals(repoRoot) {
   if (!fs.existsSync(evalReadmePath)) {
     errors.push(`${evalReadmeRel}: file not found`);
   } else {
-    const content = fs.readFileSync(evalReadmePath, 'utf8').replace(/\r\n/g, '\n');
-    const lines = content.split('\n');
-    let inFence = false;
+    const lines = readText(evalReadmePath).split('\n');
     const readmeCases = [];
     const seen = new Set();
 
+    // Only the "## ... Cases" sections list eval cases; other tables in the
+    // file (grader types, flags) are not case rows.
+    const caseSectionLines = [];
+    let inFence = false;
+    let inCaseSection = false;
     for (const line of lines) {
-      if (/^```/.test(line.trim())) {
-        inFence = !inFence;
+      if (/^```/.test(line.trim())) inFence = !inFence;
+      if (!inFence && /^#{1,2}\s/.test(line)) {
+        inCaseSection = EVAL_CASE_SECTION_RE.test(line);
         continue;
       }
-      if (inFence) continue;
-      const m = line.match(/^\|\s*`([^`]+)`\s*\|/);
-      if (m) {
-        const name = m[1].trim();
-        if (seen.has(name)) {
-          errors.push(`${evalReadmeRel}: duplicate table row for eval "${name}"`);
-        }
-        seen.add(name);
-        readmeCases.push(name);
+      if (inCaseSection) caseSectionLines.push(line);
+    }
+    if (!lines.some((l) => EVAL_CASE_SECTION_RE.test(l))) {
+      errors.push(`${evalReadmeRel}: no "## ... Cases" section with an eval case table`);
+    }
+
+    for (const name of extractFirstColumnBackticks(caseSectionLines)) {
+      if (seen.has(name)) {
+        errors.push(`${evalReadmeRel}: duplicate table row for eval "${name}"`);
       }
+      seen.add(name);
+      readmeCases.push(name);
     }
 
     const dirSet = new Set(caseDirs);
@@ -897,7 +1152,7 @@ function checkReadmeRoster(repoRoot) {
     };
   }
 
-  const lines = fs.readFileSync(readmePath, 'utf8').replace(/\r\n/g, '\n').split('\n');
+  const lines = readText(readmePath).split('\n');
 
   // Agents table
   const agentsSection = extractSection(lines, /^###\s+Agents(?:\s*\((\d+)\))?(?:\s|$)/, 3);
@@ -1013,7 +1268,7 @@ function checkReadmeRoster(repoRoot) {
  * from a target markdown file.
  */
 function extractSeverityScaleBlock(content, headingRe, stopRe) {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const lines = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
   let headingIdx = -1;
   for (let i = 0; i < lines.length; i++) {
     if (headingRe.test(lines[i])) {
@@ -1025,9 +1280,16 @@ function extractSeverityScaleBlock(content, headingRe, stopRe) {
     return { ok: false, error: 'section heading not found' };
   }
 
+  // A heading-like line inside a fenced example (`# comment`) does not end
+  // the section.
   let endIdx = lines.length;
+  let inFence = false;
   for (let i = headingIdx + 1; i < lines.length; i++) {
-    if (stopRe.test(lines[i])) {
+    if (/^\s*(?:```|~~~)/.test(lines[i])) {
+      inFence = !inFence;
+      continue;
+    }
+    if (!inFence && stopRe.test(lines[i])) {
       endIdx = i;
       break;
     }

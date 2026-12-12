@@ -181,6 +181,92 @@ test('parseFrontmatter: rejects malformed YAML frontmatter', () => {
   assert.equal(parseFrontmatter('---\nname:nospace\n---\n').ok, false);
 });
 
+test('parseFrontmatter: rejects unquoted values that strict YAML parsers reject', () => {
+  const rejected = [
+    'description: Use when: the user asks',
+    'description: ends with a colon:',
+    'description: `code` first',
+    'description: @mention first',
+    'description: %directive',
+    'description: ,comma',
+    'description: *alias',
+    'description: !local-tag value',
+    'description: - looks like a list',
+    'description: ? looks like a key',
+    'description: ]bracket',
+    'description: }brace',
+    'description: |x',
+    'description: first line\n  second: line',
+  ];
+  for (const line of rejected) {
+    const res = parseFrontmatter(`---\nname: demo\n${line}\n---\n`);
+    assert.equal(res.ok, false, `expected rejection for ${JSON.stringify(line)}`);
+  }
+  assert.match(
+    parseFrontmatter('---\ndescription: Use when: the user asks\n---\n').error,
+    /contains ": ".*quote the value.*\(line 2\)/
+  );
+
+  // Quoting makes the same text valid, and a colon without a space is plain text.
+  const quoted = parseFrontmatter(
+    "---\ndescription: 'Use when: the user asks'\nurl: http://example.com/a:b\n---\n"
+  );
+  assert.equal(quoted.ok, true, quoted.error);
+  assert.equal(quoted.data.description, 'Use when: the user asks');
+  assert.equal(quoted.data.url, 'http://example.com/a:b');
+});
+
+test('parseFrontmatter: accepts valid YAML constructs used in plugin frontmatter', () => {
+  const md = [
+    '--- ',
+    'name: demo',
+    'description: a long description',
+    '  that wraps onto a second line',
+    'summary: > # folded, with a comment',
+    '  folded one',
+    '  folded two',
+    'literal: |-',
+    '  keep',
+    '    indented',
+    'hooks:',
+    '  - matcher: Bash',
+    '    command: echo hi',
+    '  - matcher: Edit',
+    '    args:',
+    '      - one',
+    'paths:',
+    '- top-level-indent item',
+    'target:',
+    '  include:',
+    '    - a',
+    '    - b',
+    'focus: { source: file, path: out.md }',
+    'nested: [[a, b], {c: d}]',
+    'anchored: &anchor value',
+    'typed: !!str text',
+    '---',
+    'Body',
+  ].join('\n');
+
+  const res = parseFrontmatter(`﻿${md}`);
+  assert.equal(res.ok, true, res.error);
+  const data = JSON.parse(JSON.stringify(res.data));
+  assert.equal(data.description, 'a long description that wraps onto a second line');
+  assert.equal(data.summary, 'folded one folded two');
+  assert.equal(data.literal, 'keep\n  indented');
+  assert.deepEqual(data.hooks, [
+    { matcher: 'Bash', command: 'echo hi' },
+    { matcher: 'Edit', args: ['one'] },
+  ]);
+  assert.deepEqual(data.paths, ['top-level-indent item']);
+  assert.deepEqual(data.target, { include: ['a', 'b'] });
+  assert.deepEqual(data.focus, { source: 'file', path: 'out.md' });
+  assert.deepEqual(data.nested, [['a', 'b'], { c: 'd' }]);
+  assert.equal(data.anchored, 'value');
+  assert.equal(data.typed, 'text');
+  assert.equal(res.body, 'Body');
+});
+
 test('synthetic fixture repo passes checkRepo cleanly', () => {
   const { dir } = createValidFixtureRepo();
   try {
@@ -282,6 +368,7 @@ test('checkEvals: catches bad prompt frontmatter, missing grader type/weight, an
       'evals/README.md',
       [
         '# Eval Suite',
+        '## Skill Cases',
         '| Case | Skill | Asserts |',
         '|------|-------|---------|',
         '| `sample-case` | pr-description | First |',
@@ -369,6 +456,169 @@ test('checkSeverityScale: detects verbatim drift and prints line-by-line diff', 
     assert.match(res.errors[0], /agents\/code-reviewer\.md:\d+-\d+/);
     assert.match(res.errors[0], /^- A one-line fix for a real race is still HIGH\.$/m);
     assert.match(res.errors[0], /^\+ A one-line fix for a real race is MEDIUM\.$/m);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkEvals: reads case rows only from the "## ... Cases" sections', () => {
+  const { dir, write } = createValidFixtureRepo();
+  try {
+    write(
+      'evals/README.md',
+      [
+        '# Eval Suite',
+        '## Case Format',
+        '| Grader type | Meaning |',
+        '|-------------|---------|',
+        '| `regex` | Matches a pattern |',
+        '```',
+        '| `in-a-fence` | ignored |',
+        '```',
+        '## Skill Cases',
+        '| Case | Skill | Asserts |',
+        '|------|-------|---------|',
+        '| `sample-case` | pr-description | Sample check |',
+        '## Notes',
+        '| `also-not-a-case` | ignored |',
+      ].join('\n')
+    );
+    let res = checkEvals(dir);
+    assert.equal(res.ok, true, JSON.stringify(res.errors, null, 2));
+
+    write('evals/README.md', '# Eval Suite\n\n| `sample-case` | no section |\n');
+    res = checkEvals(dir);
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => /no "## \.\.\. Cases" section/.test(e)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkManifests: catches top-level and metadata version drift', () => {
+  const { dir, write } = createValidFixtureRepo();
+  try {
+    write(
+      '.claude-plugin/marketplace.json',
+      JSON.stringify({
+        name: 'demo-marketplace',
+        version: '0.0.1',
+        metadata: { version: '0.0.2' },
+        plugins: [{ name: 'demo-toolkit', source: './', version: '1.2.3' }],
+      })
+    );
+    const res = checkManifests(dir);
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => /top-level version "0\.0\.1" does not match/.test(e)));
+    assert.ok(res.errors.some((e) => /metadata\.version "0\.0\.2" does not match/.test(e)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkComponentFrontmatter: accepts a UTF-8 BOM and reports invalid YAML values', () => {
+  const { dir, write } = createValidFixtureRepo();
+  try {
+    write(
+      'skills/commit-message/SKILL.md',
+      '﻿---\nname: commit-message\ndescription: Writes commit messages.\n---\n'
+    );
+    let res = checkComponentFrontmatter(dir);
+    assert.equal(res.ok, true, JSON.stringify(res.errors, null, 2));
+
+    write(
+      'agents/finding-triage.md',
+      '---\nname: finding-triage\ndescription: Use when: findings need grading\n---\n'
+    );
+    res = checkComponentFrontmatter(dir);
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => /agents\/finding-triage\.md: .*quote the value/.test(e)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkReadmeRoster: reports missing sections and reads a tree whose last entry is skills/', () => {
+  const { dir, write } = createValidFixtureRepo();
+  try {
+    write(
+      'README.md',
+      [
+        '# demo-toolkit',
+        '### Agents (2)',
+        '| `code-reviewer` | x |',
+        '| `finding-triage` | x |',
+        '### Skills (2)',
+        '| `pr-description` | x |',
+        '| `commit-message` | x |',
+        '## Directory Structure',
+        '```',
+        'demo-toolkit/',
+        '├── agents/',
+        '│   ├── code-reviewer.md',
+        '│   └── finding-triage.md',
+        '└── skills/',
+        '    ├── pr-description/',
+        '    └── commit-message/',
+        '```',
+      ].join('\n')
+    );
+    let res = checkReadmeRoster(dir);
+    assert.equal(res.ok, true, JSON.stringify(res.errors, null, 2));
+
+    write('README.md', '# demo-toolkit\n\n## Directory Structure\n\nNo tree here.\n');
+    res = checkReadmeRoster(dir);
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => /missing "### Agents" section/.test(e)));
+    assert.ok(res.errors.some((e) => /missing "### Skills" section/.test(e)));
+    assert.ok(res.errors.some((e) => /has no fenced tree code block/.test(e)));
+
+    write('README.md', '# demo-toolkit\n');
+    res = checkReadmeRoster(dir);
+    assert.ok(res.errors.some((e) => /missing "## Directory Structure" section/.test(e)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkSeverityScale: ignores headings inside fences and reports a missing heading or file', () => {
+  const { dir, write } = createValidFixtureRepo();
+  try {
+    // A fenced `# comment` must not end the block early, so drift after it is caught.
+    const withFence = SAMPLE_SEVERITY_SCALE.replace(
+      'A one-line fix for a real race is still HIGH.',
+      '```\n# grade as HIGH\n```\n\nA one-line fix for a real race is still HIGH.'
+    );
+    const write3 = (scale) => {
+      write(
+        'skills/pr-description/SKILL.md',
+        `---\nname: pr-description\ndescription: PRs.\n---\n\n### Severity Scale\n\n${withFence}\n\n### Next\n`
+      );
+      write(
+        'agents/finding-triage.md',
+        `---\nname: finding-triage\ndescription: Triage.\n---\n\n## Severity Scale\n\n${scale}\n\n## Process\n`
+      );
+      write(
+        'agents/code-reviewer.md',
+        `---\nname: code-reviewer\ndescription: Review.\n---\n\n## Severity and Tags\n\n${withFence}\n\nEvery finding is also tagged:\n`
+      );
+    };
+    write3(withFence);
+    let res = checkSeverityScale(dir);
+    assert.equal(res.ok, true, JSON.stringify(res.errors, null, 2));
+
+    write3(withFence.replace('is still HIGH.', 'is MEDIUM.'));
+    res = checkSeverityScale(dir);
+    assert.equal(res.ok, false);
+    assert.match(res.errors[0], /^\+ A one-line fix for a real race is MEDIUM\.$/m);
+
+    write('agents/finding-triage.md', '---\nname: finding-triage\ndescription: x\n---\n\n## Scale\n');
+    res = checkSeverityScale(dir);
+    assert.ok(res.errors.some((e) => /finding-triage\.md: Severity Scale extraction failed \(section heading not found\)/.test(e)));
+
+    fs.rmSync(path.join(dir, 'agents/code-reviewer.md'));
+    res = checkSeverityScale(dir);
+    assert.ok(res.errors.some((e) => /agents\/code-reviewer\.md: file not found/.test(e)));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
