@@ -372,7 +372,7 @@ test('parseFrontmatter: accepts valid YAML constructs used in plugin frontmatter
     'Body',
   ].join('\n');
 
-  const res = parseFrontmatter(`﻿${md}`);
+  const res = parseFrontmatter(`\uFEFF${md}`);
   assert.equal(res.ok, true, res.error);
   const data = JSON.parse(JSON.stringify(res.data));
   assert.equal(data.description, 'a long description that wraps onto a second line');
@@ -645,7 +645,7 @@ test('checkComponentFrontmatter: accepts a UTF-8 BOM and reports invalid YAML va
   try {
     write(
       'skills/commit-message/SKILL.md',
-      '﻿---\nname: commit-message\ndescription: Writes commit messages.\n---\n'
+      '\uFEFF---\nname: commit-message\ndescription: Writes commit messages.\n---\n'
     );
     let res = checkComponentFrontmatter(dir);
     assert.equal(res.ok, true, JSON.stringify(res.errors, null, 2));

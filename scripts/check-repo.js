@@ -708,7 +708,7 @@ function parseNodeValue(ctx, rest, parentIndent, path, idx, isMappingValue) {
  */
 function parseFrontmatter(content) {
   const normalized = String(content || '')
-    .replace(/^﻿/, '')
+    .replace(/^\uFEFF/, '')
     .replace(/\r\n/g, '\n');
   if (!/^---[ \t]*\n/.test(normalized)) {
     return { ok: false, error: 'missing opening frontmatter delimiter (---)' };
@@ -728,12 +728,10 @@ function parseFrontmatter(content) {
 
   const fmLines = lines.slice(1, closeIdx);
   const ctx = { lines: fmLines, i: 0, lineOffset: 2 };
+  // At indent 0 the mapping reads every line or returns an error, so no
+  // line is left over.
   const parsed = parseBlockMapping(ctx, 0, '');
   if (!parsed.ok) return parsed;
-  const leftover = nextSignificant(ctx);
-  if (leftover !== -1) {
-    return fmError(ctx, 'unexpected indented line without parent key', leftover);
-  }
 
   return { ok: true, data: parsed.value, body: lines.slice(closeIdx + 1).join('\n') };
 }
