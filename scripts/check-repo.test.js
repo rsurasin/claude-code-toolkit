@@ -266,6 +266,44 @@ test('parseFrontmatter: a comment ends a value, so no text may follow it', () =>
   assert.deepEqual(data.focus, { source: 'file', path: 'out.md' });
 });
 
+test('parseFrontmatter: rejects tab indentation but not tabs in text or comments', () => {
+  const rejected = [
+    'a:\n\tb: y',
+    'a:\n  \tb: y',
+    'a:\n\t- x',
+    'a: x\n\ty',
+    'a: |\n\tx',
+  ];
+  for (const text of rejected) {
+    const res = parseFrontmatter(`---\n${text}\n---\n`);
+    assert.equal(res.ok, false, `expected rejection for ${JSON.stringify(text)}`);
+    assert.match(res.error, /YAML tab indentation not allowed \(line 3\)/);
+  }
+
+  const md = [
+    '---',
+    'literal: |',
+    '  first',
+    '  \tindented with a tab',
+    '\t# a tab-indented comment',
+    'plain: x',
+    '  \ty',
+    '  \t# a comment after spaces and a tab',
+    'quoted: "a',
+    '\tb"',
+    'flow: [a,',
+    '\tb]',
+    '---',
+  ].join('\n');
+  const res = parseFrontmatter(md);
+  assert.equal(res.ok, true, res.error);
+  const data = JSON.parse(JSON.stringify(res.data));
+  assert.equal(data.literal, 'first\n\tindented with a tab');
+  assert.equal(data.plain, 'x y');
+  assert.equal(data.quoted, 'a b');
+  assert.deepEqual(data.flow, ['a', 'b']);
+});
+
 test('parseFrontmatter: accepts valid YAML constructs used in plugin frontmatter', () => {
   const md = [
     '--- ',

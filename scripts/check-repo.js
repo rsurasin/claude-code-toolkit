@@ -309,6 +309,22 @@ function indentOf(line) {
   return line.length - line.trimStart().length;
 }
 
+/**
+ * Count only the leading spaces: YAML indentation is spaces, and a tab after
+ * them is separation whitespace or content.
+ */
+function spaceIndentOf(line) {
+  return line.length - line.replace(/^ +/, '').length;
+}
+
+/**
+ * True when a tab follows the leading spaces, which is an error on a line
+ * that opens a mapping key or sequence item.
+ */
+function hasTabIndent(line) {
+  return line[spaceIndentOf(line)] === '\t';
+}
+
 function isInsignificant(line) {
   const t = line.trim();
   return t === '' || t.startsWith('#');
@@ -336,6 +352,7 @@ function parseBlockMapping(ctx, indent, path) {
     const idx = nextSignificant(ctx);
     if (idx === -1) break;
     const line = ctx.lines[idx];
+    if (hasTabIndent(line)) return fmError(ctx, 'YAML tab indentation not allowed', idx);
     const ind = indentOf(line);
     if (ind < indent) break;
     if (ind > indent) {
@@ -389,6 +406,7 @@ function parseBlockSequence(ctx, indent, path, sharedIndent) {
     const idx = nextSignificant(ctx);
     if (idx === -1) break;
     const line = ctx.lines[idx];
+    if (hasTabIndent(line)) return fmError(ctx, 'YAML tab indentation not allowed', idx);
     const ind = indentOf(line);
     if (ind < indent) break;
     const text = line.slice(ind);
@@ -426,9 +444,11 @@ function parseBlockSequence(ctx, indent, path, sharedIndent) {
 /**
  * Collect the lines that continue a scalar begun on line `idx`: every
  * following line that is blank or indented deeper than `parentIndent`.
- * Stops early at a comment line when `stopAtComment` is set (plain scalars).
+ * For a plain scalar (`plain`), only spaces count as indentation and a
+ * comment line ends the scalar; quoted and flow values also take a line
+ * indented with a tab, as YAML allows inside them.
  */
-function takeContinuation(ctx, parentIndent, stopAtComment) {
+function takeContinuation(ctx, parentIndent, plain) {
   const out = [];
   let j = ctx.i;
   let lastContent = ctx.i;
@@ -439,8 +459,8 @@ function takeContinuation(ctx, parentIndent, stopAtComment) {
       j++;
       continue;
     }
-    if (indentOf(line) <= parentIndent) break;
-    if (stopAtComment && line.trim().startsWith('#')) break;
+    if ((plain ? spaceIndentOf(line) : indentOf(line)) <= parentIndent) break;
+    if (plain && line.trim().startsWith('#')) break;
     out.push(line.trim());
     j++;
     lastContent = j;
@@ -549,7 +569,8 @@ function foldLines(lines) {
 }
 
 /**
- * Parse a block scalar (`|` or `>`) whose header sat on line `idx`.
+ * Parse a block scalar (`|` or `>`) whose header sat on line `idx`. Only
+ * spaces count as its indentation; a tab after them is part of the text.
  */
 function parseBlockScalar(ctx, header, parentIndent, idx) {
   const m = header.match(BLOCK_SCALAR_RE);
@@ -559,7 +580,7 @@ function parseBlockScalar(ctx, header, parentIndent, idx) {
   let j = ctx.i;
   while (j < ctx.lines.length) {
     const line = ctx.lines[j];
-    if (line.trim() !== '' && indentOf(line) <= parentIndent) break;
+    if (line.trim() !== '' && spaceIndentOf(line) <= parentIndent) break;
     raw.push(line);
     j++;
   }
@@ -569,14 +590,14 @@ function parseBlockScalar(ctx, header, parentIndent, idx) {
   if (firstContent === undefined) return { ok: true, value: '' };
   const contentIndent = explicitIndent
     ? parentIndent + Number(explicitIndent)
-    : indentOf(firstContent);
+    : spaceIndentOf(firstContent);
 
   const lines = [];
   for (let k = 0; k < raw.length; k++) {
     const line = raw[k];
     if (line.trim() === '') {
       lines.push('');
-    } else if (indentOf(line) < contentIndent) {
+    } else if (spaceIndentOf(line) < contentIndent) {
       return fmError(ctx, 'block scalar line is indented less than its first line', idx + 1 + k);
     } else {
       lines.push(line.slice(contentIndent));
@@ -700,18 +721,7 @@ function parseFrontmatter(content) {
   }
 
   const fmLines = lines.slice(1, closeIdx);
-  for (let i = 0; i < fmLines.length; i++) {
-    if (/^ *\t/.test(fmLines[i]) && fmLines[i].trim() !== '') {
-      return { ok: false, error: `YAML tab indentation not allowed (line ${i + 2})` };
-    }
-  }
-
   const ctx = { lines: fmLines, i: 0, lineOffset: 2 };
-  const first = nextSignificant(ctx);
-  if (first !== -1 && indentOf(fmLines[first]) !== 0) {
-    return fmError(ctx, 'unexpected indented line without parent key', first);
-  }
-
   const parsed = parseBlockMapping(ctx, 0, '');
   if (!parsed.ok) return parsed;
   const leftover = nextSignificant(ctx);
