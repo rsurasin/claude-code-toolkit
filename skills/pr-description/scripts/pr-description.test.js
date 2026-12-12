@@ -920,6 +920,31 @@ test('computeRiskLevel: one-way door with all dimensions NOT RUN or N/A is HIGH 
   assert.equal(withNaBuiltins.ok, true);
   assert.equal(withNaBuiltins.level, 'HIGH (unverified)');
 
+  // No evidence plus a listed finding of any severity on a one-way door is CRITICAL
+  for (const sev of ['LOW', 'MEDIUM', 'HIGH']) {
+    const withFinding = computeRiskLevel({
+      reversibility: 'one-way',
+      gates: allNotRun,
+      unresolvedSeverities: [sev],
+    });
+    assert.equal(withFinding.ok, true);
+    assert.equal(withFinding.level, 'CRITICAL', `one-way, no evidence, ${sev} finding`);
+  }
+
+  // Control: the same evidence and findings on a two-way door stay HIGH
+  const twoWayLow = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allNotRun,
+    unresolvedSeverities: ['LOW'],
+  });
+  assert.equal(twoWayLow.level, 'HIGH (unverified)');
+  const twoWayMedium = computeRiskLevel({
+    reversibility: 'two-way',
+    gates: allNotRun,
+    unresolvedSeverities: ['MEDIUM'],
+  });
+  assert.equal(twoWayMedium.level, 'HIGH (findings, unverified)');
+
   // Partial verification (some PASS, some NOT RUN) on a one-way door is still CRITICAL
   const partial = computeRiskLevel({
     reversibility: 'one-way',
