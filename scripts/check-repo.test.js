@@ -304,6 +304,42 @@ test('parseFrontmatter: rejects tab indentation but not tabs in text or comments
   assert.deepEqual(data.flow, ['a', 'b']);
 });
 
+test('parseFrontmatter: a less-indented comment ends a block scalar', () => {
+  const md = [
+    '---',
+    'description: |',
+    '    first',
+    '',
+    '  # a comment less indented than the text',
+    'nested:',
+    '  d: >',
+    '      folded',
+    '    # note',
+    '  e: x',
+    'items:',
+    '- |',
+    '    x',
+    '  # c',
+    '---',
+  ].join('\n');
+  const res = parseFrontmatter(md);
+  assert.equal(res.ok, true, res.error);
+  const data = JSON.parse(JSON.stringify(res.data));
+  assert.equal(data.description, 'first');
+  assert.deepEqual(data.nested, { d: 'folded', e: 'x' });
+  assert.deepEqual(data.items, ['x']);
+
+  // Text after that comment no longer belongs to the scalar.
+  const after = parseFrontmatter('---\ndescription: |\n    first\n  # note\n    second\n---\n');
+  assert.equal(after.ok, false);
+  assert.match(after.error, /\(line 5\)/);
+  // A less-indented line that isn't a comment is still an error.
+  assert.match(
+    parseFrontmatter('---\ndescription: |\n    first\n   second\n---\n').error,
+    /block scalar line is indented less than its first line \(line 4\)/
+  );
+});
+
 test('parseFrontmatter: accepts valid YAML constructs used in plugin frontmatter', () => {
   const md = [
     '--- ',

@@ -576,8 +576,9 @@ function parseBlockScalar(ctx, header, parentIndent, idx) {
   const m = header.match(BLOCK_SCALAR_RE);
   const style = m[1];
   const explicitIndent = m[2] || m[5];
+  const start = ctx.i;
   const raw = [];
-  let j = ctx.i;
+  let j = start;
   while (j < ctx.lines.length) {
     const line = ctx.lines[j];
     if (line.trim() !== '' && spaceIndentOf(line) <= parentIndent) break;
@@ -598,7 +599,12 @@ function parseBlockScalar(ctx, header, parentIndent, idx) {
     if (line.trim() === '') {
       lines.push('');
     } else if (spaceIndentOf(line) < contentIndent) {
-      return fmError(ctx, 'block scalar line is indented less than its first line', idx + 1 + k);
+      // A less-indented comment ends the scalar; the caller reads on from it.
+      if (line.trim().startsWith('#')) {
+        ctx.i = start + k;
+        break;
+      }
+      return fmError(ctx, 'block scalar line is indented less than its first line', start + k);
     } else {
       lines.push(line.slice(contentIndent));
     }
