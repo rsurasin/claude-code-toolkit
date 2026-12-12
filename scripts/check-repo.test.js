@@ -461,7 +461,29 @@ test('parseFrontmatter: accepts a scalar value that starts on the next line', ()
 
   // The value on the next line gets the same checks as one on the key's line.
   assert.equal(parseFrontmatter('---\ndescription:\n  Use when: asked\n---\n').ok, false);
-  assert.equal(parseFrontmatter('---\ndescription:\n  \ttabbed\n---\n').ok, false);
+});
+
+test('parseFrontmatter: a tab after the indent is allowed only before a scalar', () => {
+  // Past the spaces that indent the line, a tab separates them from a
+  // scalar, as js-yaml and yaml read it.
+  const scalar = parseFrontmatter('---\ndescription:\n  \ttabbed\nitems:\n  -\n    \t"quoted"\n---\n');
+  assert.equal(scalar.ok, true, scalar.error);
+  assert.equal(scalar.data.description, 'tabbed');
+  assert.deepEqual([...scalar.data.items], ['quoted']);
+
+  // A tab is indentation when it opens a key or sequence item, or when the
+  // spaces before it don't indent the line past its parent.
+  const rejected = [
+    'description:\n  \tkey: value',
+    'description:\n  \t- item',
+    'description:\n\ttabbed',
+    'items:\n  -\n  \ttabbed',
+  ];
+  for (const fm of rejected) {
+    const bad = parseFrontmatter(`---\n${fm}\n---\n`);
+    assert.equal(bad.ok, false, `expected rejection for ${JSON.stringify(fm)}`);
+    assert.match(bad.error, /tab indentation/);
+  }
 });
 
 test('synthetic fixture repo passes checkRepo cleanly', () => {

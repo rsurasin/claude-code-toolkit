@@ -689,10 +689,19 @@ function parseNodeValue(ctx, rest, parentIndent, path, idx, isMappingValue) {
   if (raw === '' || raw.startsWith('#')) {
     const next = nextSignificant(ctx);
     if (next === -1) return { ok: true, value: '' };
-    const ind = indentOf(ctx.lines[next]);
-    const text = ctx.lines[next].slice(ind);
+    const line = ctx.lines[next];
+    const ind = indentOf(line);
+    const text = line.slice(ind);
     if (ind > parentIndent) {
-      if (hasTabIndent(ctx.lines[next])) return fmError(ctx, 'YAML tab indentation not allowed', next);
+      // A tab is indentation, which YAML forbids, when the spaces before it
+      // don't indent the line past its parent, or when the line opens a key
+      // or sequence item; otherwise it separates the indent from a scalar.
+      if (
+        hasTabIndent(line) &&
+        (spaceIndentOf(line) <= parentIndent || SEQ_ITEM_RE.test(text) || COMPACT_KEY_RE.test(text))
+      ) {
+        return fmError(ctx, 'YAML tab indentation not allowed', next);
+      }
       if (SEQ_ITEM_RE.test(text)) return parseBlockSequence(ctx, ind, path, false);
       if (COMPACT_KEY_RE.test(text)) return parseBlockMapping(ctx, ind, path);
       // Anything else is a scalar that starts on the next line
