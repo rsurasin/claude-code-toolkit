@@ -452,6 +452,85 @@ function takeContinuation(ctx, parentIndent, stopAtComment) {
 }
 
 /**
+ * Split a plain scalar line at its comment: a `#` that opens the line or
+ * follows whitespace. Quotes inside a plain scalar are ordinary characters.
+ */
+function stripPlainComment(line) {
+  const m = /(^|\s)#/.exec(line);
+  if (!m) return { text: line.trim(), commented: false };
+  return { text: line.slice(0, m.index).trim(), commented: true };
+}
+
+/**
+ * Remove comments from the lines of a quoted or flow value. Quotes are
+ * tracked across lines, so a `#` inside a multi-line quoted scalar stays
+ * text; a quote opens a scalar only at the start of a token. A comment is a
+ * `#` outside quotes that opens a line or follows whitespace, and it runs to
+ * the end of its line, so a comment-only line becomes blank.
+ */
+function stripFlowComments(lines) {
+  const out = [];
+  let quote = null;
+  for (const line of lines) {
+    let end = line.length;
+    let escaped = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quote === '"') {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          quote = null;
+        }
+        continue;
+      }
+      if (quote === "'") {
+        if (ch === "'") {
+          if (line[i + 1] === "'") {
+            i++;
+          } else {
+            quote = null;
+          }
+        }
+        continue;
+      }
+      if ((ch === '"' || ch === "'") && (i === 0 || /[\s[{,:]/.test(line[i - 1]))) {
+        quote = ch;
+      } else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+        end = i;
+        break;
+      }
+    }
+    out.push(line.slice(0, end).trimEnd());
+  }
+  return out;
+}
+
+/**
+ * Return the index just past the closing quote of the quoted scalar that
+ * opens `text`, or -1 when it never closes.
+ */
+function quotedScalarEnd(text) {
+  const q = text[0];
+  for (let j = 1; j < text.length; j++) {
+    if (q === '"' && text[j] === '\\') {
+      j++;
+      continue;
+    }
+    if (text[j] === q) {
+      if (q === "'" && text[j + 1] === "'") {
+        j++;
+        continue;
+      }
+      return j + 1;
+    }
+  }
+  return -1;
+}
+
+/**
  * Fold continuation lines the way YAML folds a multi-line flow scalar:
  * a single line break becomes a space, each blank line becomes a newline.
  */
@@ -550,22 +629,43 @@ function parseNodeValue(ctx, rest, parentIndent, path, idx, isMappingValue) {
   const flow = raw[0] === '[' || raw[0] === '{';
   const continuation = takeContinuation(ctx, parentIndent, !quoted && !flow);
 
+  // Comments come out line by line before the lines are joined, so a comment
+  // inside a multi-line collection can't swallow the lines after it, and text
+  // after a closing bracket or quote is still seen (and rejected).
   if (flow) {
-    const joined = [raw, ...continuation.filter((l) => l !== '')].join(' ');
+    const joined = stripFlowComments([raw, ...continuation])
+      .filter((l) => l !== '')
+      .join(' ');
     const parsed = parseFlowCollection(joined);
     return parsed.ok ? parsed : fmError(ctx, parsed.error, idx);
   }
 
   if (quoted) {
-    const joined = foldLines([raw, ...continuation]);
+    const joined = foldLines(stripFlowComments([raw, ...continuation]));
+    const end = quotedScalarEnd(joined);
+    if (end !== -1 && joined.slice(end).trim() !== '') {
+      return fmError(ctx, `unexpected text after the quoted value of "${path}"`, idx);
+    }
     const parsed = parseYamlScalar(joined);
     return parsed.ok ? parsed : fmError(ctx, parsed.error, idx);
   }
 
-  // Plain scalar: comments end each line; the lines fold into one value.
-  const parts = [stripInlineComment(raw).trim()];
+  // Plain scalar: the lines fold into one value, and a comment ends it, so
+  // no text may follow a comment.
+  const first = stripPlainComment(raw);
+  const parts = [first.text];
+  let commented = first.commented;
   for (const line of continuation) {
-    parts.push(line === '' ? '' : stripInlineComment(line).trim());
+    if (line === '') {
+      parts.push('');
+      continue;
+    }
+    if (commented) {
+      return fmError(ctx, `text follows a comment in the value of "${path}"; a comment ends a plain YAML scalar`, idx);
+    }
+    const next = stripPlainComment(line);
+    parts.push(next.text);
+    commented = next.commented;
   }
   const parsed = checkPlainScalar(foldLines(parts));
   return parsed.ok ? parsed : fmError(ctx, parsed.error, idx);

@@ -216,6 +216,56 @@ test('parseFrontmatter: rejects unquoted values that strict YAML parsers reject'
   assert.equal(quoted.data.url, 'http://example.com/a:b');
 });
 
+test('parseFrontmatter: a comment ends a value, so no text may follow it', () => {
+  const rejected = [
+    'description: Reviews code # TODO\n  and more',
+    "description: Don't # c\n  more",
+    'description: first\n  second # c\n  third',
+    'description: "Reviews code" # note\n  junk: here',
+    'description: "Reviews code"\n  # note\n  junk',
+    'tools: [Read, Grep] # c\n  Bash',
+    'tools: [Read]\n  # c\n  Bash',
+    'hooks:\n  - first # c\n    more',
+  ];
+  for (const text of rejected) {
+    const res = parseFrontmatter(`---\nname: demo\n${text}\n---\n`);
+    assert.equal(res.ok, false, `expected rejection for ${JSON.stringify(text)}`);
+  }
+  assert.match(
+    parseFrontmatter('---\ndescription: Reviews code # TODO\n  and more\n---\n').error,
+    /text follows a comment in the value of "description".*\(line 2\)/
+  );
+  assert.match(
+    parseFrontmatter('---\ndescription: "Reviews code" # note\n  junk: here\n---\n').error,
+    /unexpected text after the quoted value of "description" \(line 2\)/
+  );
+
+  const md = [
+    '---',
+    "plain: Don't do it # an apostrophe is text in a plain scalar",
+    'wrapped: first',
+    '  second # the comment ends the value',
+    'quoted: "a # inside quotes',
+    '  # still inside quotes',
+    '  b" # c',
+    '  # a comment-only line after the value',
+    'tools: [Read, # c',
+    '  # c',
+    '  "Grep # not a comment"]',
+    'focus: { source: file, # c',
+    '  path: out.md }',
+    '---',
+  ].join('\n');
+  const res = parseFrontmatter(md);
+  assert.equal(res.ok, true, res.error);
+  const data = JSON.parse(JSON.stringify(res.data));
+  assert.equal(data.plain, "Don't do it");
+  assert.equal(data.wrapped, 'first second');
+  assert.equal(data.quoted, 'a # inside quotes # still inside quotes b');
+  assert.deepEqual(data.tools, ['Read', 'Grep # not a comment']);
+  assert.deepEqual(data.focus, { source: 'file', path: 'out.md' });
+});
+
 test('parseFrontmatter: accepts valid YAML constructs used in plugin frontmatter', () => {
   const md = [
     '--- ',
