@@ -513,6 +513,26 @@ test('checkManifests: catches invalid JSON, version drift, wrong source, and mis
     assert.equal(res.ok, false);
     assert.ok(res.errors.some((e) => /no plugin entry found with name "demo-toolkit"/.test(e)));
 
+    // Marketplace entry without a version
+    write(
+      '.claude-plugin/marketplace.json',
+      JSON.stringify({
+        name: 'demo-marketplace',
+        plugins: [{ name: 'demo-toolkit', source: './' }],
+      })
+    );
+    res = checkManifests(dir);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.errors.some((e) => /marketplace\.json plugins\[0\] \(demo-toolkit\): missing non-empty "version"/.test(e))
+    );
+
+    // plugin.json without a version
+    write('.claude-plugin/plugin.json', JSON.stringify({ name: 'demo-toolkit' }));
+    res = checkManifests(dir);
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => /plugin\.json: missing non-empty "version"/.test(e)));
+
     // Invalid JSON
     write('.claude-plugin/plugin.json', '{ broken json');
     res = checkManifests(dir);
@@ -531,6 +551,10 @@ test('checkComponentFrontmatter: catches missing frontmatter, name mismatch, and
       'agents/code-reviewer.md',
       '---\nname: wrong-name\ndescription: Reviews code.\n---\n# Body\n'
     );
+    // Agent with no frontmatter at all
+    write('agents/finding-triage.md', '# Finding Triage\n\nNo frontmatter here.\n');
+    // Skill name mismatch
+    write('skills/pr-description/SKILL.md', '---\nname: pr-desc\ndescription: PRs.\n---\n# Body\n');
     // Skill missing description
     write('skills/commit-message/SKILL.md', '---\nname: commit-message\n---\n# Body\n');
     // Skill directory missing SKILL.md
@@ -539,6 +563,12 @@ test('checkComponentFrontmatter: catches missing frontmatter, name mismatch, and
     const res = checkComponentFrontmatter(dir);
     assert.equal(res.ok, false);
     assert.ok(res.errors.some((e) => /agents\/code-reviewer\.md.*does not match filename/.test(e)));
+    assert.ok(
+      res.errors.some((e) => /agents\/finding-triage\.md: missing opening frontmatter delimiter/.test(e))
+    );
+    assert.ok(
+      res.errors.some((e) => /skills\/pr-description\/SKILL\.md: frontmatter name "pr-desc" does not match directory "pr-description"/.test(e))
+    );
     assert.ok(
       res.errors.some((e) => /skills\/commit-message\/SKILL\.md.*missing non-empty "description"/.test(e))
     );
@@ -601,7 +631,8 @@ test('checkReadmeRoster: catches missing/stale agents & skills in tables, headin
         '|-------|--------------|',
         '| `code-reviewer` | Reviews code |',
         '| `ghost-agent` | Gone |',
-        '### Skills (2)',
+        '| `code-reviewer` | Duplicate |',
+        '### Skills (7)',
         '| Skill | What It Does |',
         '|-------|--------------|',
         '| `pr-description` | PR descriptions |',
@@ -624,6 +655,8 @@ test('checkReadmeRoster: catches missing/stale agents & skills in tables, headin
     assert.ok(res.errors.some((e) => /"### Agents \(99\)" count does not match 2/.test(e)));
     assert.ok(res.errors.some((e) => /Agents table is missing agent "finding-triage"/.test(e)));
     assert.ok(res.errors.some((e) => /Agents table lists unknown agent "ghost-agent"/.test(e)));
+    assert.ok(res.errors.some((e) => /Agents table has duplicate row for "code-reviewer"/.test(e)));
+    assert.ok(res.errors.some((e) => /"### Skills \(7\)" count does not match 2/.test(e)));
     assert.ok(res.errors.some((e) => /Skills table is missing skill "commit-message"/.test(e)));
     assert.ok(res.errors.some((e) => /Skills table has duplicate row for "pr-description"/.test(e)));
     assert.ok(res.errors.some((e) => /Directory Structure tree is missing "agents\/finding-triage\.md"/.test(e)));
