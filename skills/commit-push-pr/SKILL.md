@@ -65,7 +65,8 @@ Fast path: no review agents, no built-in review skills, no PR.
    node <skill-dir>/scripts/ship-context.js diff-info --base <base>
    ```
    (If `node` is unavailable, use `gate_scope: full` — never classify docs-only
-   by hand.) Record the UTC review cutoff (`date -u +%Y-%m-%dT%H:%M:%SZ`) and,
+   by hand.) On `warning: empty diff`, stop and check the base and that the
+   work is committed; there is nothing to review or ship. Record the UTC review cutoff (`date -u +%Y-%m-%dT%H:%M:%SZ`) and,
    if resolving a GitHub issue, snapshot it once
    (`gh issue view <N> --json title,body`); log both under `AUDIT (ship gates,
    review cutoff <time>)` in the active dev-tasks `context.md` if present.

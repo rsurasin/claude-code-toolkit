@@ -475,6 +475,7 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
     baseBranch,
     changedFiles,
     codeFiles,
+    emptyDiff: changedFiles.length === 0,
     docsOnlyGates,
     gateScope,
     inapplicableGates,
@@ -788,6 +789,11 @@ function main(argv) {
       console.log(JSON.stringify(info, null, 2));
     } else {
       console.log(`changed_files: ${info.changedFiles.length}`);
+      if (info.emptyDiff) {
+        console.log(
+          `warning: empty diff — no files changed in ${baseBranch}...${headRef}; check --base and that the branch has commits`
+        );
+      }
       console.log(`gate_scope: ${info.gateScope}`);
       if (info.inapplicableGates.length > 0) {
         console.log(`inapplicable_gates: ${info.inapplicableGates.join(', ')}`);

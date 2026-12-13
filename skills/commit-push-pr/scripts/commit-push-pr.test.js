@@ -129,6 +129,23 @@ test('inspectDiff: detects gate scope, harness files, and nested AGENTS.md for t
     git(['add', '.']);
     git(['commit', '-m', 'chore: init']);
 
+    // Empty diff (wrong base or no commits yet): flagged, never docs-only
+    const emptyInfo = inspectDiff(tmp, 'main');
+    assert.equal(emptyInfo.emptyDiff, true);
+    assert.equal(emptyInfo.gateScope, 'full');
+    const logs = [];
+    const origLog = console.log;
+    console.log = (msg) => logs.push(String(msg));
+    try {
+      assert.equal(shipContextMain(['diff-info', '--base', 'main', '--repo', tmp]), 0);
+    } finally {
+      console.log = origLog;
+    }
+    assert.ok(
+      logs.some((l) => l.startsWith('warning: empty diff')),
+      `Expected an empty-diff warning, got: ${logs.join(' | ')}`
+    );
+
     // Docs-only branch
     git(['checkout', '-b', 'docs/readme']);
     fs.writeFileSync(path.join(tmp, 'README.md'), '# Repo\nUpdated\n');
