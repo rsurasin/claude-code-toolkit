@@ -4,9 +4,10 @@ description: >
   Audit every agent harness's instruction files (AGENTS.md, .agents/rules/,
   CLAUDE.md, .claude/rules/, GEMINI.md, Cursor, Copilot, Windsurf, Cline) for
   factual drift, contradictions, cross-harness setup issues, and bloated or
-  stale rules. Dispatch whenever asked to check, sync, or audit agent
-  instruction files — never inline. Applies factual corrections only with
-  explicit approval; never modifies skills, agents, commands, decisions, or
+  stale rules. Dispatch whenever asked to check, sync, audit, update or fix
+  agent instruction files: never audit or edit them inline, and a request to
+  sync or update is not approval of a correction. Applies factual corrections
+  only with explicit approval; never modifies skills, agents, commands, decisions, or
   workflow rules.
 model: opus
 tools:
