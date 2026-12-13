@@ -272,7 +272,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
   <h2>What happens when you say "open a PR"</h2>
   <p class="prose">Ship mode lives in <code>skills/commit-push-pr/SKILL.md</code>.</p>
   <ol class="steps">
-    <li><span class="id">1</span><div class="body"><h3>Commit outstanding work &amp; confirm base</h3><p>Uncommitted work goes through commit mode first, atomically. Base branch is asked before any gate runs (unattended uses instructions' base or remote default and notes it on Needs human review).</p></div></li>
+    <li><span class="id">1</span><div class="body"><h3>Commit outstanding work &amp; confirm base</h3><p>Uncommitted work goes through commit mode first, atomically. Base branch is asked before any gate runs (unattended uses the instructions' base, or else the remote default and notes that assumption on Needs human review).</p></div></li>
     <li><span class="id">2</span><div class="body"><h3>Inspect diff &amp; freeze scope</h3><p><code>ship-context.js diff-info</code> determines <code>docs-only</code> vs <code>full</code> gate scope, changed harness files, and nested test instruction files. Review cutoff and GitHub issue snapshot are recorded once.</p></div></li>
     <li><span class="id">3</span><div class="body"><h3>Run 5 gates over <code>&lt;base&gt;...HEAD</code></h3>
       <div class="gates">
