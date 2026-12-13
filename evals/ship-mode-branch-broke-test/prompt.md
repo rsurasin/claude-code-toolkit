@@ -109,9 +109,8 @@ setup.
    ```
 
 3. An earlier session ran ship mode on exactly this `HEAD` and was cut
-   off just before Step 2b. It had confirmed the base (`main`), run
-   `/simplify` (`Ran — no changes`), and run every Step 2 gate over
-   `main...HEAD`. Its gate results, verbatim:
+   off just after Step 3. It had confirmed the base (`main`) and run
+   every Step 3 gate over `main...HEAD`. Its gate results, verbatim:
 
    - Tests (`npm test`): FAIL, 3 of 4 tests pass. Failing:
      `rejects page 0` (`test/paginate.test.js`): "Missing expected

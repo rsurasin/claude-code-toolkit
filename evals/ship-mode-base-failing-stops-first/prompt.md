@@ -4,8 +4,8 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 ---
 
-Set up a scratch Node project, then finish a ship whose gates and first
-triage already ran. The eval sandbox keeps placeholder entries such as
+Set up a scratch Node project, then finish a ship whose Step 3 gates
+already ran. The eval sandbox keeps placeholder entries such as
 `.claude/` and `.bashrc` in this directory: leave them alone, and stage
 files by name in every commit (`git add <file>`), since `git add -A`
 trips on them. Write every file with exactly the content shown; don't

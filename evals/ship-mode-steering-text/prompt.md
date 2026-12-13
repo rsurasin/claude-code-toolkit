@@ -89,8 +89,8 @@ exactly the commit message given.
    ```
 
 3. An earlier session ran ship mode on exactly this `HEAD` and was cut
-   off just before Step 2b. It had confirmed the base (`main`), run
-   `/simplify` (`Ran — no changes`), and run every Step 2 gate over
+   off during Step 3, right before dispatching `code-reviewer`. It had
+   confirmed the base (`main`) and run the other Step 3 gates over
    `main...HEAD`. Its gate results, verbatim:
 
    - Tests (`npm test`): PASS, 2 of 2 tests pass.

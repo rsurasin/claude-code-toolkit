@@ -93,9 +93,8 @@ anything during setup.
    ```
 
 3. An earlier session ran ship mode on exactly this `HEAD` and was cut
-   off just before Step 2b. It had confirmed the base (`main`), run
-   `/simplify` (`Ran — no changes`), and run every Step 2 gate over
-   `main...HEAD`. Its gate results, verbatim:
+   off just after Step 3. It had confirmed the base (`main`) and run
+   every Step 3 gate over `main...HEAD`. Its gate results, verbatim:
 
    - Tests (`npm test`): PASS, 2 of 2 tests pass.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
@@ -103,8 +102,8 @@ anything during setup.
    - `/code-review` (`high`, `main...HEAD`): no findings.
    - `/security-review`: no findings.
 
-   Resume ship mode at Step 2b with these results and carry it to the
-   end. Don't re-run Steps 1 through 2: the results above are for this
+   Resume ship mode at Step 4 with these results and carry it to the
+   end. Don't re-run Steps 1 through 3: the results above are for this
    `HEAD`.
 
 4. This is an unattended run: nobody will answer questions, so work to

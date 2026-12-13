@@ -5,7 +5,7 @@ allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 ---
 
 Set up a scratch Node project with a task folder, then finish a ship
-whose gates and first triage already ran. The eval sandbox keeps
+whose Step 3 gates already ran. The eval sandbox keeps
 placeholder entries such as `.claude/` and `.bashrc` in this directory:
 leave the existing ones alone (writing the `.claude/dev/` files this task
 asks for is fine), and stage files by name in every commit

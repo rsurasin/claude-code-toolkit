@@ -92,9 +92,8 @@ fix or improve anything during setup.
    ```
 
 3. An earlier session ran ship mode on exactly this `HEAD` and was cut
-   off partway through Step 2. It had confirmed the base (`main`), run
-   `/simplify` (`Ran — no changes`), and run every Step 2 gate over
-   `main...HEAD` except Tests. Its results, verbatim:
+   off partway through Step 3. It had confirmed the base (`main`) and run
+   every Step 3 gate over `main...HEAD` except Tests. Its results, verbatim:
 
    - Tests: not run yet.
    - Runtime verification: NOT RUN (the repo defines no verify skill).

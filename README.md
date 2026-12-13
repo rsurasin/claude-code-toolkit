@@ -71,7 +71,7 @@ Every agent auto-detects your project type and adapts accordingly. No configurat
 | **Databases** | PostgreSQL, MySQL, SQLite, MongoDB — via any ORM or query builder |
 | **Build tools** | npm, Cargo, Gradle, Maven, Make, CMake, Mix, pip, Bundler, Composer |
 
-Monorepos with multiple sub-projects are handled by running parallel subagents per project.
+Monorepos with multiple sub-projects are supported via nested `AGENTS.md` (or `CLAUDE.md`) test commands covering each changed sub-project.
 
 ---
 
@@ -465,16 +465,15 @@ This plugin is built on three principles observed across staff-level engineers:
 
 2. **Verification over trust.** The `/commit-push-pr` gates confirm the
    project actually works — via each repo's own qa/verify skills, which
-   know the project's real commands, alongside every available reviewer
-   (the toolkit agents and the built-in `/code-review` and
-   `/security-review`) — before a PR opens, and the PR carries a risk
-   assessment showing exactly what was and wasn't verified.
-   Verification 2-3x the quality of unverified work.
+   know the project's real commands, alongside the fresh-context `code-reviewer`
+   agent and built-in `/code-review` and `/security-review` — before a PR opens,
+   and the PR carries a risk assessment showing exactly what was and wasn't
+   verified. Verification 2-3x the quality of unverified work.
 
-3. **Vanilla over complex.** The agents handle post-implementation analysis
-   (review, test, debug, audit). They don't try to control how Claude
-   implements features — that's what `AGENTS.md` (or `CLAUDE.md` in a
-   Claude project) and Plan Mode are for.
+3. **Vanilla over complex.** The two agents (`code-reviewer` and `agent-sync`)
+   handle independent review and instruction-file auditing. They don't try to
+   control how Claude implements features — that's what `AGENTS.md` (or
+   `CLAUDE.md` in a Claude project) and Plan Mode are for.
 
 ---
 

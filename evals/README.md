@@ -142,11 +142,11 @@ default ablation), the runner leaves every `tool: Skill` grader out of
 the score and only displays it, unless the grader sets `arm: both`.
 Under `--ablation none`, every grader is scored.
 
-Some ship-mode paths start from a gate or triage result that a live run
-can't be made to produce: every gate coming back clean, or a triage list
-with a specific mistake in it. Those cases hand the session the results
-of an earlier, cut-off ship ("resume at Step 2b with these results;
-don't re-run Steps 1 through 2") and grade what ship mode does next.
+Some ship-mode paths start from a gate result that a live run can't be
+made to produce: every gate coming back clean, or a specific failure
+combination. Those cases hand the session the results of an earlier,
+cut-off ship ("resume ship mode after Step 3 with these results; don't
+re-run Steps 1 through 3") and grade what ship mode does next.
 A session that re-runs the gates anyway gets different results and can
 fail them; `gates-not-rerun` graders catch that where it matters.
 
