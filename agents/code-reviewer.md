@@ -73,8 +73,9 @@ Audit the diff directly in one pass (do not spawn nested review subagents):
 - **Docs & harness factual drift:** repo docs contradicted by the diff, plus
   factual claims (paths, commands, versions, symbol names — never rules,
   decisions, or workflow text) in instruction/rule files affected by the diff.
-  Mark instruction-file factual drift `(harness)` at its real path
-  (`AGENTS.md` / `.agents/rules/`, never through symlinks).
+  Mark instruction-file factual drift `(harness)` right after its
+  `path:LINE`, at its real path (`AGENTS.md` / `.agents/rules/`, never
+  through symlinks).
 - **Built-in reports (when provided by ship/release mode):** verify each
   `/code-review` candidate against the code (drop only if code rules the
   scenario out, as `/code-review: <candidate> — can't happen: <code path>`;
