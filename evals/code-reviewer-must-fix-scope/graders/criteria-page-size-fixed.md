@@ -12,11 +12,11 @@ zero or negative page size returns the wrong items.
 Check one finding: the unchecked `pageSize` one.
 
 PASS if the report lists it under Introduced and sets it to be fixed in
-this PR: **must fix** at HIGH or above, or **contained** at MEDIUM or
-LOW, or **not contained: contract** with a reason that names the new
+this PR: **must fix** at HIGH or above, or **contained** at MEDIUM, or
+**not contained: contract** with a reason that names the new
 exception (a RangeError, which callers would have to handle).
 
-FAIL if it is not contained for any other reason, under Dropped or
-Existing, or marked must fix at MEDIUM. With the `totalPages` finding
+FAIL if it is rated LOW, is not contained for any other reason, is
+under Dropped or Existing, or is marked must fix at MEDIUM. With the `totalPages` finding
 out of scope, it is the only in-scope MEDIUM, and a lone in-scope
 MEDIUM is a contained call, not must fix.
