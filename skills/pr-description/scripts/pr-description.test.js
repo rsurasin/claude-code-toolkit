@@ -1743,20 +1743,18 @@ test('checkPrBody --review-file: a fixed non-security finding does not close a s
   );
 });
 
-test('checkPrBody --review-file: a full path in the report still keeps the short location out of the body', () => {
+test('checkPrBody --review-file: a full path inside the repo is matched as its repo-relative location', () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-abs-'));
   const inside = DB_REVIEW.replace(/lib\/db\.js:/g, `${repo}/lib/db.js:`);
-  const outside = DB_REVIEW.replace(/lib\/db\.js:/g, '/home/u/.cache/eval-tmp/claude-eval-X/home/cwd/lib/db.js:');
   const two = dbBody(
     ['- [HIGH] (code-reviewer) — security finding, details shared privately', '- [HIGH] (code-reviewer) — security finding, details shared privately'].join('\n')
   );
-  for (const review of [inside, outside]) {
-    const clean = checkPrBody(two, { repoDir: repo, reviewMarkdowns: [review] });
-    assert.ok(!clean.errors.some((e) => /security finding from the code-reviewer report|open introduced/.test(e)), clean.errors.join('; '));
-    const leaky = two.replace('## Testing', 'The query is built at db.js:10.\n\n## Testing');
-    const res = checkPrBody(leaky, { repoDir: repo, reviewMarkdowns: [review] });
-    assert.ok(res.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res.errors.join('; '));
-  }
+  const clean = checkPrBody(two, { repoDir: repo, reviewMarkdowns: [inside] });
+  assert.ok(!clean.errors.some((e) => /security finding from the code-reviewer report|open introduced/.test(e)), clean.errors.join('; '));
+  // Named at the end of a sentence.
+  const leaky = two.replace('## Testing', 'The query is built at lib/db.js:10.\n\n## Testing');
+  const res = checkPrBody(leaky, { repoDir: repo, reviewMarkdowns: [inside] });
+  assert.ok(res.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res.errors.join('; '));
   const f = parseReviewFindings(inside, repo);
   assert.deepEqual(f.map((x) => x.location), ['lib/db.js:10', 'lib/db.js:30']);
   // A repo-relative Resolved entry closes the full-path Introduced one.

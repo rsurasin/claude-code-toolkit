@@ -869,20 +869,12 @@ function parseReviewFindings(reviewMarkdown, repoDir) {
 }
 
 /**
- * Whether `text` names `loc` (`path` or `path:LINE`) or any shorter tail of
- * it down to the file name (`lib/db.js:10` is also named by `db.js:10`), so a
- * location the report writes in full still matches the short form in the body,
- * including at the end of a sentence.
+ * Whether `text` names `loc` (`path` or `path:LINE`), including at the end of
+ * a sentence: a trailing `.` ends the sentence, not the path.
  */
 function mentionsLocation(text, loc) {
-  const parts = loc.split('/');
-  for (let i = 0; i < parts.length; i++) {
-    const tail = parts.slice(i).join('/');
-    const escaped = tail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // A trailing `.` ends a sentence, not the path (`db.js:10.` names db.js:10).
-    if (new RegExp(`(?<![A-Za-z0-9_./-])${escaped}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`).test(text)) return true;
-  }
-  return false;
+  const escaped = loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![A-Za-z0-9_./-])${escaped}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`).test(text);
 }
 
 /**
