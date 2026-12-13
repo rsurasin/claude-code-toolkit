@@ -82,9 +82,10 @@ Fast path: no review agents, no built-in review skills, no PR.
      run inside a `general-purpose` subagent returning its report verbatim
      (running it inline terminates the turn). Missing → `N/A`.
    - **`code-reviewer` agent** (always runs, fresh context, unattended &
-     read-only): pass `<base>...HEAD`, scope (issue snapshot, `plan.md`,
-     `tasks.md`, pre-cutoff `context.md` Decisions, user request), and any raw
-     `/code-review` + `/security-review` reports verbatim (no author commentary).
+     read-only): pass `<base>...HEAD`, `diff-info`'s `gate_scope`, scope
+     (issue snapshot, `plan.md`, `tasks.md`, pre-cutoff `context.md`
+     Decisions, user request), and any raw `/code-review` + `/security-review`
+     reports verbatim (no author commentary).
      It reviews correctness, security + installed scanners, perf, docs/harness
      factual drift, verifies `/code-review` candidates, merges duplicates, and
      returns graded findings + `Fix loop:` + `Gate Verdicts`. If it errors or
