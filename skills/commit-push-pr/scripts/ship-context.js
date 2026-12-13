@@ -281,9 +281,7 @@ function isDocsOnlyDiff(entries, mdAsCode) {
 const DOCS_ONLY_INAPPLICABLE_GATES = [
   'Runtime verification',
   'Code review (built-in)',
-  'Security',
   'Security (built-in)',
-  'Performance',
 ];
 
 /**
@@ -358,14 +356,14 @@ function computePrFlags(options = {}) {
     needsHumanReviewLine !== null &&
     /^nothing beyond a normal review\.?$/i.test(needsHumanReviewLine);
 
-  const triageFailed = Boolean(options.triageFailed);
-  if (triageFailed && hardStop === 'none') {
+  const reviewFailed = Boolean(options.reviewFailed);
+  if (reviewFailed && hardStop === 'none') {
     throw new Error(
-      '--triage-failed is a hard stop: pass --hard-stop unattended-blocked or --hard-stop attended-proceed'
+      '--review-failed is a hard stop: pass --hard-stop unattended-blocked or --hard-stop attended-proceed'
     );
   }
 
-  // Every hard stop opens a draft; a failed triage is always a hard stop (checked above).
+  // Every hard stop opens a draft; a failed independent review is always a hard stop (checked above).
   const draft = hardStop !== 'none';
   const blockedPrefix = hardStop === 'unattended-blocked';
   const needsHumanReviewLabel = draft || !isNormalReview;
@@ -404,11 +402,10 @@ function computePrFlags(options = {}) {
 
 /**
  * Inspect diff against baseBranch to determine:
- * - whether /simplify must run (any code file changed)
- * - whether Step 2 gates qualify for docs-only scoping (non-empty diff where
+ * - whether gates qualify for docs-only scoping (non-empty diff where
  *   every file is plain docs/content/media, excluding harness & prompt files)
  * - which harness files changed (must go on Needs human review)
- * - which root and nested AGENTS.md / CLAUDE.md files cover changed files (Step 2 Tests)
+ * - which root and nested AGENTS.md / CLAUDE.md files cover changed files (Tests)
  */
 function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
   const rootDir = resolveRepoRoot(repoDir);
@@ -435,28 +432,15 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
   const changedFiles = entries.map((e) => e.path);
 
   const codeFiles = changedFiles.filter((f) => !isNonCodeFile(f));
-  const simplifyRequired = codeFiles.length > 0;
   const mdAsCodeConfigs = findMdAsCodeConfigs(rootDir, targetHead);
   const docsOnlyGates = isDocsOnlyDiff(entries, mdAsCodeConfigs.length > 0);
-  let simplifySkipReason = null;
-  if (!simplifyRequired) {
-    if (changedFiles.length === 0) {
-      simplifySkipReason = 'Skipped — empty diff (no changed files; verify --base)';
-    } else {
-      // "docs-only" only when the gate scope agrees, so an AGENTS.md or
-      // SKILL.md change (full gate scope) is never called docs-only.
-      simplifySkipReason = docsOnlyGates
-        ? 'Skipped — docs-only diff'
-        : 'Skipped — non-code diff';
-    }
-  }
 
   const gateScope = docsOnlyGates ? 'docs-only' : 'full';
   const inapplicableGates = docsOnlyGates ? [...DOCS_ONLY_INAPPLICABLE_GATES] : [];
 
   const changedHarnessFiles = changedFiles.filter(isHarnessFile);
 
-  // Instruction files covering changed paths (Step 2 item 1 Tests)
+  // Instruction files covering changed paths (Tests gate)
   const isAgentsRepo = fs.existsSync(path.join(rootDir, 'AGENTS.md'));
   const targetFilename = isAgentsRepo ? 'AGENTS.md' : 'CLAUDE.md';
   const instructionFilesSet = new Set();
@@ -491,8 +475,6 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
     baseBranch,
     changedFiles,
     codeFiles,
-    simplifyRequired,
-    simplifySkipReason,
     docsOnlyGates,
     gateScope,
     inapplicableGates,
@@ -506,9 +488,9 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
 function printHelp() {
   console.log(`Usage:
   # Determine gh pr create / gh pr edit flags:
-  node ship-context.js flags [--body-file <path>] [--hard-stop none|unattended-blocked|attended-proceed] [--triage-failed] [--title "<title>"] [--json]
+  node ship-context.js flags [--body-file <path>] [--hard-stop none|unattended-blocked|attended-proceed] [--review-failed] [--title "<title>"] [--json]
 
-  # Inspect <base>...<head> for /simplify, gate scope, changed harness files, and nested AGENTS.md/CLAUDE.md:
+  # Inspect <base>...<head> for gate scope, changed harness files, and nested AGENTS.md/CLAUDE.md:
   node ship-context.js diff-info --base <ref> [--head <ref>] [--repo <dir>] [--json]
 `);
 }
@@ -534,7 +516,7 @@ function main(argv) {
   if (subcmd === 'flags') {
     let bodyFile = null;
     let hardStop = 'none';
-    let triageFailed = false;
+    let reviewFailed = false;
     let title = null;
     let existingPr = false;
 
@@ -548,8 +530,8 @@ function main(argv) {
         } else if (a === '--hard-stop') {
           hardStop = requireFlagValue(rest, i, '--hard-stop');
           i++;
-        } else if (a === '--triage-failed') {
-          triageFailed = true;
+        } else if (a === '--review-failed') {
+          reviewFailed = true;
         } else if (a === '--title') {
           title = requireFlagValue(rest, i, '--title');
           i++;
@@ -575,7 +557,7 @@ function main(argv) {
 
     let res;
     try {
-      res = computePrFlags({ bodyMarkdown, hardStop, triageFailed, title });
+      res = computePrFlags({ bodyMarkdown, hardStop, reviewFailed, title });
     } catch (err) {
       console.error(`Error: ${err.message}`);
       return 2;
@@ -655,9 +637,6 @@ function main(argv) {
       console.log(JSON.stringify(info, null, 2));
     } else {
       console.log(`changed_files: ${info.changedFiles.length}`);
-      console.log(
-        `simplify: ${info.simplifyRequired ? 'RUN' : info.simplifySkipReason}`
-      );
       console.log(`gate_scope: ${info.gateScope}`);
       if (info.inapplicableGates.length > 0) {
         console.log(`inapplicable_gates: ${info.inapplicableGates.join(', ')}`);

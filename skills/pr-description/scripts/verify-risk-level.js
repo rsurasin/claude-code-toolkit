@@ -8,10 +8,7 @@ const DIMENSIONS = [
   'Runtime verification',
   'Code review',
   'Code review (built-in)',
-  'Security',
   'Security (built-in)',
-  'Performance',
-  'Docs',
 ];
 
 const BUILTIN_DIMENSIONS = new Set([
@@ -23,9 +20,7 @@ const INAPPLICABLE_ALLOWED_DIMENSIONS = new Set([
   'Tests',
   'Runtime verification',
   'Code review (built-in)',
-  'Security',
   'Security (built-in)',
-  'Performance',
 ]);
 
 // Matches inapplicable-surface N/A on pure docs-only / non-code diffs, in
@@ -200,9 +195,8 @@ function computeRiskLevel(input) {
   const anyGap = gapDims.length > 0;
   const allNoEvidence = applicableDims.length > 0 && applicableDims.every(isGap);
   const testsGap = isGap('Tests');
-  const securityGap = isGap('Security');
-  const bothCodeReviewsGap = !ran('Code review') && !ran('Code review (built-in)');
-  const significantGap = testsGap || securityGap || bothCodeReviewsGap;
+  const codeReviewGap = isGap('Code review');
+  const significantGap = testsGap || codeReviewGap;
 
   const extraSevs = (input.unresolvedSeverities || [])
     .map((s) => String(s).trim().toUpperCase())
@@ -253,10 +247,7 @@ function computeRiskLevel(input) {
     floors.push('one-way door with clean checks -> HIGH (unverified)');
   }
   if (testsGap) floors.push('Tests NOT RUN -> at best HIGH (unverified)');
-  if (securityGap) floors.push('Security NOT RUN -> at best HIGH (unverified)');
-  if (bothCodeReviewsGap) {
-    floors.push('Code review and Code review (built-in) both NOT RUN/N/A -> at best HIGH (unverified)');
-  }
+  if (codeReviewGap) floors.push('Code review NOT RUN -> at best HIGH (unverified)');
   if (hasMediumOrHigh) floors.push('unresolved MEDIUM/HIGH findings -> at best HIGH (findings)');
   if (anyGap && !significantGap) {
     floors.push(`minor verification gap (${gapDims.join(', ')}) -> at best MEDIUM`);
@@ -362,7 +353,7 @@ function parsePrBodyRisk(markdown) {
     }
   }
 
-  // 8-row gate table inside ## Risk Assessment (whole body if the heading is missing)
+  // 5-row gate table inside ## Risk Assessment (whole body if the heading is missing)
   const riskSection = extractSection(markdown, 2, 'Risk Assessment') ?? markdown;
 
   const gates = {};
@@ -492,8 +483,7 @@ function printHelp() {
   node verify-risk-level.js --reversibility two-way|one-way \\
     --gate "Tests=PASS" --gate "Runtime verification=NOT RUN" \\
     --gate "Code review=PASS" --gate "Code review (built-in)=PASS" \\
-    --gate "Security=PASS" --gate "Security (built-in)=N/A" \\
-    --gate "Performance=PASS" --gate "Docs=PASS" [flags]
+    --gate "Security (built-in)=N/A" [flags]
 
 An inapplicable "N/A — docs-only diff" result is taken as given here; run
 check-pr-body.js --base <ref> to verify the diff really is docs-only.

@@ -26,10 +26,7 @@ function allPassGates(overrides = {}) {
     'Runtime verification': 'PASS',
     'Code review': 'PASS',
     'Code review (built-in)': 'PASS',
-    Security: 'PASS',
     'Security (built-in)': 'PASS',
-    Performance: 'PASS',
-    Docs: 'PASS',
     ...overrides,
   };
 }
@@ -38,7 +35,6 @@ function buildPrBody({
   riskLevel = 'LOW',
   reversibility = 'Two-way door — revertible with `git revert`.',
   gates = allPassGates(),
-  simplify = 'Ran — no changes',
   changes = '**New behavior:** Status endpoint returns JSON.',
   output = '```console\n$ node cli.js status --json\n{"state":"healthy","token":"<redacted>"}\n```',
   needsHumanReview = 'nothing beyond a normal review',
@@ -60,12 +56,7 @@ The CLI previously returned plain text even when \`--json\` was passed. This PR 
 | Runtime verification | repo verify | ${gates['Runtime verification']} |
 | Code review | \`code-reviewer\` agent | ${gates['Code review']} |
 | Code review (built-in) | \`/code-review\` skill | ${gates['Code review (built-in)']} |
-| Security | \`security-auditor\` agent | ${gates['Security']} |
 | Security (built-in) | \`/security-review\` skill | ${gates['Security (built-in)']} |
-| Performance | \`perf-audit\` agent | ${gates['Performance']} |
-| Docs | \`doc-sync\` agent | ${gates['Docs']} |
-
-**Simplify pre-pass:** ${simplify}
 
 All gates ran clean on the final commit.
 
@@ -115,12 +106,10 @@ test('computeRiskLevel: two-way door with all PASS is LOW', () => {
 
 test('computeRiskLevel: minor gaps keep two-way door at MEDIUM', () => {
   for (const override of [
-    { Docs: 'NOT RUN' },
-    { Performance: 'NOT RUN' },
     { 'Runtime verification': 'NOT RUN' },
     { 'Code review (built-in)': 'N/A' },
-    { 'Code review': 'NOT RUN' }, // built-in still PASS
-    { 'Security (built-in)': 'NOT RUN' }, // security-auditor still PASS
+    { 'Code review (built-in)': 'NOT RUN' },
+    { 'Security (built-in)': 'NOT RUN' },
     { 'Security (built-in)': 'N/A' },
   ]) {
     const res = computeRiskLevel({
@@ -135,7 +124,7 @@ test('computeRiskLevel: minor gaps keep two-way door at MEDIUM', () => {
 test('computeRiskLevel: LOW-only findings keep two-way door at MEDIUM', () => {
   const res = computeRiskLevel({
     reversibility: 'two-way',
-    gates: allPassGates({ Docs: 'ISSUES (LOW)', 'Runtime verification': 'NOT RUN' }),
+    gates: allPassGates({ 'Code review': 'ISSUES (LOW)', 'Runtime verification': 'NOT RUN' }),
   });
   assert.equal(res.ok, true);
   assert.equal(res.level, 'MEDIUM');
@@ -158,32 +147,17 @@ test('computeRiskLevel: all dimensions NOT RUN on two-way door -> HIGH (unverifi
       'Runtime verification': 'NOT RUN',
       'Code review': 'NOT RUN',
       'Code review (built-in)': 'NOT RUN',
-      Security: 'NOT RUN',
       'Security (built-in)': 'NOT RUN',
-      Performance: 'NOT RUN',
-      Docs: 'NOT RUN',
     }),
   });
   assert.equal(res.ok, true);
   assert.equal(res.level, 'HIGH (unverified)');
 });
 
-test('computeRiskLevel: Security NOT RUN -> HIGH (unverified) even when Security (built-in) PASS', () => {
+test('computeRiskLevel: Code review NOT RUN -> HIGH (unverified) even when built-ins PASS', () => {
   const res = computeRiskLevel({
     reversibility: 'two-way',
-    gates: allPassGates({ Security: 'NOT RUN', 'Security (built-in)': 'PASS' }),
-  });
-  assert.equal(res.ok, true);
-  assert.equal(res.level, 'HIGH (unverified)');
-});
-
-test('computeRiskLevel: both code-review gates NOT RUN/N/A -> HIGH (unverified)', () => {
-  const res = computeRiskLevel({
-    reversibility: 'two-way',
-    gates: allPassGates({
-      'Code review': 'NOT RUN',
-      'Code review (built-in)': 'N/A',
-    }),
+    gates: allPassGates({ 'Code review': 'NOT RUN', 'Code review (built-in)': 'PASS', 'Security (built-in)': 'PASS' }),
   });
   assert.equal(res.ok, true);
   assert.equal(res.level, 'HIGH (unverified)');
@@ -213,12 +187,11 @@ test('computeRiskLevel: significant gap + unresolved MEDIUM/HIGH -> HIGH (findin
   assert.equal(res.level, 'HIGH (findings, unverified)');
 });
 
-test('computeRiskLevel: minor gaps + Docs ISSUES (MEDIUM) -> HIGH (findings), whereas significant gaps -> HIGH (findings, unverified)', () => {
+test('computeRiskLevel: minor gaps + MEDIUM finding -> HIGH (findings), whereas significant gaps -> HIGH (findings, unverified)', () => {
   const minorGapCases = [
-    { 'Runtime verification': 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
-    { Performance: 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
-    { 'Code review (built-in)': 'N/A', Docs: 'ISSUES (MEDIUM)' },
-    { 'Security (built-in)': 'N/A', Docs: 'ISSUES (MEDIUM)' },
+    { 'Runtime verification': 'NOT RUN', 'Code review': 'ISSUES (MEDIUM)' },
+    { 'Code review (built-in)': 'N/A', 'Code review': 'ISSUES (MEDIUM)' },
+    { 'Security (built-in)': 'N/A', 'Code review': 'ISSUES (MEDIUM)' },
   ];
   for (const overrides of minorGapCases) {
     const res = computeRiskLevel({
@@ -230,9 +203,8 @@ test('computeRiskLevel: minor gaps + Docs ISSUES (MEDIUM) -> HIGH (findings), wh
   }
 
   const significantGapCases = [
-    { Tests: 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
-    { Security: 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
-    { 'Code review': 'NOT RUN', 'Code review (built-in)': 'N/A', Docs: 'ISSUES (MEDIUM)' },
+    { Tests: 'NOT RUN', 'Code review': 'ISSUES (MEDIUM)' },
+    { 'Code review': 'NOT RUN', 'Code review (built-in)': 'ISSUES (MEDIUM)' },
   ];
   for (const overrides of significantGapCases) {
     const res = computeRiskLevel({
@@ -256,13 +228,13 @@ test('computeRiskLevel: one-way door with clean checks -> HIGH (unverified)', ()
 test('computeRiskLevel: one-way door with any gap or finding -> CRITICAL', () => {
   const withGap = computeRiskLevel({
     reversibility: 'one-way',
-    gates: allPassGates({ Docs: 'NOT RUN' }),
+    gates: allPassGates({ 'Runtime verification': 'NOT RUN' }),
   });
   assert.equal(withGap.level, 'CRITICAL');
 
   const withLow = computeRiskLevel({
     reversibility: 'one-way',
-    gates: allPassGates({ Docs: 'ISSUES (LOW)' }),
+    gates: allPassGates({ 'Code review': 'ISSUES (LOW)' }),
   });
   assert.equal(withLow.level, 'CRITICAL');
 });
@@ -278,7 +250,7 @@ test('computeRiskLevel: failing tests, introduced CRITICAL, skipped gates, serio
   assert.equal(
     computeRiskLevel({
       reversibility: 'two-way',
-      gates: allPassGates({ Security: 'ISSUES (CRITICAL)' }),
+      gates: allPassGates({ 'Code review': 'ISSUES (CRITICAL)' }),
     }).level,
     'CRITICAL'
   );
@@ -427,9 +399,9 @@ test('checkPrBody: catches Risk table / Unresolved findings mismatch', () => {
 test('checkPrBody: enforces private wording on unresolved security findings', () => {
   const badBody = buildPrBody({
     riskLevel: 'HIGH (findings)',
-    gates: allPassGates({ Security: 'ISSUES (MEDIUM)' }),
+    gates: allPassGates({ 'Security (built-in)': 'ISSUES (MEDIUM)' }),
     needsHumanReview: 'Unresolved MEDIUM security finding',
-    unresolved: '- [MEDIUM] (security-auditor) `src/auth.js:42` — SQL injection — not contained: contract — breaks API',
+    unresolved: '- [MEDIUM] (/security-review) `src/auth.js:42` — SQL injection — not contained: contract — breaks API',
   });
   const badRes = checkPrBody(badBody, { repoDir: os.tmpdir() });
   assert.equal(badRes.ok, false);
@@ -438,9 +410,9 @@ test('checkPrBody: enforces private wording on unresolved security findings', ()
 
   const goodBody = buildPrBody({
     riskLevel: 'HIGH (findings)',
-    gates: allPassGates({ Security: 'ISSUES (MEDIUM)' }),
+    gates: allPassGates({ 'Security (built-in)': 'ISSUES (MEDIUM)' }),
     needsHumanReview: 'Unresolved MEDIUM security finding (details shared privately)',
-    unresolved: '- [MEDIUM] (security-auditor) — security finding, details shared privately',
+    unresolved: '- [MEDIUM] (/security-review) — security finding, details shared privately',
   });
   const goodRes = checkPrBody(goodBody, { repoDir: os.tmpdir() });
   assert.equal(goodRes.ok, true, `Unexpected errors: ${goodRes.errors.join('; ')}`);
@@ -528,23 +500,20 @@ test('checkPrBody CLI: verifies changed harness files via --base and returns exi
   }
 });
 
-test('parsePrBodyRisk: handles triage-failed single not-triaged line cleanly', () => {
+test('parsePrBodyRisk: handles review-failed single not-reviewed line cleanly', () => {
   const body = buildPrBody({
     riskLevel: 'HIGH (unverified)',
     gates: allPassGates({
       'Code review': 'NOT RUN',
       'Code review (built-in)': 'NOT RUN',
-      Security: 'NOT RUN',
       'Security (built-in)': 'NOT RUN',
-      Performance: 'NOT RUN',
-      Docs: 'NOT RUN',
     }),
-    needsHumanReview: 'triage failed twice, nothing graded the 3 raw findings',
-    unresolved: '- not triaged: triage failed twice (3 raw findings, in the ship report)',
+    needsHumanReview: 'independent review failed twice',
+    unresolved: '- not reviewed: independent review failed twice',
   });
   const parsed = parsePrBodyRisk(body);
   assert.deepEqual(parsed.errors, []);
-  const res = checkPrBody(body, { repoDir: os.tmpdir(), triageFailed: true });
+  const res = checkPrBody(body, { repoDir: os.tmpdir(), reviewFailed: true });
   assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
 });
 
@@ -656,10 +625,10 @@ test('checkPrBody: fails closed on unknown sources in Unresolved findings', () =
 test('checkPrBody: rejects security finding that leaks class or path alongside neutral phrase', () => {
   const leaky = buildPrBody({
     riskLevel: 'HIGH (findings)',
-    gates: allPassGates({ Security: 'ISSUES (HIGH)' }),
+    gates: allPassGates({ 'Security (built-in)': 'ISSUES (HIGH)' }),
     needsHumanReview: 'Unresolved HIGH security finding (details shared privately)',
     unresolved:
-      '- [HIGH] (security-auditor) SQL injection in auth.py — security finding, details shared privately',
+      '- [HIGH] (/security-review) SQL injection in auth.py — security finding, details shared privately',
   });
   const res = checkPrBody(leaky, { repoDir: os.tmpdir() });
   assert.equal(res.ok, false);
@@ -727,7 +696,7 @@ test('extractNeedsHumanReview & checkPrBody: rejects empty line and reads multi-
   assert.match(extracted, /packages\/api\/AGENTS\.md/);
 });
 
-test('checkPrBody: handles wrapped Unresolved findings and wrapped not-triaged lines', () => {
+test('checkPrBody: handles wrapped Unresolved findings and wrapped not-reviewed lines', () => {
   const wrappedFinding = buildPrBody({
     riskLevel: 'HIGH (findings)',
     gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
@@ -740,27 +709,24 @@ test('checkPrBody: handles wrapped Unresolved findings and wrapped not-triaged l
   const resFinding = checkPrBody(wrappedFinding, { repoDir: os.tmpdir() });
   assert.equal(resFinding.ok, true, `Unexpected errors: ${resFinding.errors.join('; ')}`);
 
-  const wrappedNotTriaged = buildPrBody({
+  const wrappedNotReviewed = buildPrBody({
     riskLevel: 'HIGH (unverified)',
     gates: allPassGates({
       'Code review': 'NOT RUN',
       'Code review (built-in)': 'NOT RUN',
-      Security: 'NOT RUN',
       'Security (built-in)': 'NOT RUN',
-      Performance: 'NOT RUN',
-      Docs: 'NOT RUN',
     }),
-    needsHumanReview: 'triage failed twice, nothing graded the 3 raw findings',
+    needsHumanReview: 'independent review failed twice',
     unresolved: [
-      '- not triaged: triage failed twice (3 raw findings, in the ship',
+      '- not reviewed: independent review failed twice (3 raw findings, in the ship',
       '  report)',
     ].join('\n'),
   });
-  const resNotTriaged = checkPrBody(wrappedNotTriaged, {
+  const resNotReviewed = checkPrBody(wrappedNotReviewed, {
     repoDir: os.tmpdir(),
-    triageFailed: true,
+    reviewFailed: true,
   });
-  assert.equal(resNotTriaged.ok, true, `Unexpected errors: ${resNotTriaged.errors.join('; ')}`);
+  assert.equal(resNotReviewed.ok, true, `Unexpected errors: ${resNotReviewed.errors.join('; ')}`);
 });
 
 test('isHarnessFile: detects nested agent dirs, .clinerules/, .golangci.toml, tslint.json, rustfmt.toml', () => {
@@ -860,13 +826,7 @@ test('verify-risk-level main(): CLI entry point handles flags, body-file, and er
         '--gate',
         'Code review (built-in)=PASS',
         '--gate',
-        'Security=PASS',
-        '--gate',
         'Security (built-in)=PASS',
-        '--gate',
-        'Performance=PASS',
-        '--gate',
-        'Docs=PASS',
         '--json',
       ]),
       0
@@ -899,10 +859,7 @@ test('computeRiskLevel: one-way door with all dimensions NOT RUN or N/A is HIGH 
     'Runtime verification': 'NOT RUN',
     'Code review': 'NOT RUN',
     'Code review (built-in)': 'NOT RUN',
-    Security: 'NOT RUN',
     'Security (built-in)': 'NOT RUN',
-    Performance: 'NOT RUN',
-    Docs: 'NOT RUN',
   };
   const res = computeRiskLevel({ reversibility: 'one-way', gates: allNotRun });
   assert.equal(res.ok, true);
@@ -1053,7 +1010,7 @@ test('checkPrBody: stops Unresolved findings at blank line, supports --outside-s
     unresolved: [
       '- [MEDIUM] (code-reviewer) `src/a.js:1` — bug — not contained: scope — out of scope for #1',
       '',
-      '- [LOW] (perf-audit) `src/old.js:5` — pre-existing allocation (tracked in #9)',
+      '- [LOW] (code-reviewer) `src/old.js:5` — pre-existing allocation (tracked in #9)',
     ].join('\n'),
   });
   const resExisting = checkPrBody(withExistingAfterBlank, { repoDir: os.tmpdir() });
@@ -1075,7 +1032,7 @@ test('checkPrBody: stops Unresolved findings at blank line, supports --outside-s
     gates: allPassGates({ 'Runtime verification': 'ISSUES (LOW)' }),
     needsHumanReview: 'nothing beyond a normal review',
     unresolved:
-      '- [LOW] (verify) `cli.js:12` — minor warning on empty input — no change recommended by triage — non-blocking',
+      '- [LOW] (verify) `cli.js:12` — minor warning on empty input — cleanup fix not confirmed',
   });
   const resRuntimeLow = checkPrBody(runtimeLow, { repoDir: os.tmpdir() });
   assert.equal(resRuntimeLow.ok, true, `Unexpected errors: ${resRuntimeLow.errors.join('; ')}`);
@@ -1095,14 +1052,12 @@ test('checkPrBody: supports --head for release ranges and validates expanded lin
   assert.equal(isHarnessFile('.pre-commit-config.yaml'), true);
   assert.equal(isHarnessFile('.clang-tidy'), true);
 
-  // Missing required section, missing Simplify pre-pass, missing New behavior
+  // Missing required section and missing New behavior
   const incomplete = buildPrBody({ changes: '- Changed something without behavior lead.' })
-    .replace(/\*\*Simplify pre-pass:\*\*.*\n/, '')
     .replace(/## Testing[\s\S]*?(?=## Screenshots)/, '');
   const resIncomplete = checkPrBody(incomplete, { repoDir: os.tmpdir() });
   assert.equal(resIncomplete.ok, false);
   assert.ok(resIncomplete.errors.some((e) => /Missing required section: `## Testing`/.test(e)));
-  assert.ok(resIncomplete.errors.some((e) => /Missing `\*\*Simplify pre-pass:\*\*`/.test(e)));
   assert.ok(resIncomplete.errors.some((e) => /`## Changes` must lead with/.test(e)));
 
   // --head diffs base...head rather than base...HEAD
@@ -1146,7 +1101,7 @@ test('checkPrBody: enforces security privacy after blank lines, even under --out
     unresolved: [
       'None',
       '',
-      '- [HIGH] (security-auditor) `src/auth/login.js:42` — SQL injection in login query',
+      '- [HIGH] (/security-review) `src/auth/login.js:42` — SQL injection in login query',
     ].join('\n'),
   });
   for (const outsideShipMode of [false, true]) {
@@ -1161,7 +1116,7 @@ test('checkPrBody: enforces security privacy after blank lines, even under --out
     unresolved: [
       'None',
       '',
-      '- [HIGH] (security-auditor) — security finding, details shared privately',
+      '- [HIGH] (/security-review) — security finding, details shared privately',
     ].join('\n'),
   });
   assert.equal(
@@ -1298,10 +1253,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     'Runtime verification': 'N/A — docs-only diff',
     'Code review': 'PASS',
     'Code review (built-in)': 'N/A — docs-only diff',
-    Security: 'N/A — docs-only diff',
     'Security (built-in)': 'N/A — docs-only diff',
-    Performance: 'N/A — docs-only diff',
-    Docs: 'PASS',
   };
   assert.equal(
     computeRiskLevel({ reversibility: 'two-way', gates: docsOnlyWithTests }).level,
@@ -1314,10 +1266,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     'Runtime verification': 'N/A (docs-only diff)',
     'Code review': 'PASS',
     'Code review (built-in)': 'N/A - non-code diff',
-    Security: 'N/A (non-code diff)',
     'Security (built-in)': 'n/a – Docs-Only Diff',
-    Performance: 'N/A -- docs-only diff',
-    Docs: 'PASS',
   };
   assert.equal(
     computeRiskLevel({ reversibility: 'two-way', gates: docsOnlyNoTests }).level,
@@ -1333,7 +1282,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     'MEDIUM'
   );
 
-  // Code review NOT RUN while Code review (built-in) is N/A — docs-only diff -> neither ran -> HIGH (unverified)
+  // Code review NOT RUN -> significant gap -> HIGH (unverified)
   assert.equal(
     computeRiskLevel({
       reversibility: 'two-way',
@@ -1342,11 +1291,11 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     'HIGH (unverified)'
   );
 
-  // Docs NOT RUN on a docs-only diff -> minor gap -> MEDIUM
+  // Runtime verification NOT RUN on a docs-only diff -> minor gap -> MEDIUM
   assert.equal(
     computeRiskLevel({
       reversibility: 'two-way',
-      gates: { ...docsOnlyWithTests, Docs: 'NOT RUN' },
+      gates: { ...docsOnlyWithTests, 'Runtime verification': 'NOT RUN' },
     }).level,
     'MEDIUM'
   );
@@ -1361,7 +1310,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
   );
 
   // "(no test command)" is Tests-only: any other gate rejects it
-  for (const dim of ['Runtime verification', 'Security', 'Security (built-in)', 'Performance']) {
+  for (const dim of ['Runtime verification', 'Code review (built-in)', 'Security (built-in)']) {
     const badSuffix = computeRiskLevel({
       reversibility: 'two-way',
       gates: { ...docsOnlyWithTests, [dim]: 'N/A — docs-only diff (no test command)' },
@@ -1370,7 +1319,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     assert.ok(badSuffix.errors.some((e) => e.includes(`"${dim}" cannot use "(no test command)"`)));
   }
 
-  // N/A — docs-only diff is rejected on Code review and Docs
+  // N/A — docs-only diff is rejected on Code review
   const badCodeReview = computeRiskLevel({
     reversibility: 'two-way',
     gates: { ...docsOnlyWithTests, 'Code review': 'N/A — docs-only diff' },
@@ -1378,20 +1327,13 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
   assert.equal(badCodeReview.ok, false);
   assert.match(badCodeReview.errors[0], /Code review.*cannot be N\/A/);
 
-  const badDocs = computeRiskLevel({
+  // Bare N/A on Code review is still rejected
+  const bareCr = computeRiskLevel({
     reversibility: 'two-way',
-    gates: { ...docsOnlyWithTests, Docs: 'N/A — docs-only diff' },
+    gates: allPassGates({ 'Code review': 'N/A' }),
   });
-  assert.equal(badDocs.ok, false);
-  assert.match(badDocs.errors[0], /Docs.*cannot be N\/A/);
-
-  // Bare N/A on Security or Performance is still rejected
-  const bareSec = computeRiskLevel({
-    reversibility: 'two-way',
-    gates: allPassGates({ Security: 'N/A' }),
-  });
-  assert.equal(bareSec.ok, false);
-  assert.match(bareSec.errors[0], /Security.*cannot be N\/A/);
+  assert.equal(bareCr.ok, false);
+  assert.match(bareCr.errors[0], /Code review.*cannot be N\/A/);
 
   // One-way door with inapplicable N/A and clean applicable gates -> HIGH (unverified)
   assert.equal(
@@ -1402,7 +1344,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
   assert.equal(
     computeRiskLevel({
       reversibility: 'one-way',
-      gates: { ...docsOnlyWithTests, Tests: 'NOT RUN', 'Code review': 'NOT RUN', Docs: 'NOT RUN' },
+      gates: { ...docsOnlyWithTests, Tests: 'NOT RUN', 'Code review': 'NOT RUN' },
     }).level,
     'HIGH (unverified)'
   );
@@ -1410,7 +1352,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
   assert.equal(
     computeRiskLevel({
       reversibility: 'one-way',
-      gates: { ...docsOnlyWithTests, Docs: 'NOT RUN' },
+      gates: { ...docsOnlyWithTests, 'Runtime verification': 'NOT RUN' },
     }).level,
     'CRITICAL'
   );
@@ -1422,15 +1364,11 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     'Runtime verification': 'N/A — docs-only diff',
     'Code review': 'PASS',
     'Code review (built-in)': 'N/A — docs-only diff',
-    Security: 'N/A — docs-only diff',
     'Security (built-in)': 'N/A — docs-only diff',
-    Performance: 'N/A — docs-only diff',
-    Docs: 'PASS',
   };
   const docsPrBody = buildPrBody({
     riskLevel: 'LOW',
     gates: docsOnlyGates,
-    simplify: 'Skipped — docs-only diff',
     changes: 'No behavior change.\n\n### Documentation\n- Updated setup instructions.',
     output: 'N/A — docs-only change, nothing to run',
     needsHumanReview: 'nothing beyond a normal review',
@@ -1443,7 +1381,7 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
   assert.equal(resNoBase.computedRiskLevel, 'LOW');
   assert.equal(resNoBase.needsHumanReviewLabel, false);
   assert.ok(
-    resNoBase.errors.some((e) => /Gate "Security" uses inapplicable N\/A.*pass --base/.test(e))
+    resNoBase.errors.some((e) => /Gate "Security \(built-in\)" uses inapplicable N\/A.*pass --base/.test(e))
   );
 
   // Missing-tool N/A still requires Needs human review
@@ -1505,7 +1443,7 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     const resCode = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
     assert.equal(resCode.ok, false);
     assert.ok(
-      resCode.errors.some((e) => /Gate "Security" cannot use inapplicable N\/A.*not a docs-only diff/.test(e))
+      resCode.errors.some((e) => /Gate "Security \(built-in\)" cannot use inapplicable N\/A.*not a docs-only diff/.test(e))
     );
 
     // 3. Harness markdown branch -> rejects N/A — docs-only diff rows
@@ -1518,7 +1456,6 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
       buildPrBody({
         riskLevel: 'LOW',
         gates: docsOnlyGates,
-        simplify: 'Skipped — docs-only diff',
         changes: 'No behavior change.',
         output: 'N/A — docs-only change',
         needsHumanReview: 'AGENTS.md updated',

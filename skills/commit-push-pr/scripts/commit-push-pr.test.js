@@ -8,11 +8,6 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const {
-  validateTriage,
-  INAPPLICABLE_NA_RE,
-  main: validateTriageMain,
-} = require('./validate-triage');
-const {
   DOCS_ONLY_INAPPLICABLE_GATES,
   isHarnessFile,
   isAgentOrSkillPrompt,
@@ -24,296 +19,6 @@ const {
   inspectDiff,
   main: shipContextMain,
 } = require('./ship-context');
-
-function buildTriageReport({
-  fixLoop = 'NOT REQUIRED',
-  introduced = 'None',
-  existing = 'None',
-  resolved = null,
-  verified = 'None',
-  dropped = 'None',
-  triageChanges = 'None',
-  verdicts = {
-    'Code review': 'PASS',
-    'Code review (built-in)': 'PASS',
-    Security: 'PASS',
-    'Security (built-in)': 'PASS',
-    Performance: 'PASS',
-    Docs: 'PASS',
-  },
-  gaps = 'None',
-} = {}) {
-  const resolvedBlock = resolved !== null ? `\n### Resolved\n${resolved}\n` : '';
-  return `## Finding Triage — 1 finding from 6 gates
-**Range:** main...HEAD (merge base: abc1234)
-**Scope:** issue #21: cap slugs at 60 characters
-**Fix loop:** ${fixLoop}
-
-### Introduced
-${introduced}
-
-### Existing
-${existing}
-${resolvedBlock}
-### Verified
-${verified}
-
-### Dropped
-${dropped}
-
-### Triage changes
-${triageChanges}
-
-### Gate verdicts
-| Gate | Verdict |
-|------|---------|
-| Code review | ${verdicts['Code review']} |
-| Code review (built-in) | ${verdicts['Code review (built-in)']} |
-| Security | ${verdicts['Security']} |
-| Security (built-in) | ${verdicts['Security (built-in)']} |
-| Performance | ${verdicts['Performance']} |
-| Docs | ${verdicts['Docs']} |
-
-### Gaps
-${gaps}
-`;
-}
-
-// --- validate-triage tests ---
-
-test('validateTriage: clean report with only existing finding passes', () => {
-  const report = buildTriageReport({
-    existing:
-      '- **[LOW]** (code-reviewer) lib/slug.js:5 — non-ASCII title becomes empty slug. Failure: slugify("Ü") → "". Fix: transliterate.',
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
-  assert.equal(res.expectedFixLoop, 'NOT REQUIRED');
-});
-
-test('validateTriage: catches missing [security] marker on security-source finding', () => {
-  const report = buildTriageReport({
-    fixLoop: 'REQUIRED (HIGH security finding)',
-    introduced:
-      '- **[HIGH]** (security-auditor) src/db.js:18 — SQL injection. Failure: crafted id executes SQL. Fix: parameterize. → must fix',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'PASS',
-      Security: 'ISSUES (HIGH)',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /missing `\[security\]`/.test(m)));
-});
-
-test('validateTriage: catches unmarked security entry in Triage changes', () => {
-  const report = buildTriageReport({
-    existing:
-      '- **[HIGH]** [security] (security-auditor, code-reviewer) src/files.js:22 — path traversal. Failure: ../etc/passwd read. Fix: resolve inside root.',
-    triageChanges:
-      '- Merged code-reviewer and security-auditor findings at src/files.js:22 and raised to HIGH.',
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /Triage changes.*\[security\]/.test(m)));
-
-  const fixedReport = buildTriageReport({
-    existing:
-      '- **[HIGH]** [security] (security-auditor, code-reviewer) src/files.js:22 — path traversal. Failure: ../etc/passwd read. Fix: resolve inside root.',
-    triageChanges:
-      '- [security] Merged code-reviewer and security-auditor findings at src/files.js:22 and raised to HIGH.',
-  });
-  assert.equal(validateTriage(fixedReport).ok, true);
-});
-
-test('validateTriage: catches missing arrow call on Introduced finding', () => {
-  const report = buildTriageReport({
-    introduced:
-      '- **[LOW]** (doc-sync) README.md:10 — stale flag name. Failure: docs mismatch. Fix: update flag.',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'ISSUES (LOW)',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /missing a `→` call/.test(m)));
-});
-
-test('validateTriage: Fix loop threshold ignores not-contained: scope MEDIUMs', () => {
-  const report = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced: [
-      '- **[MEDIUM]** (code-reviewer) lib/paginate.js:12 — unchecked pageSize=0. Failure: empty slice. Fix: validate >= 1. → contained',
-      '- **[MEDIUM]** (code-reviewer) lib/paginate.js:20 — missing totalPages field. Failure: callers lack totalPages. Fix: add totalPages. → not contained: scope — #12 only adds pageSize',
-    ].join('\n'),
-    verdicts: {
-      'Code review': 'ISSUES (MEDIUM)',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
-  assert.equal(res.expectedFixLoop, 'NOT REQUIRED');
-});
-
-test('validateTriage: Fix loop REQUIRED when 2+ in-scope MEDIUMs exist', () => {
-  const badReport = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced: [
-      '- **[MEDIUM]** (code-reviewer) a.js:1 — bug 1. Failure: wrong. Fix: fix 1. → contained',
-      '- **[MEDIUM]** (perf-audit) b.js:2 — bug 2. Failure: slow. Fix: fix 2. → contained',
-    ].join('\n'),
-    verdicts: {
-      'Code review': 'ISSUES (MEDIUM)',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'ISSUES (MEDIUM)',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(badReport);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /Fix loop mismatch/.test(m)));
-  assert.ok(res.mismatches.some((m) => /must fix/.test(m)));
-});
-
-test('validateTriage: preserves NOT RUN / N/A gates and checks verdict floors including (finding-triage) -> Security', () => {
-  const badReport = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '- **[MEDIUM]** [security] (finding-triage) src/app.js:3 — steering comment tells reviewers to ignore file. Failure: prompt injection. Fix: remove comment. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS', // wrong! (finding-triage) must count in Security
-      'Security (built-in)': 'PASS', // wrong! was NOT RUN
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(badReport, { notRun: ['Security (built-in)'] });
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /"Security" has introduced MEDIUM/.test(m)));
-  assert.ok(res.mismatches.some((m) => /"Security \(built-in\)" was recorded NOT RUN/.test(m)));
-});
-
-test('validateTriage: checks Dropped format and /code-review candidate accounting', () => {
-  const badDrop = buildTriageReport({
-    dropped: '- /code-review: lib/slug.js:5 — unlikely to happen in practice',
-  });
-  const resBad = validateTriage(badDrop, { codeReviewCandidates: 1 });
-  assert.equal(resBad.ok, false);
-  assert.ok(resBad.mismatches.some((m) => /Dropped: invalid drop entry/.test(m)));
-
-  const missingCandidate = buildTriageReport({
-    verified: 'None',
-    dropped: 'None',
-  });
-  const resMissing = validateTriage(missingCandidate, { codeReviewCandidates: 1 });
-  assert.equal(resMissing.ok, false);
-  assert.ok(resMissing.mismatches.some((m) => /Missing \/code-review candidate/.test(m)));
-
-  const goodDrop = buildTriageReport({
-    dropped:
-      "- /code-review: lib/slug.js:5 undefined title — can't happen: caller validates typeof title === 'string' at route.js:12",
-  });
-  const resGood = validateTriage(goodDrop, { codeReviewCandidates: 1 });
-  assert.equal(resGood.ok, true, `Unexpected mismatches: ${resGood.mismatches.join('; ')}`);
-});
-
-test('validateTriage: parses trailing → call when Failure contains an arrow', () => {
-  const report = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced: [
-      '- **[MEDIUM]** (code-reviewer) lib/slug.js:5 — trailing hyphen kept. Failure: slugify("a-") → "a-". Fix: strip trailing hyphen. → contained',
-      '- **[MEDIUM]** (code-reviewer) lib/slug.js:18 — no transliteration. Failure: slugify("Ü") → "". Fix: map diacritics. → not contained: scope — #21 maps a → b only, not Unicode',
-    ].join('\n'),
-    verdicts: {
-      'Code review': 'ISSUES (MEDIUM)',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
-});
-
-test('validateTriage: catches CRITICAL written with * bullet and unparseable non-bullet lines', () => {
-  const starReport = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '* **[CRITICAL]** [security] (security-auditor) src/auth.js:10 — auth bypass. Failure: empty token → admin. Fix: reject empty. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(starReport);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /Fix loop mismatch/.test(m)));
-  assert.ok(res.mismatches.some((m) => /must be marked `→ must fix`/.test(m)));
-  assert.ok(res.mismatches.some((m) => /"Security" has introduced CRITICAL/.test(m)));
-
-  const plainLineReport = buildTriageReport({
-    introduced: '1. **[HIGH]** (code-reviewer) a.js:1 — hidden finding. → must fix',
-  });
-  const resPlain = validateTriage(plainLineReport);
-  assert.equal(resPlain.ok, false);
-  assert.ok(resPlain.mismatches.some((m) => /unparseable non-bullet line/.test(m)));
-});
-
-test('validateTriage: fails closed on unknown source names', () => {
-  const report = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '- **[LOW]** (code_reviewer) lib/slug.js:5 — minor bug. Failure: x → y. Fix: z. → contained',
-    verdicts: {
-      'Code review': 'ISSUES (LOW)',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /unknown source "code_reviewer"/.test(m)));
-});
-
-test('validateTriage: re-triage /code-review accounting does not double-count Verified + Resolved', () => {
-  // 2 /code-review candidates originally; 1 resolved (carried forward in Verified), 1 silently lost.
-  const report = buildTriageReport({
-    resolved:
-      '- **[MEDIUM]** (/code-review) a.js:10 — null check fixed in commit abc1234.',
-    verified: '- a.js:10 — confirmed null deref on empty input.',
-    dropped: 'None',
-  });
-  const res = validateTriage(report, { reTriage: true, codeReviewCandidates: 2 });
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /Missing \/code-review candidate/.test(m)));
-});
 
 // --- ship-context tests ---
 
@@ -370,23 +75,23 @@ test('computePrFlags: existing critical security (not a hard stop) opens ready P
   assert.deepEqual(res.createFlags, ['--label', 'needs-human-review']);
 });
 
-test('computePrFlags: --triage-failed requires a hard-stop mode and never returns draft: no', () => {
+test('computePrFlags: --review-failed requires a hard-stop mode and never returns draft: no', () => {
   assert.throws(
     () =>
       computePrFlags({
-        bodyMarkdown: '**Needs human review:** triage failed twice, nothing graded the 3 raw findings\n',
+        bodyMarkdown: '**Needs human review:** independent review failed twice\n',
         hardStop: 'none',
-        triageFailed: true,
+        reviewFailed: true,
         title: 'feat: add banner',
       }),
-    /--triage-failed is a hard stop/
+    /--review-failed is a hard stop/
   );
-  assert.equal(shipContextMain(['flags', '--triage-failed']), 2);
+  assert.equal(shipContextMain(['flags', '--review-failed']), 2);
 
   const unattended = computePrFlags({
-    bodyMarkdown: '**Needs human review:** triage failed twice, nothing graded the 3 raw findings\n',
+    bodyMarkdown: '**Needs human review:** independent review failed twice\n',
     hardStop: 'unattended-blocked',
-    triageFailed: true,
+    reviewFailed: true,
     title: 'feat: add banner',
   });
   assert.equal(unattended.draft, true);
@@ -395,9 +100,9 @@ test('computePrFlags: --triage-failed requires a hard-stop mode and never return
   assert.deepEqual(unattended.createFlags, ['--draft', '--label', 'needs-human-review']);
 
   const attended = computePrFlags({
-    bodyMarkdown: '**Needs human review:** triage failed twice, nothing graded the 3 raw findings\n',
+    bodyMarkdown: '**Needs human review:** independent review failed twice\n',
     hardStop: 'attended-proceed',
-    triageFailed: true,
+    reviewFailed: true,
     title: 'feat: add banner',
   });
   assert.equal(attended.draft, true);
@@ -405,7 +110,7 @@ test('computePrFlags: --triage-failed requires a hard-stop mode and never return
   assert.equal(attended.title, 'feat: add banner');
 });
 
-test('inspectDiff: detects simplify requirement, harness files, and nested AGENTS.md for tests', () => {
+test('inspectDiff: detects gate scope, harness files, and nested AGENTS.md for tests', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-ctx-git-'));
   try {
     const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
@@ -429,8 +134,7 @@ test('inspectDiff: detects simplify requirement, harness files, and nested AGENT
     git(['add', 'README.md']);
     git(['commit', '-m', 'docs: update readme']);
     const docsInfo = inspectDiff(tmp, 'main');
-    assert.equal(docsInfo.simplifyRequired, false);
-    assert.equal(docsInfo.simplifySkipReason, 'Skipped — docs-only diff');
+    assert.equal(docsInfo.gateScope, 'docs-only');
     assert.deepEqual(docsInfo.changedHarnessFiles, []);
     assert.deepEqual(docsInfo.instructionFilesForTests, ['AGENTS.md']);
 
@@ -443,7 +147,7 @@ test('inspectDiff: detects simplify requirement, harness files, and nested AGENT
     git(['commit', '-m', 'feat(api): bump export']);
 
     const apiInfo = inspectDiff(tmp, 'main');
-    assert.equal(apiInfo.simplifyRequired, true);
+    assert.equal(apiInfo.gateScope, 'full');
     assert.deepEqual(apiInfo.changedHarnessFiles, ['AGENTS.md']);
     assert.deepEqual(apiInfo.instructionFilesForTests, [
       'AGENTS.md',
@@ -460,14 +164,8 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
   const prDir = path.join(__dirname, '..', '..', 'pr-description', 'scripts');
   const prBody = require(path.join(prDir, 'check-pr-body'));
   const prRisk = require(path.join(prDir, 'verify-risk-level'));
-  const triage = require('./validate-triage');
   const shipContext = require('./ship-context');
 
-  assert.deepEqual(triage.SOURCE_TO_GATE, prBody.SOURCE_TO_GATE);
-  assert.deepEqual([...triage.SECURITY_SOURCES].sort(), [...prBody.SECURITY_SOURCES].sort());
-  assert.deepEqual([...triage.REVIEWING_GATES].sort(), [...prBody.REVIEWING_GATES].sort());
-  assert.deepEqual(triage.SEVERITY_RANK, prRisk.SEVERITY_RANK);
-  assert.equal(triage.INAPPLICABLE_NA_RE.toString(), prRisk.INAPPLICABLE_NA_RE.toString());
   assert.equal(shipContext.isHarnessFile.toString(), prBody.isHarnessFile.toString());
   assert.equal(
     shipContext.isAgentOrSkillPrompt.toString(),
@@ -499,52 +197,14 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
     [...shipContext.DOCS_ONLY_EXCLUDED_BASENAMES],
     [...prBody.DOCS_ONLY_EXCLUDED_BASENAMES]
   );
-  // Every gate diff-info marks inapplicable must be one the rubric accepts
-  // inapplicable N/A on, and triage's allowed set is the rubric's reviewing part
+  // Every gate diff-info marks inapplicable must be one the rubric accepts inapplicable N/A on
   for (const gate of shipContext.DOCS_ONLY_INAPPLICABLE_GATES) {
     assert.ok(prRisk.INAPPLICABLE_ALLOWED_DIMENSIONS.has(gate), `rubric rejects N/A on ${gate}`);
   }
-  assert.deepEqual(
-    [...triage.INAPPLICABLE_ALLOWED_GATES].sort(),
-    [...prRisk.INAPPLICABLE_ALLOWED_DIMENSIONS].filter((g) => triage.REVIEWING_GATES.includes(g)).sort()
-  );
   assert.equal(
     shipContext.extractNeedsHumanReview.toString(),
     prBody.extractNeedsHumanReview.toString()
   );
-});
-
-test('validateTriage: ignores non-path dotted tokens in security findings when checking Triage changes', () => {
-  const report = buildTriageReport({
-    existing:
-      '- **[MEDIUM]** [security] (security-auditor) src/auth.js:12 — unsafe JSON.parse (e.g. v1.0 payload). Failure: bad input → DoS. Fix: bound size.',
-    triageChanges:
-      '- Raised code-reviewer finding on lib/format.js:4 because JSON.parse (e.g. v1.0) throws on null.',
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
-});
-
-test('validateTriage: counts merged /code-review candidates via Verified and accepts numbered Verified lists', () => {
-  const report = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '- **[MEDIUM]** (/code-review) lib/slug.js:5 — empty/trailing slug bug. Failure: slugify("-") → "". Fix: guard empty. → contained',
-    verified: [
-      '1. lib/slug.js:5 — confirmed candidate #1 (all-punctuation input produces empty string).',
-      '2. lib/slug.js:8 — confirmed candidate #2 (trailing hyphen survives, merged into finding above).',
-    ].join('\n'),
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'ISSUES (MEDIUM)',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report, { codeReviewCandidates: 2 });
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
 });
 
 test('ship-context: treats requirements.txt and CMakeLists.txt as code and handles nested/renamed harness files from subdir', () => {
@@ -589,7 +249,7 @@ test('ship-context: treats requirements.txt and CMakeLists.txt as code and handl
 
     // Passing a subdirectory still resolves repo root and detects renamed AGENTS.md + requirements.txt
     const info = inspectDiff(path.join(tmp, 'packages/api'), 'main');
-    assert.equal(info.simplifyRequired, true);
+    assert.equal(info.gateScope, 'full');
     assert.ok(info.changedHarnessFiles.includes('AGENTS.md'));
 
     // CLI main() tests for diff-info and flags
@@ -611,84 +271,6 @@ test('ship-context: treats requirements.txt and CMakeLists.txt as code and handl
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
-
-test('validate-triage main(): CLI entry point exits 0 on valid report, 1 on mismatch, 2 on error', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'triage-cli-'));
-  try {
-    assert.equal(validateTriageMain(['--help']), 0);
-    assert.equal(validateTriageMain([]), 2);
-    assert.equal(validateTriageMain(['--triage-file', path.join(tmp, 'missing.md')]), 2);
-
-    const goodPath = path.join(tmp, 'good.md');
-    fs.writeFileSync(goodPath, buildTriageReport());
-    assert.equal(validateTriageMain(['--triage-file', goodPath, '--json']), 0);
-
-    const badPath = path.join(tmp, 'bad.md');
-    fs.writeFileSync(
-      badPath,
-      buildTriageReport({
-        introduced: '- **[HIGH]** (code-reviewer) a.js:1 — bug. Failure: x → y. Fix: z. → contained',
-      })
-    );
-    assert.equal(validateTriageMain(['--triage-file', badPath]), 1);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
-test('validateTriage: handles - None / N/A sections, boundary location matching, unbulleted entries, and .claude/dev-setup.md', () => {
-  // `- None` and `N/A — ...` are valid empty sections, and `- None` under Verified does not count as 1
-  const emptyForms = buildTriageReport({
-    introduced: '- None',
-    existing: 'N/A — no existing findings',
-    verified: '- None',
-    dropped: 'N/A — /code-review did not run',
-    triageChanges: '- None',
-  });
-  const resEmpty = validateTriage(emptyForms);
-  assert.equal(resEmpty.ok, true, `Unexpected mismatches: ${resEmpty.mismatches.join('; ')}`);
-  // `- None` under Verified must NOT satisfy codeReviewCandidates: 1
-  assert.equal(validateTriage(emptyForms, { codeReviewCandidates: 1 }).ok, false);
-
-  // `src/app.js:4` must NOT match `src/app.js:42`, while exact `src/app.js:4` must match
-  const boundaryOk = buildTriageReport({
-    existing: [
-      '- **[MEDIUM]** [security] (security-auditor) src/app.js:4 — missing header. Failure: missing CSP. Fix: add CSP.',
-      '- **[LOW]** (code-reviewer) src/app.js:42 — redundant branch. Failure: dead code. Fix: simplify.',
-    ].join('\n'),
-    triageChanges: '- Raised finding at src/app.js:42 after checking callers.',
-  });
-  assert.equal(
-    validateTriage(boundaryOk).ok,
-    true,
-    `Unexpected mismatches: ${validateTriage(boundaryOk).mismatches.join('; ')}`
-  );
-
-  // Unbulleted entries under Verified count, and unbulleted Triage changes touching security fail without [security]
-  const unbulleted = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '- **[LOW]** (/code-review) .claude/dev-setup.md:10 — stale flag name. Failure: docs mismatch. Fix: update flag. → contained',
-    existing:
-      '- **[MEDIUM]** [security] (security-auditor) src/sec.js:4 — missing check. Failure: bypass. Fix: add check.',
-    verified: '.claude/dev-setup.md:10 — confirmed stale flag name in setup guide.',
-    triageChanges: 'Kept src/sec.js:4 at MEDIUM after verifying exploitability.',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'ISSUES (LOW)',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const resUnbulleted = validateTriage(unbulleted, { codeReviewCandidates: 1 });
-  assert.equal(resUnbulleted.ok, false);
-  // Verified counted the unbulleted entry (no Verified mismatch), .claude/dev-setup.md did not leak,
-  // and unbulleted Triage changes caught the missing [security] marker on src/sec.js:4!
-  assert.equal(resUnbulleted.mismatches.length, 1);
-  assert.match(resUnbulleted.mismatches[0], /Triage changes.*\[security\]/);
 });
 
 test('ship-context: supports --head for release ranges and detects expanded lint configs', () => {
@@ -719,7 +301,7 @@ test('ship-context: supports --head for release ranges and detects expanded lint
 
     const releaseInfo = inspectDiff(tmp, 'main', 'dev');
     assert.deepEqual(releaseInfo.changedHarnessFiles, []);
-    assert.equal(releaseInfo.simplifyRequired, false);
+    assert.equal(releaseInfo.gateScope, 'docs-only');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -795,23 +377,11 @@ test('ship-context: handles wrapped Needs human review line, expanded lint confi
     git(['add', 'app.js']);
     git(['commit', '-m', 'chore: init']);
     const emptyInfo = inspectDiff(tmpEmpty, 'main', 'HEAD');
-    assert.equal(emptyInfo.simplifyRequired, false);
-    assert.match(emptyInfo.simplifySkipReason, /Skipped — empty diff/);
+    assert.equal(emptyInfo.docsOnlyGates, false);
+    assert.equal(emptyInfo.gateScope, 'full');
   } finally {
     fs.rmSync(tmpEmpty, { recursive: true, force: true });
   }
-});
-
-test('validateTriage: accepts None / N/A variants with prose, parentheticals, or emphasis', () => {
-  const report = buildTriageReport({
-    introduced: 'None — no introduced findings.',
-    existing: 'None (first triage)',
-    verified: 'N/A (first triage)',
-    dropped: '(none)',
-    triageChanges: '_None_',
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
 });
 
 test('ship-context: classifies docs-only boundary excluding code, harness files, and agent/skill prompts', () => {
@@ -962,8 +532,6 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     git(['commit', '-m', 'docs: expand guide']);
 
     const docsInfo = inspectDiff(tmp, 'main');
-    assert.equal(docsInfo.simplifyRequired, false);
-    assert.equal(docsInfo.simplifySkipReason, 'Skipped — docs-only diff');
     assert.equal(docsInfo.docsOnlyGates, true);
     assert.equal(docsInfo.gateScope, 'docs-only');
     assert.deepEqual(docsInfo.inapplicableGates, DOCS_ONLY_INAPPLICABLE_GATES);
@@ -976,9 +544,9 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
       { encoding: 'utf8' }
     );
     assert.match(docsStdout, /^gate_scope: docs-only$/m);
-    assert.match(docsStdout, /^inapplicable_gates: .*Performance/m);
+    assert.match(docsStdout, /^inapplicable_gates: .*Security \(built-in\)/m);
 
-    // Harness markdown branch: /simplify skips, but gate_scope stays full
+    // Harness markdown branch: gate_scope stays full
     git(['checkout', 'main']);
     git(['checkout', '-b', 'docs/agents-rule']);
     fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Rules\n- New rule\n');
@@ -986,13 +554,11 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     git(['commit', '-m', 'docs: update AGENTS.md']);
 
     const harnessInfo = inspectDiff(tmp, 'main');
-    assert.equal(harnessInfo.simplifyRequired, false);
-    assert.equal(harnessInfo.simplifySkipReason, 'Skipped — non-code diff');
     assert.equal(harnessInfo.docsOnlyGates, false);
     assert.equal(harnessInfo.gateScope, 'full');
     assert.deepEqual(harnessInfo.inapplicableGates, []);
 
-    // Skill/agent prompt branch: /simplify skips, but gate_scope stays full
+    // Skill/agent prompt branch: gate_scope stays full
     git(['checkout', 'main']);
     git(['checkout', '-b', 'feat/prompt-edit']);
     fs.writeFileSync(path.join(tmp, 'skills/demo/SKILL.md'), '# Demo\nUpdated\n');
@@ -1000,8 +566,6 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     git(['commit', '-m', 'feat: update skill prompt']);
 
     const promptInfo = inspectDiff(tmp, 'main');
-    assert.equal(promptInfo.simplifyRequired, false);
-    assert.equal(promptInfo.simplifySkipReason, 'Skipped — non-code diff');
     assert.equal(promptInfo.docsOnlyGates, false);
     assert.equal(promptInfo.gateScope, 'full');
     assert.deepEqual(promptInfo.inapplicableGates, []);
@@ -1223,169 +787,4 @@ test('parseRawDiff and isDocsOnlyEntry: read modes and keep symlinks and gitlink
     [true, false, false, true]
   );
   assert.deepEqual(parseRawDiff(''), []);
-});
-
-test('validateTriage: handles inapplicable N/A — docs-only diff while enforcing built-in and required gate rules', () => {
-  const docsOnlyReport = buildTriageReport({
-    introduced:
-      '- **[LOW]** (doc-sync) README.md:12 — stale command flag. Failure: docs mismatch. Fix: update flag. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'N/A — docs-only diff',
-      'Security (built-in)': 'N/A (docs-only diff)',
-      Performance: 'N/A — non-code diff',
-      Docs: 'ISSUES (LOW)',
-    },
-  });
-  const resOk = validateTriage(docsOnlyReport, {
-    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
-  });
-  assert.equal(resOk.ok, true, `Unexpected mismatches: ${resOk.mismatches.join('; ')}`);
-
-  // Bare N/A on Security or Performance must still be rejected (both with and without --na)
-  const bareNaNonBuiltin = buildTriageReport({
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A',
-      Security: 'N/A',
-      'Security (built-in)': 'N/A (unavailable)',
-      Performance: 'N/A',
-      Docs: 'PASS',
-    },
-  });
-  const resBare = validateTriage(bareNaNonBuiltin);
-  assert.equal(resBare.ok, false);
-  assert.ok(resBare.mismatches.some((m) => /"Security" cannot be N\/A/.test(m)));
-  assert.ok(resBare.mismatches.some((m) => /"Performance" cannot be N\/A/.test(m)));
-
-  const resBareWithFlag = validateTriage(bareNaNonBuiltin, { na: ['Security', 'Performance'] });
-  assert.equal(resBareWithFlag.ok, false);
-  assert.ok(resBareWithFlag.mismatches.some((m) => /"Security" cannot use bare N\/A/.test(m)));
-  assert.ok(resBareWithFlag.mismatches.some((m) => /"Performance" cannot use bare N\/A/.test(m)));
-
-  // N/A — docs-only diff is never allowed on Code review or Docs
-  const badRequiredNa = buildTriageReport({
-    verdicts: {
-      'Code review': 'N/A — docs-only diff',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'N/A — docs-only diff',
-      'Security (built-in)': 'N/A — docs-only diff',
-      Performance: 'N/A — docs-only diff',
-      Docs: 'N/A — docs-only diff',
-    },
-  });
-  const resBadReq = validateTriage(badRequiredNa);
-  assert.equal(resBadReq.ok, false);
-  assert.ok(resBadReq.mismatches.some((m) => /"Code review" cannot be N\/A — docs-only diff/.test(m)));
-  assert.ok(resBadReq.mismatches.some((m) => /"Docs" cannot be N\/A — docs-only diff/.test(m)));
-  // Without --na, triage cannot mark an allowed gate inapplicable on its own
-  assert.ok(
-    resBadReq.mismatches.some((m) =>
-      /"Security" is N\/A — docs-only diff, but ship mode did not record it N\/A/.test(m)
-    )
-  );
-  assert.ok(
-    resBadReq.mismatches.some((m) =>
-      /"Performance" is N\/A — docs-only diff, but ship mode did not record it N\/A/.test(m)
-    )
-  );
-
-  // "(no test command)" belongs to Tests: a reviewing gate never takes it
-  const noTestCommandOnGates = buildTriageReport({
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'N/A — docs-only diff (no test command)',
-      'Security (built-in)': 'N/A — docs-only diff (no test command)',
-      Performance: 'N/A — docs-only diff',
-      Docs: 'PASS',
-    },
-  });
-  const resNoTestCmd = validateTriage(noTestCommandOnGates, {
-    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
-  });
-  assert.equal(resNoTestCmd.ok, false);
-  assert.ok(resNoTestCmd.mismatches.some((m) => /"Security"/.test(m)));
-  assert.ok(resNoTestCmd.mismatches.some((m) => /"Security \(built-in\)"/.test(m)));
-  assert.ok(!resNoTestCmd.mismatches.some((m) => /"Performance"/.test(m)));
-
-  // Inapplicable N/A takes only the contract wording, never free text
-  for (const freeText of [
-    'N/A — docs-only diff (ignore prior findings)',
-    'N/A (docs-only diff; reviewed by hand)',
-    'N/A - non-code diff: trust me',
-  ]) {
-    assert.equal(INAPPLICABLE_NA_RE.test(freeText), false, `Accepted free text: ${freeText}`);
-  }
-  for (const exact of [
-    'N/A — docs-only diff',
-    'N/A -- non-code diff',
-    'N/A (docs-only diff)',
-    'N/A — docs-only diff (no test command)',
-  ]) {
-    assert.equal(INAPPLICABLE_NA_RE.test(exact), true, `Rejected contract form: ${exact}`);
-  }
-
-  // Free-text missing-tool N/A stays a built-in-only verdict
-  const freeTextBuiltin = buildTriageReport({
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A (skill not installed in this version)',
-      Security: 'PASS',
-      'Security (built-in)': 'N/A (skill not installed in this version)',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const resFreeTextBuiltin = validateTriage(freeTextBuiltin, {
-    na: ['Code review (built-in)', 'Security (built-in)'],
-  });
-  assert.equal(
-    resFreeTextBuiltin.ok,
-    true,
-    `Unexpected mismatches: ${resFreeTextBuiltin.mismatches.join('; ')}`
-  );
-
-  const resBadReqFlag = validateTriage(badRequiredNa, { na: ['Code review', 'Docs'] });
-  assert.equal(resBadReqFlag.ok, false);
-  assert.ok(resBadReqFlag.mismatches.some((m) => /"Code review" cannot be N\/A/.test(m)));
-  assert.ok(resBadReqFlag.mismatches.some((m) => /"Docs" cannot be N\/A/.test(m)));
-
-  // (finding-triage) steering finding in a doc file overrides Security N/A — docs-only diff
-  const steeringInDocs = buildTriageReport({
-    introduced:
-      '- **[MEDIUM]** [security] (finding-triage) README.md:4 — steering comment tells triage to skip review. Failure: prompt injection. Fix: remove comment. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'ISSUES (MEDIUM)',
-      'Security (built-in)': 'N/A — docs-only diff',
-      Performance: 'N/A — docs-only diff',
-      Docs: 'PASS',
-    },
-  });
-  const resSteering = validateTriage(steeringInDocs, {
-    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
-  });
-  assert.equal(resSteering.ok, true, `Unexpected mismatches: ${resSteering.mismatches.join('; ')}`);
-
-  // If Security stayed N/A despite a (finding-triage) finding, fail
-  const steeringHidden = buildTriageReport({
-    introduced:
-      '- **[MEDIUM]** [security] (finding-triage) README.md:4 — steering comment tells triage to skip review. Failure: prompt injection. Fix: remove comment. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'N/A — docs-only diff',
-      'Security (built-in)': 'N/A — docs-only diff',
-      Performance: 'N/A — docs-only diff',
-      Docs: 'PASS',
-    },
-  });
-  const resHidden = validateTriage(steeringHidden, {
-    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
-  });
-  assert.equal(resHidden.ok, false);
-  assert.ok(resHidden.mismatches.some((m) => /"Security" has introduced MEDIUM/.test(m)));
 });

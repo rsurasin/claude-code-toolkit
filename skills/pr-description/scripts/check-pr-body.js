@@ -126,11 +126,7 @@ const DEV_TASKS_LEAK_RE = /\.claude\/dev(?:\/|(?=$|[\s"'`),.:;!?\]}]))/;
 const SOURCE_TO_GATE = {
   'code-reviewer': 'Code review',
   '/code-review': 'Code review (built-in)',
-  'security-auditor': 'Security',
-  'finding-triage': 'Security',
   '/security-review': 'Security (built-in)',
-  'perf-audit': 'Performance',
-  'doc-sync': 'Docs',
 };
 
 const NON_REVIEWER_SOURCE_TO_GATE = {
@@ -147,20 +143,15 @@ const ALL_SOURCE_TO_GATE = {
 const REVIEWING_GATES = new Set([
   'Code review',
   'Code review (built-in)',
-  'Security',
   'Security (built-in)',
-  'Performance',
-  'Docs',
 ]);
 
 const SECURITY_SOURCES = new Set([
-  'security-auditor',
   '/security-review',
-  'finding-triage',
 ]);
 
 const ALLOWED_UNRESOLVED_REASON_RE =
-  /(?:not contained:\s*(?:scope|contract|size)\s*(?:—|--|-)|awaiting author decision|author chose to proceed|stopped after 2 fix rounds|cleanup fix not confirmed|found by the closing review|no change recommended by triage\s*(?:—|--|-)|not attempted:\s*run stopped at|release shipped without a fix PR)/i;
+  /(?:not contained:\s*(?:scope|contract|size)\s*(?:—|--|-)|awaiting author decision|author chose to proceed|stopped after 2 fix rounds|cleanup fix not confirmed|found by the closing review|not attempted:\s*run stopped at|release shipped without a fix PR)/i;
 
 const REQUIRED_SECTIONS = [
   'Summary',
@@ -861,40 +852,40 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
   const errors = [];
   const entries = [];
   let isNone = false;
-  let isNotTriaged = false;
+  let isNotReviewed = false;
 
   if (sectionText === null) {
     errors.push('Missing `### Unresolved findings` section');
-    return { entries, isNone, isNotTriaged, errors };
+    return { entries, isNone, isNotReviewed, errors };
   }
 
   const lines = extractUnresolvedBlockLines(sectionText);
 
   if (lines.length === 0) {
     errors.push('`### Unresolved findings` section is empty (write "None" when no findings remain)');
-    return { entries, isNone, isNotTriaged, errors };
+    return { entries, isNone, isNotReviewed, errors };
   }
 
   if (lines.length === 1 && /^none\.?$/i.test(lines[0])) {
     isNone = true;
-    if (options.triageFailed) {
+    if (options.reviewFailed) {
       errors.push(
-        'Triage failed: `### Unresolved findings` must be the single `- not triaged: triage failed twice (<n> raw findings, in the ship report)` line'
+        'Independent review failed: `### Unresolved findings` must be the single `- not reviewed: independent review failed twice` line'
       );
     }
     checkTrailingSecurityPrivacy(sectionText, errors);
-    return { entries, isNone, isNotTriaged, errors };
+    return { entries, isNone, isNotReviewed, errors };
   }
 
   if (
     lines.length === 1 &&
-    /^(?:-|\*)\s+not triaged:\s+triage failed twice\s*\(\d+\s+raw findings,\s+in the ship report\)\s*$/i.test(
+    /^(?:-|\*)\s+not reviewed:\s+independent review failed twice(?:\s*\([^)]+\))?\s*$/i.test(
       lines[0]
     )
   ) {
-    isNotTriaged = true;
+    isNotReviewed = true;
     checkTrailingSecurityPrivacy(sectionText, errors);
-    return { entries, isNone, isNotTriaged, errors };
+    return { entries, isNone, isNotReviewed, errors };
   }
 
   const bulletLines = [];
@@ -910,20 +901,20 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
   }
   if (bulletLines.length === 0) {
     errors.push(
-      '`### Unresolved findings` must be "None", the `not triaged` line, or `- [SEVERITY] (sources) ...` bullets'
+      '`### Unresolved findings` must be "None", the `not reviewed` line, or `- [SEVERITY] (sources) ...` bullets'
     );
     checkTrailingSecurityPrivacy(sectionText, errors);
-    return { entries, isNone, isNotTriaged, errors };
+    return { entries, isNone, isNotReviewed, errors };
   }
 
   for (let idx = 0; idx < bulletLines.length; idx++) {
     const line = bulletLines[idx];
     const entryLabel = `Unresolved findings entry #${idx + 1}`;
-    if (/^(?:-|\*)\s+not triaged:/i.test(line)) {
-      isNotTriaged = true;
+    if (/^(?:-|\*)\s+not reviewed:/i.test(line)) {
+      isNotReviewed = true;
       if (bulletLines.length > 1) {
         errors.push(
-          'When triage failed, `### Unresolved findings` must contain only the single `not triaged` line and name no individual findings'
+          'When independent review failed, `### Unresolved findings` must contain only the single `not reviewed` line and name no individual findings'
         );
       }
       continue;
@@ -974,13 +965,13 @@ function parseAndCheckUnresolved(sectionText, options = {}) {
 
   checkTrailingSecurityPrivacy(sectionText, errors);
 
-  if (options.triageFailed && !isNotTriaged) {
+  if (options.reviewFailed && !isNotReviewed) {
     errors.push(
-      'Triage failed: `### Unresolved findings` must be the single `- not triaged: triage failed twice (<n> raw findings, in the ship report)` line'
+      'Independent review failed: `### Unresolved findings` must be the single `- not reviewed: independent review failed twice` line'
     );
   }
 
-  return { entries, isNone, isNotTriaged, errors };
+  return { entries, isNone, isNotReviewed, errors };
 }
 
 /**
@@ -1114,20 +1105,7 @@ function checkPrBody(markdown, options = {}) {
   const riskComputed = risk.computed;
   errors.push(...risk.errors);
 
-  // 5. Simplify pre-pass line
-  const simplifyMatch = markdown.match(/^\*\*Simplify pre-pass:\*\*\s*(.+)$/m);
-  if (!simplifyMatch) {
-    errors.push('Missing `**Simplify pre-pass:**` line under Risk Assessment');
-  } else {
-    const simplifyText = simplifyMatch[1].trim();
-    if (!/^(?:Ran|Skipped|N\/A|Not run)\s*(?:—|--|-)/i.test(simplifyText)) {
-      errors.push(
-        'Invalid Simplify pre-pass format (expected "Ran — ...", "Skipped — ...", "N/A — ...", or "Not run — ...")'
-      );
-    }
-  }
-
-  // 6. Changes section: New behavior or explicit No [intended] behavior change
+  // 5. Changes section: New behavior or explicit No [intended] behavior change
   const changesSection = extractSection(markdown, 2, 'Changes');
   if (changesSection !== null) {
     const hasNewBehavior =
@@ -1157,20 +1135,20 @@ function checkPrBody(markdown, options = {}) {
     errors.push('Missing `**Needs human review:**` line under Notes for Reviewers');
   }
 
-  // 9. Unresolved findings parsing & checks
+  // 8. Unresolved findings parsing & checks
   const unresSection = extractSection(markdown, 3, 'Unresolved findings');
   const unres = parseAndCheckUnresolved(unresSection, {
-    triageFailed: options.triageFailed,
+    reviewFailed: options.reviewFailed,
     outsideShipMode: options.outsideShipMode,
   });
   errors.push(...unres.errors);
 
-  // 10. Risk table <-> Unresolved findings agreement (ship mode only).
+  // 9. Risk table <-> Unresolved findings agreement (ship mode only).
   // Reviewing gates enforce exact bidirectional agreement; Tests and Runtime
   // verification enforce forward agreement only (an Unresolved entry naming
   // them must match an ISSUES row, while Tests ISSUES from a pre-existing base
   // failure may leave Unresolved findings as "None" and live on Needs human review).
-  if (!options.outsideShipMode && !unres.isNotTriaged && riskComputed.ok) {
+  if (!options.outsideShipMode && !unres.isNotReviewed && riskComputed.ok) {
     const highestByGate = {};
     for (const entry of unres.entries) {
       for (const src of entry.sources) {
@@ -1246,8 +1224,8 @@ function checkPrBody(markdown, options = {}) {
   if (unres.entries.some((e) => /awaiting author decision/i.test(e.rest))) {
     needsHumanReasons.push('finding awaiting author decision');
   }
-  if (options.triageFailed || unres.isNotTriaged) {
-    needsHumanReasons.push('triage failed twice');
+  if (options.reviewFailed || unres.isNotReviewed) {
+    needsHumanReasons.push('independent review failed twice');
   }
   if (options.existingCriticalSecurity) {
     needsHumanReasons.push('existing critical security issue');
@@ -1333,7 +1311,7 @@ function parseCliArgs(argv) {
     repoDir: null,
     baseBranch: null,
     headRef: 'HEAD',
-    triageFailed: false,
+    reviewFailed: false,
     json: false,
     help: false,
   };
@@ -1355,8 +1333,8 @@ function parseCliArgs(argv) {
       opts.headRef = argv[++i];
     } else if (Object.prototype.hasOwnProperty.call(RISK_FLAGS, arg)) {
       opts[RISK_FLAGS[arg]] = true;
-    } else if (arg === '--triage-failed') {
-      opts.triageFailed = true;
+    } else if (arg === '--review-failed') {
+      opts.reviewFailed = true;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -1378,7 +1356,7 @@ Options:
   --serious-perf-regression      Serious performance regression (CRITICAL floor)
   --outside-ship-mode            Standalone mode (any CRITICAL security finding -> CRITICAL)
   --existing-critical-security   Existing CRITICAL security finding present
-  --triage-failed                Triage failed twice (requires single not-triaged line)
+  --review-failed                Independent review failed twice (requires single not-reviewed line)
   --json                         Print JSON output
 `);
 }

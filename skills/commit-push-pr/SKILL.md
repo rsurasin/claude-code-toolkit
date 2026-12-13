@@ -1,266 +1,194 @@
 ---
 name: commit-push-pr
 description: >
-  Use whenever the user asks to commit ("commit this", "commit and push"),
-  to ship or open a PR, or to open or close out a release. Invoke it
-  before any pull request is opened, even when opening one is a single
-  step in a longer list of instructions: never run `gh pr create`
-  directly or write a PR description by hand. Commit mode
-  (default): fast, gate-free atomic commits — stage, write a conventional
-  commit message per task, push. Ship mode: when the feature is complete
-  and a pull request should open, run the built-in /simplify first on code
-  changes, then the quality gates (the repo's own test and verification
-  skills, the code-reviewer, security-auditor, perf-audit, and doc-sync
-  agents, and the built-in /code-review and /security-review skills side
-  by side) over the full branch diff, have the finding-triage agent grade
-  and merge their findings, fix introduced ones, and open a PR with a
-  structured description and risk assessment. Release mode, ship mode's variant for a PR from an
-  integration branch (e.g. dev) to the default branch: list the features
-  merged since the last release, put them and their release steps in the
-  release PR, and after it merges confirm the issues closed and close out
-  the dev-tasks folders. Uses the commit-message, pr-description, and
-  dev-tasks skills.
+  Use whenever the user asks to commit, ship/open a PR, or open/close out a
+  release. Invoke before any PR opens (never run `gh pr create` directly).
+  Commit mode (default): fast, gate-free atomic conventional commits. Ship
+  mode: PR-boundary tests/verify + built-in /code-review and /security-review
+  + fresh-context code-reviewer agent + bounded 2-round fix loop + hard stops
+  + structured PR via pr-description. Release mode (release-mode.md): promotes
+  an integration branch to default and closes out dev-tasks after merge.
 ---
 
-# Commit, Push, PR — Two-Mode Inner Loop
+# Commit, Push, PR
 
-Intermediate task commits should be fast and frequent. Quality gates are
-expensive and belong at the pull-request boundary, where they review the
-whole feature at once. This skill therefore has two modes, plus a release
-variant of ship mode:
+Quality gates are expensive and belong once at the PR boundary over the full
+branch diff — never per intermediate commit.
 
 ## Mode Selection
 
-- **Commit mode (default)** — any intermediate commit: tasks remain in the
-  feature, or the user asked to commit ("commit this", "commit and push")
-  without mentioning a PR.
-- **Ship mode** — the feature is complete and a PR should open. Enter ship
-  mode when the user asks for a PR ("open a PR", "ship this", "create a
-  pull request", or provided a PR title), OR when you judge the feature
-  complete on your own — e.g., every task in the active dev-tasks file is
-  done and no follow-up work remains.
-- **Release mode** — ship mode's variant for a release PR: the head is a
-  long-lived integration branch (`dev`, `develop`, `staging`) and the base
-  is the default branch. Enter it when the user asks to release, to
-  promote the integration branch ("promote dev to main", "open the release
-  PR"), or to close out a merged release ("the release PR merged"), and
-  when a PR is requested while HEAD is the integration branch and the
-  base is the default branch.
-
-When in doubt, use commit mode. A missed ship is recoverable (invoke again
-and ask to ship); running eight gates on a half-done feature wastes
-minutes and tokens.
-
-If the user provided a title or description in their request, use it as
-the PR title/summary override in ship mode Step 5.
+- **Commit mode (default):** intermediate commits, tasks remain, or user asked
+  to commit/push without requesting a PR. When in doubt, use commit mode.
+- **Ship mode:** user asks for a PR ("ship this", "open a PR", or gives a PR
+  title), or all tasks in the active dev-tasks folder are done.
+- **Release mode:** promoting an integration branch (`dev`, `develop`,
+  `staging`) to the default branch, or closing out a merged release. Read
+  [`release-mode.md`](release-mode.md) in this skill's directory and follow it.
 
 ---
 
 ## Commit Mode
 
-Fast path: no gates (no review agents, no built-in `/code-review`,
-`/security-review`, or `/simplify`), no PR. Note that shell variables do
-not persist between tool calls — derive values inline in the command
-that uses them.
+Fast path: no review agents, no built-in review skills, no PR.
 
-### Step 1: Gather context
-
-```bash
-git rev-parse --abbrev-ref HEAD                                  # current branch
-git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null \
-  | sed 's|^origin/||' | grep . || echo "main"                  # base branch (no network)
-git status --porcelain                                           # staged/unstaged/untracked
-git diff; git diff --staged                                      # the actual changes
-```
-
-### Step 2: Branch if on the default branch
-
-If the current branch IS the base branch (e.g., `main`), create a feature
-branch before committing — never commit feature work directly to the
-default branch:
-
-```bash
-git checkout -b <type>/gh-<N>-<short-slug>   # work has GitHub issue #N, e.g. feat/gh-31-password-reset
-git checkout -b <type>/<short-slug>          # no issue, e.g. feat/oauth-refresh
-```
-
-When the work comes from a GitHub issue (the user names it, or the active
-dev-tasks folder carries `gh-<N>-`), put its number in the branch name so
-`git branch` and the PR list tie the branch back to the issue. This follows
-the same idea as GitHub's own `gh issue develop` naming (`<N>-<title>`), but
-GitHub does not link branches to issues by name — the PR body's
-`Closes #N` still does the linking. Quick chores with no issue keep
-`<type>/<short-slug>`. Branch names never carry a date, even when the
-dev-tasks folder for the same work does (`2026-10-04-gh-31-password-reset/`
-pairs with `feat/gh-31-password-reset`, not
-`feat/2026-10-04-gh-31-password-reset`): the folder date records when the
-task began; the branch's commits already carry their dates.
-`<N>` is digits only, and you write the slug yourself
-in `[a-z0-9-]` — never paste issue-title text into the branch name. An issue number is an external tracker ID, so it is
-fine in branch names, commits, and PR text; dev-tasks task IDs and
-`.claude/dev/` paths are not. Repos that enforce branch names with a hook or
-CI pattern should confirm `gh-<N>-` passes.
-
-### Step 3: Group changes into atomic commits
-
-One commit = one task or logical change, so any single commit can be
-reverted or rebased without dragging unrelated work along.
-
-- Group the working-tree changes by task. Use the active dev-tasks task
-  list to attribute files to tasks when available.
-- If everything belongs to the current task: one commit.
-- If changes span multiple tasks or features: split into separate commits,
-  staged and committed in sequence — one group at a time.
-- If a single file mixes unrelated changes and cannot be cleanly
-  attributed, ask the user how to split it. Never bundle unrelated changes
-  into one commit.
-
-### Step 4: Stage and commit each group
-
-For each group, in sequence:
-
-1. Stage by naming files explicitly (`git add <files>`, never `git add -A`)
-2. Never stage: `.env` files, secrets, large binary files, build artifacts
-   (`dist/`, `build/`, `target/`, `__pycache__/`, `node_modules/`), or
-   generated files that should be in `.gitignore`
-3. Write the message using the `commit-message` skill conventions — type,
-   scope, imperative subject <72 chars, body with what/why for non-trivial
-   changes. Scope the subject to that one group's task. Pass the message
-   with `git commit -F - <<'EOF'` … `EOF` rather than `-m "<message>"`, so
-   backticks and `$(...)` in it stay literal.
-
-**Dev-tasks separation:** `.claude/dev/` task files are internal tracking
-state — gitignored working notes, never staged or committed. If they
-appear as untracked/modified, `.claude/dev/` is missing from the
-`.gitignore`; add it rather than staging them. The commit message must
-carry zero trace of the dev-tasks system: no `.claude/dev/` paths, no
-dev-tasks task IDs, no bookkeeping mentions ("update dev-tasks", "sync
-task context"). The message describes the code change only. (External
-tracker IDs — real Jira keys, GitHub issues — are still fine.)
-
-### Step 5: Push
-
-```bash
-git push -u origin "$(git rev-parse --abbrev-ref HEAD)"
-```
-
-If push fails due to divergence, report the conflict — don't force push.
-
-**Task status:** if an active dev-tasks folder exists for this work, keep
-its `tasks.md` status line current (states and transitions are defined in
-the dev-tasks skill's Status and Release Tracking section). Set
-`Status: in progress` when the line is missing or the folder's PR was
-closed without merging; leave `PR open (#N)` as is when this branch
-already has an open PR. If the folder says the work already merged or
-released, stop and ask: new commits belong on a new branch with its own
-folder (as for release-mode gate fixes, see `release-mode.md`). Never create
-a folder just to hold a status. The status update is gitignored working
-state and is never staged.
-
-### Step 6: Report
-
-```
-## Committed
-
-**Commits:**
-- <type>(<scope>): <subject>
-- <type>(<scope>): <subject>   (if split)
-**Branch:** <branch> (pushed)
-**Gates:** not run — intermediate commit; gates run at PR time (ship mode)
-```
+1. **Branch check:** never commit feature work directly to the default branch.
+   If on it, create `<type>/gh-<N>-<short-slug>` (when tied to GitHub issue #N;
+   digits only, no date) or `<type>/<short-slug>`.
+2. **Atomic grouping:** one commit = one task/logical change. Split multi-task
+   changes into sequential commits; if one file mixes unrelated edits, ask.
+3. **Stage & commit:** stage files explicitly (`git add <files>`, never
+   `git add -A`). Never stage `.env*`, secrets, build artifacts, or
+   `.claude/dev/` (add `.claude/dev/` to `.gitignore` if untracked). Generate
+   each message with the `commit-message` skill (validating via
+   `check-commit-msg.js`, zero `.claude/dev/` trace) and commit via
+   `git commit -F - <<'EOF'`.
+4. **Push:** `git push -u origin <branch>` (never force push; stop on
+   conflicts). If an active dev-tasks folder exists, set `Status: in progress`
+   unless already `PR open (#N)` (if already merged/released, stop and ask).
+5. **Report:** list commits, branch, and note `Gates: not run — intermediate commit`.
 
 ---
 
 ## Ship Mode
 
-In ship mode, read [`ship-mode.md`](ship-mode.md) in this skill's
-directory **before taking any ship-mode step**, and follow it. Ship mode
-also uses two bundled Node.js scripts under `scripts/` in this skill's
-directory ([`scripts/validate-triage.js`](scripts/validate-triage.js)
-and [`scripts/ship-context.js`](scripts/ship-context.js)). In short:
-commit outstanding work, confirm the PR base branch, run `/simplify` on
-code changes, run every quality gate over `<base>...HEAD`, have the
-`finding-triage` agent grade the findings into one list, fix introduced
-findings in at most two rounds (`fix-loop.md`), push, and open the PR with a risk assessment
-and an Unresolved findings list. The Rules below apply in every mode.
+1. **Clean tree & base branch:** commit outstanding work via Commit Mode first.
+   Ask for the PR base branch unless the user stated it (never silently assume).
+   In an **unattended** run (defined below), use the starting instructions' base
+   or the remote default and note the assumption on `Needs human review`.
+2. **Inspect diff & freeze scope:** run:
+   ```bash
+   node <skill-dir>/scripts/ship-context.js diff-info --base <base>
+   ```
+   (If `node` is unavailable, use `gate_scope: full` — never classify docs-only
+   by hand.) Record the UTC review cutoff (`date -u +%Y-%m-%dT%H:%M:%SZ`) and,
+   if resolving a GitHub issue, snapshot it once
+   (`gh issue view <N> --json title,body`); log both under `AUDIT (ship gates,
+   review cutoff <time>)` in the active dev-tasks `context.md` if present.
+3. **Run gates once over `<base>...HEAD`:**
+   - **Tests:** run the repo's `.claude/` qa/test skill if present; else every
+     test command in root and nested `AGENTS.md` (or `CLAUDE.md` in a Claude
+     project) listed by `diff-info`'s `instruction_files_for_tests`, else
+     package scripts. On `docs-only` with no test command, record
+     `N/A — docs-only diff`; on `full`, record `NOT RUN`.
+   - **Runtime verification:** on `docs-only`, record `N/A — docs-only diff`.
+     Else run the repo's `.claude/` verify skill/agent and keep its output for
+     `pr-description`; if none exists, record `NOT RUN`.
+   - **Built-in `/code-review`** (on `docs-only`, `N/A — docs-only diff`):
+     invoke with explicit effort `high` and target `<base>...HEAD` (never
+     auto-run `ultra`; no `--fix`/`--comment`). Verify its reported range
+     matches `<base>...HEAD` (else `NOT RUN`). Missing from this Claude Code
+     version → `N/A`.
+   - **Built-in `/security-review`** (on `docs-only`, `N/A — docs-only diff`):
+     run inside a `general-purpose` subagent returning its report verbatim
+     (running it inline terminates the turn). Missing → `N/A`.
+   - **`code-reviewer` agent** (always runs, fresh context, unattended &
+     read-only): pass `<base>...HEAD`, scope (issue snapshot, `plan.md`,
+     `tasks.md`, pre-cutoff `context.md` Decisions, user request), and any raw
+     `/code-review` + `/security-review` reports verbatim (no author commentary).
+     It reviews correctness, security + installed scanners, perf, docs/harness
+     factual drift, verifies `/code-review` candidates, merges duplicates, and
+     returns graded findings + `Fix loop:` + `Gate Verdicts`. If it errors or
+     omits `Verdict:`, retry once; a second failure is a hard stop (`Code
+     review: NOT RUN`). Never grade or review inline yourself.
 
----
+4. **Evaluate, fix loop (bounded), and hard stops:**
+   - **Pre-round hard stops** (stop before fixing):
+     1. A test already fails on `<base>` (check only failing tests in a temp
+        detached worktree `git worktree add --detach <tmp> <base>`, then remove
+        it; if it also fails there or `<base>` won't build, stop now — if it
+        passes on `<base>`, the branch broke it and it enters the fix loop).
+     2. `code-reviewer` failed twice.
+   - **Fix rounds (max 2):** while any introduced `must fix` or `contained`
+     MEDIUM+ finding or branch-broken test is open:
+     1. Log an `AUDIT (ship gates, round <n>)` entry in `context.md` and one
+        line per `must fix`/`contained` finding under `## Review Fixes` in
+        `tasks.md` (never edit `plan.md`).
+     2. Apply the smallest contract-preserving fix (include open `contained`
+        LOWs). Never weaken, skip, or delete a test. In harness files, fix
+        factual claims only (`(harness)` findings, editing real path via
+        `readlink -f`, never rules/decisions). If a fix requires a design,
+        contract, or one-way-door change, don't make it: ask the user and mark
+        `awaiting author decision` (hard stop if CRITICAL/HIGH).
+     3. Commit fixes atomically (`fix(<scope>): ...`), re-run `diff-info`,
+        Tests, Runtime verification, any built-in gate that raised a fixed
+        finding, and `code-reviewer` (re-review mode). If a fix leaves
+        `docs-only`, run full-scope gates from here on.
+   - **Post-round hard stops:** after round 2, stop (never start round 3 unless
+     asked). Any introduced CRITICAL/HIGH still open or branch-broken test still
+     failing is a hard stop. Remaining MEDIUMs ship as `stopped after 2 fix
+     rounds`.
+   - **Cleanup pass (once):** if any introduced `contained` LOW remains, fix and
+     commit atomically, re-run Tests/Verify (revert any commit breaking tests or
+     exiting `docs-only`), and run one closing `code-reviewer` read on the
+     cleanup commits only. **Closing review can only revert** a defective
+     cleanup commit (restore its LOW as `cleanup fix not confirmed`, re-run
+     Tests); a CRITICAL/HIGH it flags outside cleanup commits is an immediate
+     hard stop.
+   - **Existing findings** never block. Existing non-security findings go in
+     Notes for Reviewers (link matching open issue if `gh` works). Existing
+     security findings stay in the ship report's `Reported privately` line only;
+     an existing CRITICAL security finding adds `"an existing issue needs your
+     attention, details in the ship report"` first on `Needs human review`
+     (normal ready PR + `needs-human-review` label).
+   - **Attended vs Unattended:** a run is unattended ONLY when headless
+     (`claude -p`, CI, subagent) or the user explicitly stated upfront not to
+     stop and ask (when unsure, treat as attended).
+     - On a hard stop: **attended** asks and waits (proceeding opens `--draft`
+       without `[BLOCKED]`); **unattended** pushes and opens a `--draft` PR
+       titled `[BLOCKED] <title>` (never mark ready). Never proceed for the
+       user, lower a severity, or make a one-way-door fix.
+   - **Unresolved findings:** list every unfixed introduced finding in the PR
+     with its reason (`not contained: scope|contract|size — <reason>`,
+     `awaiting author decision`, `author chose to proceed`, `stopped after 2
+     fix rounds`, `cleanup fix not confirmed`, `found by the closing review`,
+     `not attempted: run stopped at <hard stop>`, or `- not reviewed:
+     independent review failed twice` when review failed twice). Record
+     `not contained` items under `context.md` `## Plan Changes`. Unfixed
+     security findings appear in the PR only as severity, sources, and
+     `"security finding, details shared privately"`.
 
-## Release Mode
+5. **Push & Open PR:** push the final branch. Invoke `pr-description` via the
+   Skill tool (never write from memory), save the body to a file outside the
+   repo, and verify deterministically:
+   ```bash
+   node <pr-description-skill-dir>/scripts/check-pr-body.js \
+     --body-file <file> --base <base> \
+     [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
+     [--existing-critical-security] [--review-failed]
 
-In release mode, read [`release-mode.md`](release-mode.md) in this
-skill's directory and follow it. In short: list the PRs merged into the
-integration branch since the last release, map each to its dev-tasks
-folder, run the gates over the release diff, and open the release PR with
-the feature list, release steps, and a `Closes #N` per issue. After it
-merges, confirm the issues closed, do (with per-step approval) or hand
-off the release steps, and mark the folders `released`.
+   node <skill-dir>/scripts/ship-context.js flags \
+     --body-file <file> --hard-stop <none|unattended-blocked|attended-proceed> \
+     [--review-failed] --title '<title>'
+   ```
+   Create label `needs-human-review` if needed, then open (or update existing PR
+   via `gh pr edit` and `gh pr ready [--undo]`) using `--body-file <file>`
+   (never inline `--body "..."`) and delete `<file>`. If `gh` is unavailable,
+   output the compare URL and drafted description. Update active dev-tasks
+   `Status: PR open (#N)` + Session Log entry.
 
----
+6. **Ship Report:** always open with a standalone one-line `**Status:**` and
+   surface any tooling/environment blockers on `**Friction:**`:
+   ```
+   ## Shipped
+   **Status:** <PR ready for a normal review | PR open, needs human review (n items) | [BLOCKED] draft PR, <hard stop> | Draft PR, author chose to proceed past <hard stop> | Stopped, nothing published>: <url or reason>
+   **Branch:** <branch> → <base>
+   **Risk:** <level> (<justification>)
+   **Decisions needed:** <questions or none>
+   **Gates:** ran clean: <...>; fixed then clean: <...>; still have issues: <...>; not run: <...>; N/A: <...>
+   **Fix rounds / Cleanup:** <0|1|2> rounds, <n> LOW cleanup (<n> fixed, <n> unfixed introduced)
+   **Existing issues:** <n> reported, <n> linked/filed
+   **Reported privately:** <security details & advisory recommendation, or none>
+   **Dropped / Review gaps:** <dropped candidates & gaps, or none>
+   **Friction:** <missing binaries, broken auth, silent/errored gates, unavailable skills, or none>
+   **PR:** <url or manual instructions>
+   ```
 
-## Rules
+## Hard Rules
 
-- Gates run once, at the PR boundary, over the full branch diff — never
-  per intermediate commit
-- One commit = one task; never bundle unrelated changes
-- Commit messages carry zero trace of the dev-tasks system
-- Ship mode runs the review agents and the built-in `/code-review` and
-  `/security-review` side by side — never one instead of the other; an
-  unavailable built-in skill is `N/A`, which keeps the PR above LOW. On
-  a pure docs-only diff (plain docs and media only, never code, configs,
-  `.mdx`, `.svg`, `CODEOWNERS`, harness files, dot-folders, symlinks,
-  or agent, skill, eval and other prompt files; `ship-mode.md` Step 2
-  has the full boundary), inapplicable gates record
-  `N/A — docs-only diff` instead of running
-- Never run `/code-review ultra` automatically — it is user-triggered
-  and billed
-- Introduced findings above the threshold (any CRITICAL or HIGH, or 2+
-  MEDIUM, counting only a MEDIUM that is in scope) are
-  fixed before the PR opens, in at most two fix rounds, with the
-  smallest contract-preserving change (one that needs a design or
-  contract change goes to the user); a MEDIUM that two rounds leave
-  open is listed under Unresolved findings and raises the risk level
-  (a LOW goes to the cleanup pass), and a CRITICAL or HIGH still open
-  is a hard stop — no mergeable PR opens with one: if the user says
-  to proceed the PR opens as a draft, and an unattended run opens a
-  `[BLOCKED]` draft (`ship-mode.md` Steps 3 and 5);
-  existing findings are reported or filed, never blocking (an existing
-  CRITICAL security finding is also flagged on the Needs human review
-  line, in neutral words)
-- Below the threshold, contained findings (needed to deliver what the
-  issue, tasks and pre-review decisions asked for, no design or
-  contract change, too small for its own issue) are fixed in this PR too: a MEDIUM in a
-  fix round, and every LOW in a round or in the one cleanup pass that
-  follows the rounds; every introduced finding left unfixed is
-  listed under Unresolved findings in the PR with its reason
-- Never publish an existing security finding's location, class, or
-  exploit path in a PR body, commit message, or public issue — nor an
-  unfixed introduced one's
-- Never force push
-- Never commit `.env`, secrets, or large binary files
-- Never commit feature work directly to the default branch
-- If there are merge conflicts, stop and report
-- On a hard stop (a test already failing on the base; triage that
-  failed twice, so nothing graded the findings; or, after two
-  fix rounds, a test the branch broke still failing or an introduced
-  CRITICAL or HIGH still open), never push or open a PR without explicit user
-  approval, and with that approval the PR opens as a draft. The one exception is an unattended run (headless, or the
-  author said up front to work without stopping to ask; when unsure it
-  is attended, see `ship-mode.md` Step 3): push and open a draft PR titled `[BLOCKED]` so the block is
-  visible, and never mark it ready
-- A PR gets the `needs-human-review` label unless its Needs human
-  review line reads "nothing beyond a normal review"; every `[BLOCKED]`
-  draft gets it, and an update that clears the line removes it
-- Never delete, skip, or weaken a test to make a gate pass
-- Ask for the PR base branch unless the user stated it — before the
-  gates run (Step 1a). An unattended run doesn't ask: it uses the base
-  its starting instructions name, else the remote's default branch,
-  and says so on the Needs human review line
-- Release PRs list features, PR and issue numbers, and release steps,
-  never dev-tasks paths, folder names, task IDs, or secret values
-- Never commit onto the integration or default branch in release mode
-- Never mark a task folder `released` before its release PR merges, and
-  never run a release step without the user's explicit approval for that
-  step
-- If `gh` CLI isn't available, provide the manual PR creation URL
-- Pass PR bodies with `--body-file`, never through shell interpolation
+- Gates run once at the PR boundary over `<base>...HEAD` — never per commit.
+- Never force push, commit `.env`/secrets/build artifacts, commit directly to
+  the default branch, or weaken/skip/delete tests.
+- Never leak `.claude/dev/` paths, task IDs, or security vulnerability details
+  (location, class, exploit path) in commits, PRs, or public issues.
+- Always pass PR bodies via `--body-file`, never shell-interpolated `--body`.
+- Never auto-run `/code-review ultra` (billed) or grade findings inline.
