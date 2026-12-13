@@ -52,9 +52,12 @@ branch, without copying the date to the branch):
 - `context.md` — Relevant Code, Constraints, Gotchas, `## Decisions`,
   `## Plan Changes`, `## Session Log`. Each decision record includes:
   `### <Title> (<UTC ISO 8601>)` with **Decision**, **Context**, **Options
-  considered** (each with pros/cons; never invent undiscussed options),
-  **Chosen and why**, **Trade-offs accepted**, **Revisit when**, **Where it
-  lives** (propose promoting durable rules to committed docs only with consent).
+  considered** (each with pros/cons; never invent undiscussed options; if only
+  one came up, write "only this option was discussed"), **Chosen and why**,
+  **Trade-offs accepted**, **Revisit when** (if no condition came up, write
+  "not discussed" or a suggestion labelled "(proposed by the agent)": a record
+  holds only what was decided), **Where it lives** (propose promoting durable
+  rules to committed docs only with consent).
   To supersede a decision, append a new record with `Supersedes:` and add one
   `Superseded by:` line to the old record.
 - `tasks.md` — In Progress, Done (UTC-timestamped), Blocked, `## Review Fixes`
