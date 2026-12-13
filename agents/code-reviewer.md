@@ -79,7 +79,11 @@ Audit the diff directly in one pass (do not spawn nested review subagents):
   `/code-review` candidate against the code (drop only if code rules the
   scenario out, as `/code-review: <candidate> — can't happen: <code path>`;
   drop style-only findings with no project rule as
-  `style (<source>): <what> — no project rule`). Merge duplicates across
+  `style (<source>): <what> — no project rule`). Nothing else is dropped: a
+  real candidate that asks for behavior the scope never captured, or whose
+  fix would reverse a decision record made before the review cutoff, goes
+  under Introduced with `→ not contained: scope — <reason>`, so the human
+  sees it in the PR instead of it vanishing. Merge duplicates across
   `code-reviewer`, `/code-review`, and `/security-review` at the highest
   severity, naming every source. Never lower a `/security-review` severity.
 
