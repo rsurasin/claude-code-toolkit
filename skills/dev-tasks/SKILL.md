@@ -35,8 +35,10 @@ rules to `sharpen` (`AGENTS.md` / `.agents/rules/`).
 ## Folder Structure & Creation
 
 Categories: `features/`, `fixes/`, `refactors/`, `chores/`, `research/`
-(spikes always go in `research/`). Compute and validate folder paths with the
-bundled script:
+(spikes always go in `research/`). Before creating a task folder, always get
+its path from the bundled script, never by hand: it sets today's UTC date and
+validates the slug and issue number (if `node` is missing, use
+`date -u +%Y-%m-%d`):
 
 ```bash
 node <skill-dir>/scripts/dev-tasks.js folder-path --category <category> --slug <slug> [--issue <N>]
