@@ -52,7 +52,11 @@ Fast path: no review agents, no built-in review skills, no PR.
 ## Ship Mode
 
 1. **Clean tree & base branch:** commit outstanding work via Commit Mode first.
-   Ask for the PR base branch unless the user stated it (never silently assume).
+   Ask for the PR base branch unless the user stated it (never silently assume),
+   before any gate runs, since every gate compares against it. Recommend the
+   repo's default branch (`git symbolic-ref refs/remotes/origin/HEAD`; with no
+   remote, the local `main` or `master`) and offer other long-lived branches
+   (`develop`, `release/*`, `staging`) as alternatives, never as the guess.
    In an **unattended** run (defined below), use the starting instructions' base
    or the remote default and note the assumption on `Needs human review`.
 2. **Inspect diff & freeze scope:** run:
