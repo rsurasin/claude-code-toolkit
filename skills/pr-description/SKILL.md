@@ -29,7 +29,8 @@ description: >
    Use `node <skill-dir>/scripts/verify-risk-level.js` to compute risk from
    flags or a body file. Always pass `--base` when any row is
    `N/A — docs-only diff` or to verify changed harness files on `Needs human
-   review`. Pass every `code-reviewer` report of the run as a `--review-file`:
+   review`. Pass every `code-reviewer` report of the run as a `--review-file`, in run
+   order:
    the check fails if the body names a security finding's location, or has
    fewer private-form bullets than open introduced security findings, and in
    ship or release mode it fails when `Code review` has a verdict but no

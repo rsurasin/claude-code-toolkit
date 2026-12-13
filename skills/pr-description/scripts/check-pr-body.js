@@ -852,36 +852,31 @@ function mentionsLocation(text, loc) {
 }
 
 /**
- * Count the open introduced security findings per severity across the run's
- * reports. A fix round shifts line numbers, so a finding is matched across
- * reports by severity and file, not `path:LINE`: per severity and file, open =
- * the most Introduced entries any one report lists, minus the distinct
- * Resolved locations across all reports (never below zero).
+ * Count the open introduced security findings per severity, walking the
+ * reports in run order (first review, re-reviews, closing review). A fix
+ * round shifts line numbers, so findings are matched by severity and file,
+ * not `path:LINE`. Per severity and file, each report first closes as many
+ * open findings as it lists security entries under Resolved, then raises the
+ * open count to the security entries it lists under Introduced (a re-review
+ * lists every finding still open, so its count replaces, never adds to, the
+ * earlier one). A Resolved entry without `[security]` closes nothing.
  */
 function countOpenSecurity(reviewMarkdowns) {
-  const introduced = new Map(); // `${severity}|${file}` -> max count in one report
-  const resolved = new Map(); // `${severity}|${file}` -> Set of locations
+  const open = new Map(); // `${severity}|${file}` -> open count
   for (const review of reviewMarkdowns) {
-    const perReport = new Map();
+    const introduced = new Map();
+    const resolved = new Map();
     for (const f of parseReviewFindings(review)) {
-      if (!f.location) continue;
+      if (!f.location || !f.isSecurity) continue;
       const key = `${f.severity}|${f.location.split(':')[0]}`;
-      if (f.section === 'Introduced' && f.isSecurity) {
-        perReport.set(key, (perReport.get(key) || 0) + 1);
-      } else if (f.section === 'Resolved') {
-        if (!resolved.has(key)) resolved.set(key, new Set());
-        resolved.get(key).add(f.location);
-      }
+      if (f.section === 'Introduced') introduced.set(key, (introduced.get(key) || 0) + 1);
+      else if (f.section === 'Resolved') resolved.set(key, (resolved.get(key) || 0) + 1);
     }
-    for (const [key, n] of perReport) {
-      introduced.set(key, Math.max(introduced.get(key) || 0, n));
-    }
+    for (const [key, n] of resolved) open.set(key, Math.max(0, (open.get(key) || 0) - n));
+    for (const [key, n] of introduced) open.set(key, Math.max(open.get(key) || 0, n));
   }
   const want = Object.fromEntries(Object.keys(SEVERITY_RANK).map((s) => [s, 0]));
-  for (const [key, n] of introduced) {
-    const severity = key.split('|')[0];
-    want[severity] += Math.max(0, n - (resolved.get(key)?.size || 0));
-  }
+  for (const [key, n] of open) want[key.split('|')[0]] += n;
   return want;
 }
 
@@ -1541,7 +1536,8 @@ Options:
   --outside-ship-mode            Standalone mode (any CRITICAL security finding -> CRITICAL)
   --existing-critical-security   Existing CRITICAL security finding present
   --review-failed                Independent review failed twice (requires single not-reviewed line)
-  --review-file <path>           A code-reviewer report from this run (repeatable): keeps its
+  --review-file <path>           A code-reviewer report from this run (repeatable, in run
+                                 order: first review, re-reviews, closing review): keeps its
                                  security findings' locations out of the body and requires one
                                  private-form Unresolved bullet per open introduced one.
                                  Required in ship mode when the Code review row has a verdict

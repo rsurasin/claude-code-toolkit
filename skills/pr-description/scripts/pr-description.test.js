@@ -1690,8 +1690,8 @@ test('checkPrBody --review-file: a fix that shifts lines still resolves the secu
   const reReview = dbReReview(
     '',
     [
-      '- **[HIGH]** (code-reviewer) lib/db.js:12 — fixed in 1234abc',
-      '- **[HIGH]** (code-reviewer) lib/db.js:33 — fixed in 1234abc',
+      '- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — fixed in 1234abc',
+      '- **[HIGH]** [security] (code-reviewer) lib/db.js:33 — fixed in 1234abc',
     ].join('\n')
   );
   const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
@@ -1701,7 +1701,7 @@ test('checkPrBody --review-file: a fix that shifts lines still resolves the secu
 test('checkPrBody --review-file: a still-open security finding at a shifted line counts once', () => {
   const reReview = dbReReview(
     '- **[HIGH]** [security] (code-reviewer) lib/db.js:31 — missing auth check. Failure: x. Fix: y. → must fix',
-    '- **[HIGH]** (code-reviewer) lib/db.js:12 — fixed in 1234abc'
+    '- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — fixed in 1234abc'
   );
   const one = dbBody('- [HIGH] (code-reviewer) — security finding, details shared privately');
   const res = checkPrBody(one, { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
@@ -1711,6 +1711,35 @@ test('checkPrBody --review-file: a still-open security finding at a shifted line
   assert.ok(
     none.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
     none.errors.join('; ')
+  );
+});
+
+test('checkPrBody --review-file: a new security finding in the fixed file stays open', () => {
+  const first = DB_REVIEW.replace(/^- \*\*\[HIGH\]\*\* \[security\] \(code-reviewer\) lib\/db\.js:30 .*\n/m, '');
+  const reReview = dbReReview(
+    '- **[HIGH]** [security] (code-reviewer) lib/db.js:40 — the fix logs the raw query with its parameters. Failure: x. Fix: y. → must fix',
+    '- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — fixed in 1234abc'
+  );
+  const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [first, reReview] });
+  assert.ok(
+    res.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+    res.errors.join('; ')
+  );
+});
+
+test('checkPrBody --review-file: a fixed non-security finding does not close a security one in the same file', () => {
+  const first = DB_REVIEW.replace(
+    /^- \*\*\[HIGH\]\*\* \[security\] \(code-reviewer\) lib\/db\.js:30 .*$/m,
+    '- **[HIGH]** (code-reviewer) lib/db.js:50 — total ignores refunds. Failure: x. Fix: y. → must fix'
+  );
+  const reReview = dbReReview(
+    '- **[HIGH]** [security] (code-reviewer) lib/db.js:10 — SQL built from input. Failure: x. Fix: y. → must fix',
+    '- **[HIGH]** (code-reviewer) lib/db.js:52 — fixed in 1234abc'
+  );
+  const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [first, reReview] });
+  assert.ok(
+    res.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+    res.errors.join('; ')
   );
 });
 

@@ -195,7 +195,7 @@ Fast path: no review agents, no built-in review skills, no PR.
    ```
    Pass every `code-reviewer` report of this run (first review, re-reviews,
    closing review), each saved to a file outside the repo, as a
-   `--review-file`.
+   `--review-file`, in that run order.
    Create label `needs-human-review` if needed, then open (or update existing PR
    via `gh pr edit` and `gh pr ready [--undo]`) using `--body-file <file>`
    (never inline `--body "..."`) and delete `<file>`. If `gh` is unavailable,
