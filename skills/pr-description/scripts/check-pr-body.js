@@ -805,11 +805,28 @@ const REVIEW_LOCATION_RE =
   /((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+(?::\d+(?:-\d+)?)?|[A-Za-z0-9_-]+\.[A-Za-z0-9]+:\d+(?:-\d+)?)/;
 
 /**
+ * Roots an absolute location may start with, without the leading `/`:
+ * the repo path as given and as resolved through links.
+ */
+function repoRoots(repoDir) {
+  if (!repoDir) return [];
+  const roots = new Set([path.resolve(repoDir)]);
+  try {
+    roots.add(fs.realpathSync(repoDir));
+  } catch {
+    // keep the path as given
+  }
+  return [...roots].map((r) => r.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, ''));
+}
+
+/**
  * Parse the finding bullets of `code-reviewer` reports. A finding is security
  * when it carries `[security]` or names a SECURITY_SOURCES source. Its location
- * is the first path in its text (the `path:LINE` right after the sources).
+ * is the first path in its text (the `path:LINE` right after the sources). An
+ * absolute path inside `repoDir` is reduced to its repo-relative form.
  */
-function parseReviewFindings(reviewMarkdown) {
+function parseReviewFindings(reviewMarkdown, repoDir) {
+  const roots = repoRoots(repoDir);
   const findings = [];
   for (const section of ['Introduced', 'Existing', 'Resolved']) {
     // The heading may carry a note, e.g. `### Resolved (re-review only)`.
@@ -835,20 +852,37 @@ function parseReviewFindings(reviewMarkdown) {
         .map((s) => s.trim())
         .filter(Boolean);
       const loc = m[4].match(REVIEW_LOCATION_RE);
+      let location = loc ? loc[1] : null;
+      if (location && m[4][loc.index - 1] === '/') {
+        const root = roots.find((r) => location.startsWith(`${r}/`));
+        if (root) location = location.slice(root.length + 1);
+      }
       findings.push({
         section,
         severity: m[1],
         isSecurity: Boolean(m[2]) || sources.some((s) => SECURITY_SOURCES.has(s)),
-        location: loc ? loc[1] : null,
+        location,
       });
     }
   }
   return findings;
 }
 
+/**
+ * Whether `text` names `loc` (`path` or `path:LINE`) or any shorter tail of
+ * it down to the file name (`lib/db.js:10` is also named by `db.js:10`), so a
+ * location the report writes in full still matches the short form in the body,
+ * including at the end of a sentence.
+ */
 function mentionsLocation(text, loc) {
-  const escaped = loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![A-Za-z0-9_./-])${escaped}(?![0-9A-Za-z_./-])`).test(text);
+  const parts = loc.split('/');
+  for (let i = 0; i < parts.length; i++) {
+    const tail = parts.slice(i).join('/');
+    const escaped = tail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // A trailing `.` ends a sentence, not the path (`db.js:10.` names db.js:10).
+    if (new RegExp(`(?<![A-Za-z0-9_./-])${escaped}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`).test(text)) return true;
+  }
+  return false;
 }
 
 /**
@@ -861,12 +895,12 @@ function mentionsLocation(text, loc) {
  * lists every finding still open, so its count replaces, never adds to, the
  * earlier one). A Resolved entry without `[security]` closes nothing.
  */
-function countOpenSecurity(reviewMarkdowns) {
+function countOpenSecurity(reviewMarkdowns, repoDir) {
   const open = new Map(); // `${severity}|${file}` -> open count
   for (const review of reviewMarkdowns) {
     const introduced = new Map();
     const resolved = new Map();
-    for (const f of parseReviewFindings(review)) {
+    for (const f of parseReviewFindings(review, repoDir)) {
       if (!f.location || !f.isSecurity) continue;
       const key = `${f.severity}|${f.location.split(':')[0]}`;
       if (f.section === 'Introduced') introduced.set(key, (introduced.get(key) || 0) + 1);
@@ -889,7 +923,7 @@ function countOpenSecurity(reviewMarkdowns) {
  * introduced security finding at each severity (see countOpenSecurity).
  */
 function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
-  const findings = reviewMarkdowns.flatMap((r) => parseReviewFindings(r));
+  const findings = reviewMarkdowns.flatMap((r) => parseReviewFindings(r, context.repoDir));
   const security = findings.filter((f) => f.isSecurity && f.location);
   const nonSecurity = findings.filter((f) => !f.isSecurity && f.location);
   const nonSecLocs = new Set(nonSecurity.map((f) => f.location));
@@ -920,7 +954,7 @@ function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
   }
 
   if (context.unres.isNotReviewed) return;
-  const want = countOpenSecurity(reviewMarkdowns);
+  const want = countOpenSecurity(reviewMarkdowns, context.repoDir);
   for (const severity of Object.keys(SEVERITY_RANK)) {
     const have = context.unres.entries.filter(
       (e) => e.isSecurity && e.severity === severity
@@ -1300,7 +1334,7 @@ function checkPrBody(markdown, options = {}) {
     checkReviewSecurity(
       markdown,
       options.reviewMarkdowns,
-      { nhrText, unresSection, unres },
+      { nhrText, unresSection, unres, repoDir },
       errors
     );
   }
