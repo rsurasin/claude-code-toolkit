@@ -57,8 +57,9 @@ Fast path: no review agents, no built-in review skills, no PR.
    repo's default branch (`git symbolic-ref refs/remotes/origin/HEAD`; with no
    remote, the local `main` or `master`) and offer other long-lived branches
    (`develop`, `release/*`, `staging`) as alternatives, never as the guess.
-   In an **unattended** run (defined below), use the starting instructions' base
-   or the remote default and note the assumption on `Needs human review`.
+   In an **unattended** run (defined below), use the base the starting
+   instructions name (not an assumption, so not flagged); if they name none,
+   use the remote default and note that assumption on `Needs human review`.
 2. **Inspect diff & freeze scope:** run:
    ```bash
    node <skill-dir>/scripts/ship-context.js diff-info --base <base>
