@@ -1890,6 +1890,17 @@ test('checkPrBody --review-file: Needs human review may name a changed harness f
   assert.ok(noBase.errors.some((e) => /names the file of a HIGH security finding/.test(e)), noBase.errors.join('; '));
 });
 
+test('checkPrBody --review-file: a location written with ./ is matched without it', () => {
+  const dotted = DB_REVIEW.replace(/lib\/db\.js:/g, './lib/db.js:');
+  assert.deepEqual(parseReviewFindings(dotted).map((x) => x.location), ['lib/db.js:10', 'lib/db.js:30']);
+  const two = dbBody(
+    ['- [HIGH] (code-reviewer) — security finding, details shared privately', '- [HIGH] (code-reviewer) — security finding, details shared privately'].join('\n')
+  );
+  const leaky = two.replace('## Testing', 'Fixes lib/db.js:10.\n\n## Testing');
+  const res = checkPrBody(leaky, { repoDir: os.tmpdir(), reviewMarkdowns: [dotted] });
+  assert.ok(res.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res.errors.join('; '));
+});
+
 test('parseReviewFindings: /security-review source counts as security without the tag', () => {
   const f = parseReviewFindings(
     '### Introduced\n- **[MEDIUM]** (/security-review, code-reviewer) src/a.js:3 — x. → must fix\n'

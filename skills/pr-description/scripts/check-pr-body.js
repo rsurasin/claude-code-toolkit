@@ -822,8 +822,10 @@ function repoRoots(repoDir) {
 /**
  * The longest trailing part of `location`'s path that names a file under
  * `repoDir` (`mnt/other/checkout/docs/README.md:5` -> `docs/README.md:5`), or
- * null. Only the longest counts, so a same-named file higher up
- * (`README.md`) never stands in for it.
+ * null. Only the longest counts, so while the finding's file exists a
+ * same-named file higher up (`README.md`) never stands in for it. If the file
+ * is gone (deleted on the branch), a shorter tail can match another file:
+ * that errs toward blocking a body, never toward leaking a location.
  */
 function existingRepoSuffix(location, repoDir) {
   if (!repoDir) return null;
@@ -879,6 +881,8 @@ function parseReviewFindings(reviewMarkdown, repoDir) {
         .filter(Boolean);
       const loc = m[4].match(REVIEW_LOCATION_RE);
       let location = loc ? loc[1] : null;
+      // `./src/a.js:3` is `src/a.js:3` (the body writes it without `./`).
+      if (location) location = location.replace(/^(?:\.\/)+/, '');
       // Absolute: the text before the match is a path start (`/`,
       // `/dir with space `, optionally in backticks or quotes), not prose.
       if (location && /^[`'"]?\//.test(m[4].slice(0, loc.index))) {
