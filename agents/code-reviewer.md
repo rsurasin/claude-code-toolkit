@@ -59,7 +59,13 @@ Audit the diff directly in one pass (do not spawn nested review subagents):
   `gate_scope: docs-only` (from `ship-context.js diff-info`), run any
   installed repo security/dependency/lint CLI (`npm audit`, `pip-audit`,
   `govulncheck`, `cargo audit`, `semgrep`, `trivy`, `gitleaks`, repo linter)
-  read-only; note missing or errored scanners under Gaps.
+  read-only over the whole repo; note missing or errored scanners under Gaps.
+  On the same condition, also search every tracked file (`git grep`), not
+  just the diff, for external input reaching a dangerous sink (shell exec,
+  `eval`, SQL or HTML built from strings, unsafe deserialization, file paths
+  from request input). This is the only existing-code security coverage ship
+  mode has: report each confirmed hit outside the diff under Existing, where
+  it never blocks.
 - **Performance (skip only when the caller reports `gate_scope: docs-only`;
   never classify a diff as docs-only yourself, since agent and skill prompts
   are code):** algorithmic regressions, N+1 or unbounded queries, blocking I/O
