@@ -1766,6 +1766,73 @@ test('checkPrBody --review-file: a full path inside the repo is matched as its r
   assert.ok(!resolved.errors.some((e) => /open introduced/.test(e)), resolved.errors.join('; '));
 });
 
+function harnessRepo() {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-harness-sec-'));
+  const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'test');
+  fs.mkdirSync(path.join(repo, '.claude'));
+  fs.writeFileSync(path.join(repo, '.claude/settings.json'), '{"permissions":{"allow":["Bash(*)"]}}\n');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  git('checkout', '-qb', 'feat');
+  fs.writeFileSync(path.join(repo, '.claude/settings.json'), '{"permissions":{"allow":["Bash(npm test)"]}}\n');
+  git('commit', '-qam', 'tighten');
+  return repo;
+}
+
+const SETTINGS_REVIEW = `### Introduced
+- **[HIGH]** [security] (code-reviewer) .claude/settings.json:4 — allows Bash(*). Failure: x. Fix: y. → must fix
+
+### Existing
+None
+`;
+
+test('checkPrBody --review-file: Needs human review may name a changed harness file that holds a security finding', () => {
+  const repo = harnessRepo();
+  const resolved = dbReReview('', '- **[HIGH]** [security] (code-reviewer) .claude/settings.json:4 — fixed in 1234abc');
+  const body = (nhr, unresolved = 'None') =>
+    buildPrBody({
+      riskLevel: 'HIGH (findings)',
+      gates: allPassGates({ 'Code review': unresolved === 'None' ? 'PASS' : 'ISSUES (HIGH)' }),
+      needsHumanReview: nhr,
+      unresolved,
+    });
+  const opts = (reviews) => ({ repoDir: repo, baseBranch: 'main', reviewMarkdowns: reviews });
+  const privacy = /security finding from the code-reviewer report/;
+
+  // Fixed finding: naming the changed harness file passes the privacy check.
+  const named = checkPrBody(body('changed harness file .claude/settings.json'), opts([SETTINGS_REVIEW, resolved]));
+  assert.ok(!named.errors.some((e) => privacy.test(e) || /must name changed harness file/.test(e)), named.errors.join('; '));
+
+  // Open finding: the same, with its private-form bullet.
+  const open = checkPrBody(
+    body('changed harness file .claude/settings.json; unresolved HIGH', '- [HIGH] (code-reviewer) — security finding, details shared privately'),
+    opts([SETTINGS_REVIEW])
+  );
+  assert.ok(!open.errors.some((e) => privacy.test(e) || /open introduced/.test(e)), open.errors.join('; '));
+
+  // Its path:LINE in Needs human review, or its file in Unresolved findings, still fails.
+  const withLine = checkPrBody(body('changed harness file .claude/settings.json:4'), opts([SETTINGS_REVIEW, resolved]));
+  assert.ok(withLine.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), withLine.errors.join('; '));
+  const inUnres = checkPrBody(
+    body(
+      'changed harness file .claude/settings.json; unresolved HIGH',
+      '- [HIGH] (code-reviewer) — security finding, details shared privately\n- [LOW] (code-reviewer) — wording in .claude/settings.json — x'
+    ),
+    opts([SETTINGS_REVIEW])
+  );
+  assert.ok(inUnres.errors.some((e) => /names the file of a HIGH security finding/.test(e)), inUnres.errors.join('; '));
+
+  // Without --base the file is not known to be a changed harness file.
+  const noBase = checkPrBody(body('changed harness file .claude/settings.json'), {
+    repoDir: repo,
+    reviewMarkdowns: [SETTINGS_REVIEW, resolved],
+  });
+  assert.ok(noBase.errors.some((e) => /names the file of a HIGH security finding/.test(e)), noBase.errors.join('; '));
+});
+
 test('parseReviewFindings: /security-review source counts as security without the tag', () => {
   const f = parseReviewFindings(
     '### Introduced\n- **[MEDIUM]** (/security-review, code-reviewer) src/a.js:3 — x. → must fix\n'

@@ -913,6 +913,9 @@ function countOpenSecurity(reviewMarkdowns, repoDir) {
  * one in Needs human review or Unresolved findings (unless a non-security
  * finding shares it), and one private-form Unresolved bullet per open
  * introduced security finding at each severity (see countOpenSecurity).
+ * Needs human review may name a changed harness file that holds a security
+ * finding: `--base` requires it there, and the diff already shows the file
+ * changed. Its `path:LINE` stays forbidden everywhere.
  */
 function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
   const findings = reviewMarkdowns.flatMap((r) => parseReviewFindings(r, context.repoDir));
@@ -920,7 +923,9 @@ function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
   const nonSecurity = findings.filter((f) => !f.isSecurity && f.location);
   const nonSecLocs = new Set(nonSecurity.map((f) => f.location));
   const nonSecFiles = new Set(nonSecurity.map((f) => f.location.split(':')[0]));
+  const harnessFiles = new Set(context.changedHarnessFiles || []);
   const privateText = `${context.nhrText || ''}\n${context.unresSection || ''}`;
+  const unresText = context.unresSection || '';
 
   const reported = new Set();
   for (const f of security) {
@@ -937,7 +942,8 @@ function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
         `PR body names the file:line of a ${label} (keep its location in the ship report)`
       );
     }
-    if (!nonSecFiles.has(file) && mentionsLocation(privateText, file) && !reported.has(file)) {
+    const checked = harnessFiles.has(file) ? unresText : privateText;
+    if (!nonSecFiles.has(file) && mentionsLocation(checked, file) && !reported.has(file)) {
       reported.add(file);
       errors.push(
         `Needs human review or Unresolved findings names the file of a ${label} (keep its location in the ship report)`
@@ -1322,15 +1328,6 @@ function checkPrBody(markdown, options = {}) {
     );
   }
 
-  if (options.reviewMarkdowns && options.reviewMarkdowns.length > 0) {
-    checkReviewSecurity(
-      markdown,
-      options.reviewMarkdowns,
-      { nhrText, unresSection, unres, repoDir },
-      errors
-    );
-  }
-
   // 9. Risk table <-> Unresolved findings agreement (ship mode only).
   // Reviewing gates enforce exact bidirectional agreement; Tests and Runtime
   // verification enforce forward agreement only (an Unresolved entry naming
@@ -1484,6 +1481,16 @@ function checkPrBody(markdown, options = {}) {
         );
       }
     }
+  }
+
+  // Runs after the harness files are known: Needs human review may name them.
+  if (options.reviewMarkdowns && options.reviewMarkdowns.length > 0) {
+    checkReviewSecurity(
+      markdown,
+      options.reviewMarkdowns,
+      { nhrText, unresSection, unres, repoDir, changedHarnessFiles },
+      errors
+    );
   }
 
   if (isNormalReview && needsHumanReasons.length > 0) {
