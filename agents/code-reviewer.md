@@ -113,8 +113,8 @@ Every finding is also tagged:
 
 ## 3. Fix-Loop & Containment Calls (Ship / Release Mode)
 
-- **Fix loop:** `REQUIRED` on any introduced CRITICAL/HIGH, or 2+ introduced
-  in-scope MEDIUMs; else `NOT REQUIRED`.
+- **Fix loop:** `REQUIRED` on any introduced CRITICAL/HIGH, 2+ introduced
+  in-scope MEDIUMs, or one introduced `contained` MEDIUM; else `NOT REQUIRED`.
 - **`→ must fix`:** every introduced CRITICAL/HIGH (even out of scope), and
   every in-scope introduced MEDIUM when there are 2+.
 - **`→ contained`** (other introduced MEDIUM/LOW): needed for stated scope, no
