@@ -88,8 +88,16 @@ Fast path: no review agents, no built-in review skills, no PR.
      reports verbatim (no author commentary).
      It reviews correctness, security + installed scanners, perf, docs/harness
      factual drift, verifies `/code-review` candidates, merges duplicates, and
-     returns graded findings + `Fix loop:` + `Gate Verdicts`. If it errors or
-     omits `Verdict:`, retry once; a second failure is a hard stop — record
+     returns graded findings + `Fix loop:` + `Gate Verdicts`. Save each report
+     to a file outside the repo and check it:
+     ```bash
+     node <skill-dir>/scripts/ship-context.js review-check --review-file <file>
+     ```
+     Also confirm every `/security-review` finding is in its report, tagged
+     `[security]`, at no lower severity.
+     If it errors, omits `Verdict:`, or either check fails, dispatch it once
+     more with the same inputs plus its report and the exact mismatches
+     (never edit its list yourself); a second failure is a hard stop — record
      every applicable reviewing gate (`Code review`, `Code review (built-in)`,
      `Security (built-in)`) as `NOT RUN` (unless already `N/A` / `N/A —
      docs-only diff`), lead `Needs human review` with `independent review
@@ -117,7 +125,8 @@ Fast path: no review agents, no built-in review skills, no PR.
         `awaiting author decision` (hard stop if CRITICAL/HIGH).
      3. Commit fixes atomically (`fix(<scope>): ...`), re-run `diff-info`,
         Tests, Runtime verification, any built-in gate that raised a fixed
-        finding, and `code-reviewer` (re-review mode). If a fix leaves
+        finding, and `code-reviewer` (re-review mode, its report checked as
+        in Step 3). If a fix leaves
         `docs-only`, run full-scope gates from here on.
    - **Post-round hard stops:** after round 2, stop (never start round 3 unless
      asked). Any introduced CRITICAL/HIGH still open or branch-broken test still

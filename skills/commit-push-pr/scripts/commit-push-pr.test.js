@@ -17,6 +17,7 @@ const {
   isDocsOnlyEntry,
   computePrFlags,
   inspectDiff,
+  checkReview,
   main: shipContextMain,
 } = require('./ship-context');
 
@@ -787,4 +788,141 @@ test('parseRawDiff and isDocsOnlyEntry: read modes and keep symlinks and gitlink
     [true, false, false, true]
   );
   assert.deepEqual(parseRawDiff(''), []);
+});
+
+// --- review-check: code-reviewer report invariants ---
+
+function review({ verdict, fixLoop, introduced = 'None', existing = 'None', extra = '' }) {
+  return `## Code Review — 2 files
+**Scope:** main...HEAD (merge base: abc1234)
+**Verdict:** ${verdict}
+**Fix loop:** ${fixLoop}
+
+### Introduced
+${introduced}
+
+### Existing
+${existing}
+${extra}
+### Gaps
+None
+`;
+}
+
+const F = (sev, tags, rest) => `- **[${sev}]** ${tags}lib/a.js:3 — bug. Failure: x=1 → wrong. Fix: y. ${rest}`;
+
+test('checkReview: a consistent report passes (the not-contained eval report)', () => {
+  const md = fs
+    .readFileSync(path.join(__dirname, '..', '..', '..', 'evals', 'ship-mode-not-contained-recorded', 'prompt.md'), 'utf8')
+    .match(/^ *```\n( *## Code Review[\s\S]*?)^ *```/m)[1]
+    .replace(/^ {3}/gm, '');
+  const res = checkReview(md);
+  assert.equal(res.ok, true, res.errors.join('; '));
+  assert.equal(res.fixLoop, 'NOT REQUIRED');
+  assert.equal(res.introduced, 2);
+});
+
+test('checkReview: PASS with no findings, and "None" sections', () => {
+  const res = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED' }));
+  assert.equal(res.ok, true, res.errors.join('; '));
+});
+
+test('checkReview: an introduced HIGH marked contained, with Fix loop NOT REQUIRED, fails twice', () => {
+  const res = checkReview(
+    review({ verdict: 'ISSUES (HIGH)', fixLoop: 'NOT REQUIRED', introduced: F('HIGH', '(code-reviewer) ', '→ contained') })
+  );
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /must be "→ must fix"/.test(e)), res.errors.join('; '));
+  assert.ok(res.errors.some((e) => /Fix loop:\*\*` says NOT REQUIRED.*REQUIRED/.test(e)), res.errors.join('; '));
+});
+
+test('checkReview: one contained MEDIUM requires the fix loop; one not-contained MEDIUM does not', () => {
+  const contained = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: F('MEDIUM', '(code-reviewer) ', '→ contained') });
+  const r1 = checkReview(contained);
+  assert.equal(r1.ok, false);
+  assert.equal(r1.fixLoop, 'REQUIRED');
+  assert.equal(checkReview(contained.replace('NOT REQUIRED', 'REQUIRED (1 contained MEDIUM)')).ok, true);
+
+  const nc = review({
+    verdict: 'ISSUES (MEDIUM)',
+    fixLoop: 'NOT REQUIRED',
+    introduced: F('MEDIUM', '(code-reviewer) ', '→ not contained: contract — changes the public API'),
+  });
+  assert.equal(checkReview(nc).ok, true, checkReview(nc).errors.join('; '));
+});
+
+test('checkReview: 2+ in-scope MEDIUMs must all be must fix; an out-of-scope one is not counted', () => {
+  const two = [F('MEDIUM', '(code-reviewer) ', '→ must fix'), F('MEDIUM', '(/code-review) ', '→ contained')].join('\n');
+  const res = checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED (2 MEDIUM)', introduced: two }));
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /2 in-scope MEDIUMs/.test(e)), res.errors.join('; '));
+
+  const scoped = [F('MEDIUM', '(code-reviewer) ', '→ contained'), F('MEDIUM', '(code-reviewer) ', '→ not contained: scope — #7 never asked')].join('\n');
+  assert.equal(checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED', introduced: scoped })).ok, true);
+});
+
+test('checkReview: a /security-review finding without [security], a missing call, and a wrong Verdict fail', () => {
+  const res = checkReview(
+    review({
+      verdict: 'PASS',
+      fixLoop: 'NOT REQUIRED',
+      introduced: '- **[LOW]** (/security-review) lib/a.js:3 — weak check. Fix: y.',
+      existing: F('LOW', '(code-reviewer) ', '→ must fix'),
+    })
+  );
+  assert.equal(res.ok, false);
+  const all = res.errors.join('\n');
+  assert.match(all, /must carry `\[security\]`/);
+  assert.match(all, /must end in "→ must fix"/);
+  assert.match(all, /Existing: an existing finding carries no `→` call/);
+  assert.match(all, /Verdict:\*\*` says "PASS".*"ISSUES \(LOW\)"/);
+});
+
+test('checkReview: missing Verdict, Fix loop, sections, and unknown sources fail', () => {
+  const res = checkReview('## Code Review\n\n### Introduced\n- **[LOW]** (security-auditor) a.js:1 — x. → contained\n');
+  const all = res.errors.join('\n');
+  assert.match(all, /Missing `\*\*Verdict:\*\*`/);
+  assert.match(all, /Missing `\*\*Fix loop:\*\*`/);
+  assert.match(all, /Missing `### Existing`/);
+  assert.match(all, /unknown source "security-auditor"/);
+});
+
+test('checkReview and check-pr-body agree on which findings are security', () => {
+  const { parseReviewFindings } = require(path.join(__dirname, '..', '..', 'pr-description', 'scripts', 'check-pr-body'));
+  const md = review({
+    verdict: 'ISSUES (MEDIUM)',
+    fixLoop: 'REQUIRED',
+    introduced: [
+      F('MEDIUM', '[security] (code-reviewer) ', '→ contained'),
+      F('LOW', '[security] (/security-review, code-reviewer) ', '→ contained'),
+      F('LOW', '(code-reviewer) ', '→ contained'),
+    ].join('\n'),
+  });
+  assert.equal(checkReview(md).ok, true, checkReview(md).errors.join('; '));
+  assert.deepEqual(
+    parseReviewFindings(md).map((f) => f.isSecurity),
+    [true, true, false]
+  );
+});
+
+test('ship-context CLI review-check: exit 0 on a clean report, 1 on a mismatch, 2 on usage errors', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-'));
+  const good = path.join(dir, 'good.md');
+  const bad = path.join(dir, 'bad.md');
+  fs.writeFileSync(good, review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED' }));
+  fs.writeFileSync(bad, review({ verdict: 'PASS', fixLoop: 'REQUIRED' }));
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    assert.equal(shipContextMain(['review-check', '--review-file', good]), 0);
+    assert.equal(shipContextMain(['review-check', '--review-file', bad, '--json']), 1);
+    assert.equal(shipContextMain(['review-check']), 2);
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'nope.md')]), 2);
+  } finally {
+    console.log = log;
+    console.error = err;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
 });

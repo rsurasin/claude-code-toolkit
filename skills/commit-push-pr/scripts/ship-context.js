@@ -485,6 +485,154 @@ function inspectDiff(repoDir, baseBranch, headRef = 'HEAD') {
   };
 }
 
+// --- review-check: mechanical invariants of a code-reviewer report ---
+
+const SEVERITY_RANK = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+const REVIEW_SOURCES = new Set(['code-reviewer', '/code-review', '/security-review']);
+const REVIEW_FINDING_RE =
+  /^(?:-|\*)\s+\*\*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\*\*\s*(\[security\]\s*)?\(([^)\n]+)\)\s*(.+)$/;
+
+/** Text under `### <name>` (the heading may carry a note), or null. */
+function reviewSection(markdown, name) {
+  const heading = new RegExp(`^###\\s+${name}\\b[^\\n]*$`, 'm').exec(markdown);
+  if (!heading) return null;
+  const after = markdown.slice(heading.index + heading[0].length);
+  const next = /^#{1,3}\s+/m.exec(after);
+  return (next ? after.slice(0, next.index) : after).trim();
+}
+
+/** Bullets of a section (wrapped lines joined), or [] for "None". */
+function reviewBullets(text, name, errors) {
+  if (!text || /^(?:[-*]\s+)?_?none\b/i.test(text)) return [];
+  const bullets = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (/^(?:-|\*)\s+/.test(trimmed)) bullets.push(trimmed);
+    else if (/^\s+/.test(raw) && bullets.length > 0) {
+      bullets[bullets.length - 1] += ` ${trimmed}`;
+    } else errors.push(`${name}: line is not a finding bullet: "${trimmed}"`);
+  }
+  return bullets;
+}
+
+/**
+ * The trailing `→` call of an introduced finding. `Failure:` text may hold
+ * arrows of its own, so the rightmost arrow that parses as a call wins.
+ */
+function parseCall(body) {
+  const arrows = [...body.matchAll(/(?:→|->)\s*/g)];
+  for (let i = arrows.length - 1; i >= 0; i--) {
+    const call = body.slice(arrows[i].index + arrows[i][0].length).trim();
+    if (/^must fix(?:\s*\([^)]*\))?\.?$/i.test(call)) return { type: 'must fix' };
+    if (/^contained(?:\s*\([^)]*\))?\.?$/i.test(call)) return { type: 'contained' };
+    const nc = call.match(/^not contained:\s*(scope|contract|size)\s*(?:—|--|-)\s*\S/i);
+    if (nc) return { type: 'not contained', test: nc[1].toLowerCase() };
+  }
+  return null;
+}
+
+/**
+ * Check a code-reviewer report (ship/release mode) against the rules in
+ * agents/code-reviewer.md, so ship mode re-dispatches the reviewer instead of
+ * applying a list that breaks them. Ship mode never edits the list itself.
+ */
+function checkReview(markdown) {
+  const errors = [];
+  const verdictMatch = markdown.match(/^\*\*Verdict:\*\*\s*(.+)$/m);
+  const fixLoopMatch = markdown.match(/^\*\*Fix loop:\*\*\s*(.+)$/m);
+  if (!verdictMatch) errors.push('Missing `**Verdict:**` line');
+  if (!fixLoopMatch) errors.push('Missing `**Fix loop:**` line');
+
+  const sections = {};
+  for (const name of ['Introduced', 'Existing', 'Resolved']) {
+    const text = reviewSection(markdown, name);
+    if (text === null && name !== 'Resolved') {
+      errors.push(`Missing \`### ${name}\` section`);
+    }
+    sections[name] = [];
+    for (const line of reviewBullets(text, name, errors)) {
+      const m = line.match(REVIEW_FINDING_RE);
+      if (!m) {
+        errors.push(`${name}: expected "- **[SEVERITY]** [security] (<sources>) path:LINE — ...": "${line}"`);
+        continue;
+      }
+      const sources = m[3].split(',').map((s) => s.trim()).filter(Boolean);
+      for (const src of sources) {
+        if (!REVIEW_SOURCES.has(src)) {
+          errors.push(`${name}: unknown source "${src}" (expected ${[...REVIEW_SOURCES].join(', ')}): "${line}"`);
+        }
+      }
+      if (sources.includes('/security-review') && !m[2]) {
+        errors.push(`${name}: a /security-review finding must carry \`[security]\` right after its severity: "${line}"`);
+      }
+      const call = name === 'Introduced' ? parseCall(m[4]) : null;
+      if (name === 'Introduced' && !call) {
+        errors.push(`Introduced: finding must end in "→ must fix", "→ contained", or "→ not contained: scope|contract|size — <reason>": "${line}"`);
+      }
+      if (name === 'Existing' && /(?:→|->)\s*(?:must fix|contained|not contained)\b/i.test(m[4])) {
+        errors.push(`Existing: an existing finding carries no \`→\` call: "${line}"`);
+      }
+      sections[name].push({ severity: m[1], security: Boolean(m[2]), sources, call, line });
+    }
+  }
+
+  const introduced = sections.Introduced;
+  const critHigh = introduced.filter((f) => SEVERITY_RANK[f.severity] >= 3);
+  const inScopeMediums = introduced.filter(
+    (f) => f.severity === 'MEDIUM' && !(f.call && f.call.type === 'not contained' && f.call.test === 'scope')
+  );
+  const containedMedium = introduced.some(
+    (f) => f.severity === 'MEDIUM' && f.call && f.call.type === 'contained'
+  );
+  for (const f of introduced) {
+    if (!f.call) continue;
+    const mustFix =
+      SEVERITY_RANK[f.severity] >= 3 || (inScopeMediums.length >= 2 && inScopeMediums.includes(f));
+    if (mustFix && f.call.type !== 'must fix') {
+      errors.push(`Introduced: this ${f.severity} must be "→ must fix" (${SEVERITY_RANK[f.severity] >= 3 ? 'every introduced CRITICAL/HIGH' : `${inScopeMediums.length} in-scope MEDIUMs`}): "${f.line}"`);
+    } else if (!mustFix && f.call.type === 'must fix') {
+      errors.push(`Introduced: "→ must fix" is only for CRITICAL/HIGH or 2+ in-scope MEDIUMs; this ${f.severity} is contained or not contained: "${f.line}"`);
+    }
+  }
+
+  const expectedFixLoop =
+    critHigh.length > 0 || inScopeMediums.length >= 2 || containedMedium ? 'REQUIRED' : 'NOT REQUIRED';
+  if (fixLoopMatch) {
+    const stated = /^NOT REQUIRED\b/.test(fixLoopMatch[1].trim())
+      ? 'NOT REQUIRED'
+      : /^REQUIRED\b/.test(fixLoopMatch[1].trim())
+        ? 'REQUIRED'
+        : null;
+    if (!stated) {
+      errors.push(`Invalid \`**Fix loop:**\` value "${fixLoopMatch[1].trim()}"`);
+    } else if (stated !== expectedFixLoop) {
+      errors.push(`\`**Fix loop:**\` says ${stated}, but the Introduced findings (${critHigh.length} CRITICAL/HIGH, ${inScopeMediums.length} in-scope MEDIUM, ${containedMedium ? 'a' : 'no'} contained MEDIUM) make it ${expectedFixLoop}`);
+    }
+  }
+
+  const highest = introduced.reduce(
+    (acc, f) => (!acc || SEVERITY_RANK[f.severity] > SEVERITY_RANK[acc] ? f.severity : acc),
+    null
+  );
+  if (verdictMatch) {
+    const verdict = verdictMatch[1].trim();
+    const expected = highest ? `ISSUES (${highest})` : 'PASS';
+    if (!new RegExp(`^${expected.replace(/[()]/g, '\\$&')}(?:\\s|$)`).test(verdict)) {
+      errors.push(`\`**Verdict:**\` says "${verdict}", but the Introduced findings make it "${expected}"`);
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    fixLoop: expectedFixLoop,
+    introduced: introduced.length,
+    existing: sections.Existing.length,
+    resolved: sections.Resolved.length,
+    errors,
+  };
+}
+
 function printHelp() {
   console.log(`Usage:
   # Determine gh pr create / gh pr edit flags:
@@ -492,6 +640,9 @@ function printHelp() {
 
   # Inspect <base>...<head> for gate scope, changed harness files, and nested AGENTS.md/CLAUDE.md:
   node ship-context.js diff-info --base <ref> [--head <ref>] [--repo <dir>] [--json]
+
+  # Check a code-reviewer report's invariants (exit 1 on a mismatch: re-dispatch the reviewer):
+  node ship-context.js review-check --review-file <path> [--json]
 `);
 }
 
@@ -654,6 +805,45 @@ function main(argv) {
     return 0;
   }
 
+  if (subcmd === 'review-check') {
+    let reviewFile = null;
+    try {
+      for (let i = 0; i < rest.length; i++) {
+        const a = rest[i];
+        if (a === '--json') continue;
+        if (a === '--review-file') {
+          reviewFile = requireFlagValue(rest, i, '--review-file');
+          i++;
+        } else {
+          throw new Error(`unknown argument ${a}`);
+        }
+      }
+    } catch (err) {
+      console.error(`Error: ${err.message}`);
+      return 2;
+    }
+    if (!reviewFile) {
+      console.error('Error: --review-file <path> is required');
+      return 2;
+    }
+    if (!fs.existsSync(reviewFile)) {
+      console.error(`Error: file not found: ${reviewFile}`);
+      return 2;
+    }
+    const res = checkReview(fs.readFileSync(reviewFile, 'utf8'));
+    if (json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (res.ok) {
+      console.log(
+        `OK: code-reviewer report passed (Fix loop: ${res.fixLoop}, ${res.introduced} introduced, ${res.existing} existing)`
+      );
+    } else {
+      console.log(`MISMATCH: ${res.errors.length} code-reviewer report violation(s):`);
+      for (const e of res.errors) console.log(`- ${e}`);
+    }
+    return res.ok ? 0 : 1;
+  }
+
   console.error(`Error: unknown subcommand "${subcmd}"`);
   printHelp();
   return 2;
@@ -684,5 +874,6 @@ module.exports = {
   resolveRepoRoot,
   computePrFlags,
   inspectDiff,
+  checkReview,
   main,
 };

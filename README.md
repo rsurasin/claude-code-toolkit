@@ -415,7 +415,7 @@ claude-code-toolkit/
 │   │   ├── SKILL.md                 # Commit mode, ship mode, bounded fix loop, and rules
 │   │   ├── release-mode.md          # Release PR + post-merge closeout (read in release mode)
 │   │   └── scripts/
-│   │       ├── ship-context.js      # gh pr create flags & diff inspector (gate scope, harness files, instruction files)
+│   │       ├── ship-context.js      # gh pr create flags, diff inspector (gate scope, harness files, instruction files) & code-reviewer report check
 │   │       └── commit-push-pr.test.js # Unit tests for ship-context.js
 │   ├── dev-tasks/
 │   │   ├── SKILL.md                 # Task-specific cross-session context
