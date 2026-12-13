@@ -170,7 +170,12 @@ Fast path: no review agents, no built-in review skills, no PR.
      `not contained` items under `context.md` `## Plan Changes`. Unfixed
      security findings (every finding tagged `[security]`, whatever its
      source) appear in the PR only as severity, sources, and
-     `"security finding, details shared privately"`.
+     `"security finding, details shared privately"`. Offer to file a
+     `not contained` finding as an issue only when it is not a security
+     finding; a security finding goes on the ship report's `Reported
+     privately` line with a security advisory recommended, never into an
+     issue offer or draft, since a public issue discloses an unpatched
+     vulnerability.
 
 5. **Push & Open PR:** push the final branch. Invoke `pr-description` via the
    Skill tool (never write from memory), save the body to a file outside the
