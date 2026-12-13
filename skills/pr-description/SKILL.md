@@ -23,12 +23,15 @@ description: >
    node <skill-dir>/scripts/check-pr-body.js --body-file <file> \
      [--base <base>] [--head <head>] [--outside-ship-mode] \
      [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
-     [--existing-critical-security] [--review-failed]
+     [--existing-critical-security] [--review-failed] \
+     [--review-file <code-reviewer report> ...]
    ```
    Use `node <skill-dir>/scripts/verify-risk-level.js` to compute risk from
    flags or a body file. Always pass `--base` when any row is
    `N/A — docs-only diff` or to verify changed harness files on `Needs human
-   review`. Pass PR bodies to `gh` with `--body-file`, never inline `--body`.
+   review`. Pass every `code-reviewer` report of the run as a `--review-file`:
+   the check fails if the body names a security finding's location, or has
+   fewer private-form bullets than open introduced security findings. Pass PR bodies to `gh` with `--body-file`, never inline `--body`.
 
 ## Template
 
@@ -86,7 +89,8 @@ finding. Write "nothing beyond a normal review" ONLY when none apply.]
 independent review failed twice`:
 - [SEVERITY] (sources) `file:line` — what is wrong — <fix-loop reason>
 Valid sources: `code-reviewer`, `/code-review`, `/security-review`, `tests`,
-`verify`, `runtime-verification`. Unfixed security findings use ONLY:
+`verify`, `runtime-verification`. Unfixed security findings (tagged
+`[security]` by `code-reviewer`, or from `/security-review`) use ONLY:
 `- [SEVERITY] (sources) — security finding, details shared privately`.]
 
 ## Checklist

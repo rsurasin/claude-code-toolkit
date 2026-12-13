@@ -45,7 +45,8 @@ the user.
    `## Features in This Release`, `## Release Steps`, and one `Closes #N` per
    same-repo issue after `## Summary` (zero `.claude/dev/` trace, zero secret
    values). Verify with `check-pr-body.js --base <release-point> --head
-   origin/<integration>` and `ship-context.js flags`, then create/edit via
+   origin/<integration> --review-file <code-reviewer report>` and
+   `ship-context.js flags`, then create/edit via
    `--body-file` with fixed title `Release <integration> → <default> (<YYYY-MM-DD>)`.
    Append `release PR open (#<N>)` to each mapped folder's `context.md` Session
    Log (folders stay `merged to ..., not released` until merge).

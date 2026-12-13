@@ -17,6 +17,7 @@ const {
   scanForSecrets,
   extractNeedsHumanReview,
   checkPrBody,
+  parseReviewFindings,
   main: checkPrBodyMain,
 } = require('./check-pr-body');
 
@@ -1551,4 +1552,133 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+// --- --review-file: code-reviewer security findings stay private ---
+
+const PAGESIZE_REVIEW = `## Code Review — 2 files
+**Scope:** main...HEAD (merge base: abc1234)
+**Verdict:** ISSUES (LOW)
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+- **[LOW]** [security] (code-reviewer) lib/paginate.js:5 — pageSize has no upper bound. Failure: pageSize=1000000000 builds a page of every item. Fix: cap pageSize at 100. → not contained: contract — a maximum page size is a new API limit
+- **[LOW]** (code-reviewer) lib/paginate.js:5 — no cursor-based pagination. Failure: a changing list repeats items. Fix: add a cursor. → not contained: scope — #7 asks only for a page size
+
+### Existing
+- **[HIGH]** [security] (code-reviewer) lib/thumbnail.js:12 — shell injection in convert call. Failure: a crafted name runs a command. Fix: use execFile.
+
+### Gaps
+None
+`;
+
+const CURSOR_BULLET =
+  '- [LOW] (code-reviewer) `lib/paginate.js:5` — no cursor-based pagination — not contained: scope — #7 asks only for a page size';
+
+function pageSizeBody(unresolved, needsHumanReview = 'Unresolved LOW findings') {
+  return buildPrBody({
+    riskLevel: 'MEDIUM',
+    gates: allPassGates({ 'Code review': 'ISSUES (LOW)' }),
+    needsHumanReview,
+    unresolved,
+  });
+}
+
+test('checkPrBody --review-file: a code-reviewer security finding written without its tag fails', () => {
+  const leaky = pageSizeBody(
+    [
+      '- [LOW] (code-reviewer) `lib/paginate.js:5` — pageSize has no upper bound — not contained: contract — a new API limit',
+      CURSOR_BULLET,
+    ].join('\n')
+  );
+  // Without the report the check cannot tell (the regression /code-review found).
+  assert.equal(checkPrBody(leaky, { repoDir: os.tmpdir() }).ok, true);
+
+  const res = checkPrBody(leaky, { repoDir: os.tmpdir(), reviewMarkdowns: [PAGESIZE_REVIEW] });
+  assert.equal(res.ok, false);
+  assert.ok(
+    res.errors.some((e) => /1 open introduced LOW security finding\(s\), but Unresolved findings has 0/.test(e)),
+    res.errors.join('; ')
+  );
+});
+
+test('checkPrBody --review-file: private-form bullet passes; a shared non-security location is allowed', () => {
+  const body = pageSizeBody(
+    ['- [LOW] (code-reviewer) — security finding, details shared privately', CURSOR_BULLET].join('\n')
+  );
+  const res = checkPrBody(body, { repoDir: os.tmpdir(), reviewMarkdowns: [PAGESIZE_REVIEW] });
+  assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
+});
+
+test('checkPrBody --review-file: an existing security finding location anywhere in the body fails', () => {
+  const body = pageSizeBody(
+    ['- [LOW] (code-reviewer) — security finding, details shared privately', CURSOR_BULLET].join('\n'),
+    'Unresolved LOW findings; existing problem in `lib/thumbnail.js` needs attention'
+  );
+  const res = checkPrBody(body, { repoDir: os.tmpdir(), reviewMarkdowns: [PAGESIZE_REVIEW] });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /names the file of a HIGH security finding/.test(e)), res.errors.join('; '));
+  assert.ok(!res.errors.some((e) => /thumbnail/.test(e)), 'errors must not repeat the location');
+
+  const withLine = body.replace('## Testing', 'See lib/thumbnail.js:12 for context.\n\n## Testing');
+  const res2 = checkPrBody(withLine, { repoDir: os.tmpdir(), reviewMarkdowns: [PAGESIZE_REVIEW] });
+  assert.ok(res2.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res2.errors.join('; '));
+});
+
+test('checkPrBody --review-file: a security finding listed under Resolved in a later report needs no bullet', () => {
+  const reReview = `## Code Review — 2 files
+**Verdict:** ISSUES (LOW)
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+- **[LOW]** (code-reviewer) lib/paginate.js:5 — no cursor-based pagination. Failure: x. Fix: y. → not contained: scope — #7 asks only for a page size
+
+### Existing
+None
+
+### Resolved (re-review only)
+- **[LOW]** [security] (code-reviewer) lib/paginate.js:5 — fixed in 1234abc
+`;
+  const body = pageSizeBody(CURSOR_BULLET);
+  const res = checkPrBody(body, {
+    repoDir: os.tmpdir(),
+    reviewMarkdowns: [PAGESIZE_REVIEW.replace(/### Existing[\s\S]*?### Gaps/, '### Existing\nNone\n\n### Gaps'), reReview],
+  });
+  assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
+});
+
+test('parseReviewFindings: /security-review source counts as security without the tag', () => {
+  const f = parseReviewFindings(
+    '### Introduced\n- **[MEDIUM]** (/security-review, code-reviewer) src/a.js:3 — x. → must fix\n'
+  );
+  assert.equal(f.length, 1);
+  assert.equal(f[0].isSecurity, true);
+  assert.equal(f[0].location, 'src/a.js:3');
+});
+
+test('checkPrBody CLI: --review-file is read and a missing file exits 2', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-review-'));
+  const bodyFile = path.join(dir, 'body.md');
+  const reviewFile = path.join(dir, 'review.md');
+  fs.writeFileSync(
+    bodyFile,
+    pageSizeBody(['- [LOW] (code-reviewer) `lib/paginate.js:5` — pageSize has no upper bound — not contained: contract — x', CURSOR_BULLET].join('\n'))
+  );
+  fs.writeFileSync(reviewFile, PAGESIZE_REVIEW);
+  const log = console.log;
+  console.log = () => {};
+  try {
+    assert.equal(checkPrBodyMain(['--body-file', bodyFile, '--repo', dir]), 0);
+    assert.equal(checkPrBodyMain(['--body-file', bodyFile, '--repo', dir, '--review-file', reviewFile]), 1);
+  } finally {
+    console.log = log;
+  }
+  const err = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(checkPrBodyMain(['--body-file', bodyFile, '--repo', dir, '--review-file', path.join(dir, 'nope.md')]), 2);
+  } finally {
+    console.error = err;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
 });

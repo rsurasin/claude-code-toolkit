@@ -155,7 +155,8 @@ Fast path: no review agents, no built-in review skills, no PR.
      `not attempted: run stopped at <hard stop>`, or `- not reviewed:
      independent review failed twice` when review failed twice). Record
      `not contained` items under `context.md` `## Plan Changes`. Unfixed
-     security findings appear in the PR only as severity, sources, and
+     security findings (every finding tagged `[security]`, whatever its
+     source) appear in the PR only as severity, sources, and
      `"security finding, details shared privately"`.
 
 5. **Push & Open PR:** push the final branch. Invoke `pr-description` via the
@@ -165,12 +166,16 @@ Fast path: no review agents, no built-in review skills, no PR.
    node <pr-description-skill-dir>/scripts/check-pr-body.js \
      --body-file <file> --base <base> \
      [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
-     [--existing-critical-security] [--review-failed]
+     [--existing-critical-security] [--review-failed] \
+     [--review-file <code-reviewer report> ...]
 
    node <skill-dir>/scripts/ship-context.js flags \
      --body-file <file> --hard-stop <none|unattended-blocked|attended-proceed> \
      [--review-failed] --title '<title>'
    ```
+   Pass every `code-reviewer` report of this run (first review, re-reviews,
+   closing review), each saved to a file outside the repo, as a
+   `--review-file`.
    Create label `needs-human-review` if needed, then open (or update existing PR
    via `gh pr edit` and `gh pr ready [--undo]`) using `--body-file <file>`
    (never inline `--body "..."`) and delete `<file>`. If `gh` is unavailable,

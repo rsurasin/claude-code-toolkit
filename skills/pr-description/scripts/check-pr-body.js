@@ -797,6 +797,124 @@ function validateSecurityEntryPrivacy(rest, entryLabel, errors) {
   }
 }
 
+// A `code-reviewer` finding bullet: `- **[SEV]** [security] (<sources>) <rest>`.
+const REVIEW_FINDING_RE =
+  /^(?:-|\*)\s+\*\*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\*\*\s*(\[security\]\s*)?\(([^)\n]+)\)\s*(.*)$/;
+// A path with a `/` or a `:LINE` suffix, so prose like "e.g." is never a location.
+const REVIEW_LOCATION_RE =
+  /((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+(?::\d+(?:-\d+)?)?|[A-Za-z0-9_-]+\.[A-Za-z0-9]+:\d+(?:-\d+)?)/;
+
+/**
+ * Parse the finding bullets of `code-reviewer` reports. A finding is security
+ * when it carries `[security]` or names a SECURITY_SOURCES source. Its location
+ * is the first path in its text (the `path:LINE` right after the sources).
+ */
+function parseReviewFindings(reviewMarkdown) {
+  const findings = [];
+  for (const section of ['Introduced', 'Existing', 'Resolved']) {
+    // The heading may carry a note, e.g. `### Resolved (re-review only)`.
+    const heading = new RegExp(`^###\\s+${section}\\b[^\\n]*$`, 'm').exec(reviewMarkdown);
+    if (!heading) continue;
+    const after = reviewMarkdown.slice(heading.index + heading[0].length);
+    const next = /^#{1,3}\s+/m.exec(after);
+    const text = next ? after.slice(0, next.index) : after;
+    const bullets = [];
+    for (const raw of text.split(/\r?\n/)) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      if (/^(?:-|\*)\s+/.test(trimmed)) bullets.push(trimmed);
+      else if (/^\s+/.test(raw) && bullets.length > 0) {
+        bullets[bullets.length - 1] += ` ${trimmed}`;
+      }
+    }
+    for (const line of bullets) {
+      const m = line.match(REVIEW_FINDING_RE);
+      if (!m) continue;
+      const sources = m[3]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const loc = m[4].match(REVIEW_LOCATION_RE);
+      findings.push({
+        section,
+        severity: m[1],
+        isSecurity: Boolean(m[2]) || sources.some((s) => SECURITY_SOURCES.has(s)),
+        location: loc ? loc[1] : null,
+      });
+    }
+  }
+  return findings;
+}
+
+function mentionsLocation(text, loc) {
+  const escaped = loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![A-Za-z0-9_./-])${escaped}(?![0-9A-Za-z_./-])`).test(text);
+}
+
+/**
+ * Cross-check the PR body against the run's `code-reviewer` reports, so a
+ * security finding stays private even when the body drops its `[security]`
+ * tag: no security finding's `path:LINE` anywhere in the body, no bare path of
+ * one in Needs human review or Unresolved findings (unless a non-security
+ * finding shares it), and one private-form Unresolved bullet per open
+ * introduced security finding at each severity. Open = Introduced in any
+ * report and not under Resolved in any report.
+ */
+function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
+  const findings = reviewMarkdowns.flatMap((r) => parseReviewFindings(r));
+  const security = findings.filter((f) => f.isSecurity && f.location);
+  const nonSecurity = findings.filter((f) => !f.isSecurity && f.location);
+  const nonSecLocs = new Set(nonSecurity.map((f) => f.location));
+  const nonSecFiles = new Set(nonSecurity.map((f) => f.location.split(':')[0]));
+  const privateText = `${context.nhrText || ''}\n${context.unresSection || ''}`;
+
+  const reported = new Set();
+  for (const f of security) {
+    const file = f.location.split(':')[0];
+    const label = `${f.severity} security finding from the code-reviewer report`;
+    if (
+      f.location !== file &&
+      !nonSecLocs.has(f.location) &&
+      mentionsLocation(markdown, f.location) &&
+      !reported.has(f.location)
+    ) {
+      reported.add(f.location);
+      errors.push(
+        `PR body names the file:line of a ${label} (keep its location in the ship report)`
+      );
+    }
+    if (!nonSecFiles.has(file) && mentionsLocation(privateText, file) && !reported.has(file)) {
+      reported.add(file);
+      errors.push(
+        `Needs human review or Unresolved findings names the file of a ${label} (keep its location in the ship report)`
+      );
+    }
+  }
+
+  if (context.unres.isNotReviewed) return;
+  const key = (f) => `${f.severity}|${f.location}`;
+  const resolved = new Set(
+    findings.filter((f) => f.section === 'Resolved').map(key)
+  );
+  const open = new Map();
+  for (const f of findings) {
+    if (f.section === 'Introduced' && f.isSecurity && !resolved.has(key(f))) {
+      open.set(key(f), f.severity);
+    }
+  }
+  for (const severity of Object.keys(SEVERITY_RANK)) {
+    const want = [...open.values()].filter((s) => s === severity).length;
+    const have = context.unres.entries.filter(
+      (e) => e.isSecurity && e.severity === severity
+    ).length;
+    if (have < want) {
+      errors.push(
+        `code-reviewer reports ${want} open introduced ${severity} security finding(s), but Unresolved findings has ${have} in the private form "- [${severity}] (sources) — security finding, details shared privately"`
+      );
+    }
+  }
+}
+
 /**
  * Check every `- [SEV] (sources) ...` bullet appearing after the first blank
  * line in `### Unresolved findings` so security finding details can never slip
@@ -1143,6 +1261,15 @@ function checkPrBody(markdown, options = {}) {
   });
   errors.push(...unres.errors);
 
+  if (options.reviewMarkdowns && options.reviewMarkdowns.length > 0) {
+    checkReviewSecurity(
+      markdown,
+      options.reviewMarkdowns,
+      { nhrText, unresSection, unres },
+      errors
+    );
+  }
+
   // 9. Risk table <-> Unresolved findings agreement (ship mode only).
   // Reviewing gates enforce exact bidirectional agreement; Tests and Runtime
   // verification enforce forward agreement only (an Unresolved entry naming
@@ -1322,6 +1449,7 @@ function parseCliArgs(argv) {
     baseBranch: null,
     headRef: 'HEAD',
     reviewFailed: false,
+    reviewFiles: [],
     json: false,
     help: false,
   };
@@ -1345,6 +1473,12 @@ function parseCliArgs(argv) {
       opts[RISK_FLAGS[arg]] = true;
     } else if (arg === '--review-failed') {
       opts.reviewFailed = true;
+    } else if (arg === '--review-file') {
+      const file = argv[++i];
+      if (!file || file.startsWith('--')) {
+        throw new Error('--review-file requires a path');
+      }
+      opts.reviewFiles.push(file);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -1367,6 +1501,9 @@ Options:
   --outside-ship-mode            Standalone mode (any CRITICAL security finding -> CRITICAL)
   --existing-critical-security   Existing CRITICAL security finding present
   --review-failed                Independent review failed twice (requires single not-reviewed line)
+  --review-file <path>           A code-reviewer report from this run (repeatable): keeps its
+                                 security findings' locations out of the body and requires one
+                                 private-form Unresolved bullet per open introduced one
   --json                         Print JSON output
 `);
 }
@@ -1400,6 +1537,14 @@ function main(argv) {
   }
 
   const markdown = fs.readFileSync(opts.bodyFile, 'utf8');
+  opts.reviewMarkdowns = [];
+  for (const file of opts.reviewFiles) {
+    if (!fs.existsSync(file)) {
+      console.error(`Error: file not found: ${file}`);
+      return 2;
+    }
+    opts.reviewMarkdowns.push(fs.readFileSync(file, 'utf8'));
+  }
   const res = checkPrBody(markdown, opts);
 
   if (opts.json) {
@@ -1455,6 +1600,7 @@ module.exports = {
   extractSection,
   extractNeedsHumanReview,
   parseAndCheckUnresolved,
+  parseReviewFindings,
   checkPrBody,
   main,
 };
