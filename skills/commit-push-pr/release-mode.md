@@ -31,7 +31,8 @@ the user.
    `<integration>` to `origin/<integration>` (`git merge --ff-only`; stop if
    local has unpushed commits — never reset). Run Ship Mode Steps 3–4 over
    `<release-point>...origin/<integration>`, always in **full gate scope** (no
-   `N/A — docs-only diff`). Migrations or irreversible release steps make the
+   `N/A — docs-only diff`; pass `gate_scope: full` to `code-reviewer` whatever
+   `diff-info` reports). Migrations or irreversible release steps make the
    release a **one-way door**.
    - **Immediate hard stops (no fix rounds):** any failing test on
      `<integration>`, any introduced CRITICAL/HIGH finding, or `code-reviewer`
