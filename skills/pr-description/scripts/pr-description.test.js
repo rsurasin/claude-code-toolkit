@@ -488,11 +488,13 @@ test('checkPrBody CLI: verifies changed harness files via --base and returns exi
     });
     assert.equal(resOk.ok, true, `Unexpected errors: ${resOk.errors.join('; ')}`);
 
-    // Also test CLI invocation directly
+    // Also test CLI invocation directly (ship mode needs the code-reviewer report)
+    const reviewPath = path.join(tmp, 'review.md');
+    fs.writeFileSync(reviewPath, '**Verdict:** PASS\n**Fix loop:** NOT REQUIRED\n\n### Introduced\nNone\n\n### Existing\nNone\n');
     const scriptPath = path.join(__dirname, 'check-pr-body.js');
     const stdout = execFileSync(
       process.execPath,
-      [scriptPath, '--body-file', bodyPath, '--repo', tmp, '--base', 'main'],
+      [scriptPath, '--body-file', bodyPath, '--repo', tmp, '--base', 'main', '--review-file', reviewPath],
       { encoding: 'utf8' }
     );
     assert.match(stdout, /OK: PR description passed all checks/);
@@ -1656,7 +1658,7 @@ test('parseReviewFindings: /security-review source counts as security without th
   assert.equal(f[0].location, 'src/a.js:3');
 });
 
-test('checkPrBody CLI: --review-file is read and a missing file exits 2', () => {
+test('checkPrBody CLI: ship mode requires --review-file when Code review has a verdict; a missing file exits 2', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-review-'));
   const bodyFile = path.join(dir, 'body.md');
   const reviewFile = path.join(dir, 'review.md');
@@ -1668,7 +1670,12 @@ test('checkPrBody CLI: --review-file is read and a missing file exits 2', () => 
   const log = console.log;
   console.log = () => {};
   try {
-    assert.equal(checkPrBodyMain(['--body-file', bodyFile, '--repo', dir]), 0);
+    assert.equal(checkPrBodyMain(['--body-file', bodyFile, '--repo', dir]), 1);
+    const noReport = checkPrBody(fs.readFileSync(bodyFile, 'utf8'), { repoDir: dir, reviewMarkdowns: [] });
+    assert.ok(noReport.errors.some((e) => /no code-reviewer report was given/.test(e)), noReport.errors.join('; '));
+    assert.ok(
+      !checkPrBody(fs.readFileSync(bodyFile, 'utf8'), { repoDir: dir, reviewMarkdowns: [], outsideShipMode: true }).errors.some((e) => /no code-reviewer report/.test(e))
+    );
     assert.equal(checkPrBodyMain(['--body-file', bodyFile, '--repo', dir, '--review-file', reviewFile]), 1);
   } finally {
     console.log = log;

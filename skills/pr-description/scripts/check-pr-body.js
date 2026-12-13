@@ -1261,6 +1261,23 @@ function checkPrBody(markdown, options = {}) {
   });
   errors.push(...unres.errors);
 
+  // The CLI always passes reviewMarkdowns. In ship or release mode, a
+  // `Code review` verdict means a code-reviewer report exists, and without it
+  // the security-privacy cross-check below would pass silently.
+  const codeReviewRow = parseResult(riskParsed.gates['Code review'] || '', 'Code review');
+  if (
+    Array.isArray(options.reviewMarkdowns) &&
+    options.reviewMarkdowns.length === 0 &&
+    !options.outsideShipMode &&
+    !options.reviewFailed &&
+    codeReviewRow.valid &&
+    (codeReviewRow.status === 'PASS' || codeReviewRow.status === 'ISSUES')
+  ) {
+    errors.push(
+      'Code review has a verdict but no code-reviewer report was given: pass every report of the run as --review-file (or --outside-ship-mode when commit-push-pr ship or release mode is not running)'
+    );
+  }
+
   if (options.reviewMarkdowns && options.reviewMarkdowns.length > 0) {
     checkReviewSecurity(
       markdown,
@@ -1503,7 +1520,8 @@ Options:
   --review-failed                Independent review failed twice (requires single not-reviewed line)
   --review-file <path>           A code-reviewer report from this run (repeatable): keeps its
                                  security findings' locations out of the body and requires one
-                                 private-form Unresolved bullet per open introduced one
+                                 private-form Unresolved bullet per open introduced one.
+                                 Required in ship mode when the Code review row has a verdict
   --json                         Print JSON output
 `);
 }
