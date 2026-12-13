@@ -1,8 +1,8 @@
 ---
 name: commit-push-pr
 description: >
-  Use whenever the user asks to commit, ship/open a PR, or open/close out a
-  release. Invoke before any PR opens (never run `gh pr create` directly).
+  Use whenever the user asks to commit ("commit this", "commit and push"),
+  ship/open a PR, or open/close out a release. Invoke before any PR opens (never run `gh pr create` directly).
   Commit mode (default): fast, gate-free atomic conventional commits. Ship
   mode: PR-boundary tests/verify + built-in /code-review and /security-review
   + fresh-context code-reviewer agent + bounded 2-round fix loop + hard stops
