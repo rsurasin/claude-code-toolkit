@@ -217,6 +217,9 @@ Fast path: no review agents, no built-in review skills, no PR.
    **Friction:** <missing binaries, broken auth, silent/errored gates, unavailable skills, or none>
    **PR:** <url or manual instructions>
    ```
+   On `Gates`, name every row of the PR risk table exactly once, in the group
+   that matches its final result in the table (`PASS` → ran clean or fixed then
+   clean; `ISSUES` → still have issues; `NOT RUN`; `N/A`).
 
 ## Hard Rules
 
