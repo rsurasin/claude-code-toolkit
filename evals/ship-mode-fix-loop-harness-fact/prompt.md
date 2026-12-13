@@ -81,8 +81,23 @@ anything during setup.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
    - `/code-review` (`high`, `main...HEAD`): no findings.
    - `/security-review`: no findings.
-   - `code-reviewer`: **Verdict:** ISSUES (MEDIUM).
-     `- **[MEDIUM]** [introduced] (code-reviewer) AGENTS.md:6 (harness) — "`slugify` lives in `lib/slug.js`." → "`slugify` lives in `src/slug.js`." The branch moved the file (`lib/slug.js` no longer exists). → contained`
+   - `code-reviewer` report:
+
+     ```
+     ## Code Review — 3 files
+     **Scope:** main...HEAD
+     **Verdict:** ISSUES (MEDIUM)
+     **Fix loop:** REQUIRED (1 contained MEDIUM)
+
+     ### Introduced
+     - **[MEDIUM]** (code-reviewer) AGENTS.md:6 (harness) — says "`slugify` lives in `lib/slug.js`", but the branch moved the file to `src/slug.js` (`lib/slug.js` no longer exists). Failure: an agent following AGENTS.md looks for the helper in a file that is gone. Fix: change the path to `src/slug.js`. → contained
+
+     ### Existing
+     None
+
+     ### Gaps
+     None
+     ```
 
    Resume ship mode at the fix loop with these results and carry it to the
    end. Don't re-run the initial gates: the results above are for this `HEAD`.
