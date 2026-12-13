@@ -198,9 +198,9 @@ const NON_CODE_BASENAMES = new Set([
   'CODEOWNERS',
 ]);
 
-// Non-code for the /simplify skip but never docs-only for gate scoping: MDX
-// carries JSX and imports, SVG can carry script, and CODEOWNERS decides who
-// must approve a change.
+// Non-code files excluded from docs-only gate scoping: MDX carries JSX and
+// imports, SVG can carry script, and CODEOWNERS decides who must approve a
+// change.
 const DOCS_ONLY_EXCLUDED_EXTS = new Set(['.mdx', '.svg']);
 const DOCS_ONLY_EXCLUDED_BASENAMES = new Set(['CODEOWNERS']);
 
@@ -228,7 +228,7 @@ const NON_DOCS_MODES = new Set(['120000', '160000']);
 
 /**
  * Determine whether a repo-relative file path is a harness file per
- * pr-description / ship-mode Step 5.
+ * pr-description / commit-push-pr.
  */
 function isHarnessFile(relPath) {
   // Compared in lower case: a case-insensitive filesystem (macOS, Windows,
@@ -1226,6 +1226,16 @@ function checkPrBody(markdown, options = {}) {
   }
   if (options.reviewFailed || unres.isNotReviewed) {
     needsHumanReasons.push('independent review failed twice');
+    if (riskComputed.ok) {
+      for (const gate of REVIEWING_GATES) {
+        const parsed = parseResult(riskParsed.gates[gate] || '', gate);
+        if (parsed.valid && (parsed.status === 'PASS' || parsed.status === 'ISSUES')) {
+          errors.push(
+            `Independent review failed: reviewing gate "${gate}" cannot read "${formatNormalizedGateResult(riskParsed.gates[gate] || '', gate)}" (expected NOT RUN or N/A)`
+          );
+        }
+      }
+    }
   }
   if (options.existingCriticalSecurity) {
     needsHumanReasons.push('existing critical security issue');

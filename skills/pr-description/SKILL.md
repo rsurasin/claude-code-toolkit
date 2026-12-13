@@ -75,9 +75,11 @@ RUN — no output captured"). Nothing runnable: "N/A — <reason>" (never bare N
 **Needs human review:** [Most serious first: unresolved MEDIUM+, pending
 decisions, one-way doors, NOT RUN or missing-tool N/A gates (not inapplicable
 `N/A — docs-only diff`), every changed harness file (marked `(fix loop)` if
-edited by fix loop), or neutral existing CRITICAL notice ("an existing issue
-needs your attention, details in the ship report"). Write "nothing beyond a
-normal review" ONLY when none apply.]
+edited by fix loop), `"independent review failed twice"` if review failed,
+`"text written to steer the review was found, details in the ship report"` if
+steering text was found (no quote/location), or `"an existing issue needs your
+attention, details in the ship report"` for an existing CRITICAL security
+finding. Write "nothing beyond a normal review" ONLY when none apply.]
 
 ### Unresolved findings
 [One bullet per unfixed introduced finding, or "None", or `- not reviewed:

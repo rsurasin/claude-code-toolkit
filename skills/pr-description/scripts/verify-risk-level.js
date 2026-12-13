@@ -187,8 +187,6 @@ function computeRiskLevel(input) {
   const isGap = (dim) =>
     parsed[dim].status === 'NOT RUN' ||
     (parsed[dim].status === 'N/A' && !parsed[dim].inapplicable);
-  const ran = (dim) =>
-    parsed[dim].status === 'PASS' || parsed[dim].status === 'ISSUES';
 
   const gapDims = DIMENSIONS.filter(isGap);
   const applicableDims = DIMENSIONS.filter((d) => !isInapplicable(d));
@@ -315,7 +313,7 @@ function extractUnresolvedBlockLines(sectionText) {
 }
 
 /**
- * Extract Risk Assessment block (stated level, reversibility, 8 gate rows) and
+ * Extract Risk Assessment block (stated level, reversibility, 5 gate rows) and
  * unresolved finding severities from a PR description markdown document.
  */
 function parsePrBodyRisk(markdown) {

@@ -515,6 +515,21 @@ test('parsePrBodyRisk: handles review-failed single not-reviewed line cleanly', 
   assert.deepEqual(parsed.errors, []);
   const res = checkPrBody(body, { repoDir: os.tmpdir(), reviewFailed: true });
   assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
+
+  // When review failed, reviewing gates cannot read PASS or ISSUES
+  const leakyReviewFailed = buildPrBody({
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({
+      'Code review': 'NOT RUN',
+      'Code review (built-in)': 'PASS',
+      'Security (built-in)': 'NOT RUN',
+    }),
+    needsHumanReview: 'independent review failed twice',
+    unresolved: '- not reviewed: independent review failed twice',
+  });
+  const resBad = checkPrBody(leakyReviewFailed, { repoDir: os.tmpdir(), reviewFailed: true });
+  assert.equal(resBad.ok, false);
+  assert.ok(resBad.errors.some((e) => /reviewing gate "Code review \(built-in\)" cannot read "PASS"/.test(e)));
 });
 
 test('scanForSecrets: ignores short/common dev .env values, catches symlinked .env, .envrc, and quoted inline comments', () => {
@@ -991,7 +1006,6 @@ test('checkPrBody: never echoes raw body text containing secrets in malformed-li
   const secret = 'TOP_SECRET_LEAK_TOKEN_XYZ987';
   const malformed = buildPrBody({
     reversibility: `custom ${secret}`,
-    simplify: `weird ${secret}`,
     unresolved: `not-a-bullet ${secret}`,
   });
   const res = checkPrBody(malformed, { repoDir: os.tmpdir() });

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-// Non-code extensions for Step 1b /simplify skip check.
+// Non-code extensions used by docs-only gate scoping (synced with check-pr-body.js).
 const NON_CODE_EXTS = new Set([
   '.md',
   '.mdx',
@@ -40,9 +40,9 @@ const NON_CODE_BASENAMES = new Set([
   'CODEOWNERS',
 ]);
 
-// Non-code for the /simplify skip but never docs-only for gate scoping: MDX
-// carries JSX and imports, SVG can carry script, and CODEOWNERS decides who
-// must approve a change.
+// Non-code files excluded from docs-only gate scoping: MDX carries JSX and
+// imports, SVG can carry script, and CODEOWNERS decides who must approve a
+// change.
 const DOCS_ONLY_EXCLUDED_EXTS = new Set(['.mdx', '.svg']);
 const DOCS_ONLY_EXCLUDED_BASENAMES = new Set(['CODEOWNERS']);
 
