@@ -21,8 +21,9 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
   (cross-harness instruction file auditor + rule-pruning checks).
 - `skills/<name>/SKILL.md` (6) — `commit-message`, `pr-description`,
   `commit-push-pr` (+ `release-mode.md`), `dev-tasks`, `sharpen`, and
-  `review-plan`. `$ARGUMENTS` does NOT work in `SKILL.md` — phrase argument
-  handling in prose ("if the user provided X").
+  `review-plan`. Phrase argument handling in prose ("if the user provided
+  X") rather than with `$ARGUMENTS` placeholders: those are Claude Code-only,
+  and the same skills run in Antigravity and pi.
 - `skills/<name>/scripts/*.js` — zero-dependency CommonJS validators +
   `node:test` suites (`*.test.js`):
   - `skills/pr-description/scripts/verify-risk-level.js` & `check-pr-body.js`
@@ -56,27 +57,44 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
   `code-reviewer` over `<base>...HEAD`). On pure docs-only diffs
   (`ship-context.js diff-info` → `gate_scope: docs-only`), inapplicable gates
   record `N/A — docs-only diff` without raising risk; missing built-in skills
-  record `N/A` and keep risk above LOW. Never auto-run `/code-review ultra`.
+  record `N/A` and keep risk above LOW. Never auto-run `/code-review ultra`
+  (user-triggered and billed). Keep the built-ins beside `code-reviewer`:
+  side-by-side runs on a real PR showed each catches what the others miss
+  (`/code-review` traces callers and removed behavior, `/security-review`
+  filters false positives hard, `code-reviewer` runs installed scanners and
+  reads the rules folders).
 - **Fresh-context independence & bounded fix loop.** Never review or grade your
-  own branch inline. `code-reviewer` grades cold in one pass; ship mode runs at
+  own branch inline: the authoring session has a stake in how much work the
+  findings create. `code-reviewer` grades cold in one pass; ship mode runs at
   most 2 fix rounds + 1 cleanup pass for contained LOWs + 1 closing review
-  (which can only revert cleanup commits). Hard stops: test already failing on
-  base, `code-reviewer` failing twice, or after 2 rounds a branch-broken test
-  or introduced CRITICAL/HIGH still open (attended asks; unattended opens a
-  `[BLOCKED]` draft PR; proceeding opens a draft without `[BLOCKED]`).
-  Existing problems (including existing CRITICAL security findings) never block
-  a PR; security details stay private in the ship report.
+  (which can only revert cleanup commits). Unbounded rounds did not converge:
+  every fix raised new minor findings. Don't raise the round count. Hard
+  stops: test already failing on base, `code-reviewer` failing twice, or after
+  2 rounds a branch-broken test or introduced CRITICAL/HIGH still open
+  (attended asks; unattended opens a `[BLOCKED]` draft PR; proceeding opens a
+  draft without `[BLOCKED]`); a hard stop never proceeds on its own.
+  Existing problems (including existing CRITICAL security findings, such as a
+  vulnerable dependency the branch didn't touch) never block a PR, since that
+  would block every ship until they were patched; security details stay
+  private in the ship report.
 - **Never weaken tests to pass a gate.** Never delete, skip, or loosen a test.
-- **Dev-tasks separation.** `.claude/dev/` is gitignored working state — zero
-  trace in commits or PRs. `plan.md` is fixed once accepted; later decisions
-  and `## Plan Changes` go in append-only `context.md`.
+- **Dev-tasks separation.** `.claude/dev/` is gitignored working state,
+  invisible to other contributors — zero trace in commits or PRs. `plan.md` is
+  fixed once accepted; later decisions and `## Plan Changes` go in append-only
+  `context.md`, and the reviewer reads only decisions made before the review
+  cutoff as scope, so neither the author nor an issue edit can move scope
+  mid-review.
 - **Consent-gated harness edits & `AGENTS.md` source of truth.** `sharpen` and
   `agent-sync` never edit harness files without explicit user consent in that
   conversation (ship mode's fix loop fixes factual claims only and flags them
-  on `Needs human review`). `AGENTS.md` + `.agents/rules/` (with `trigger:`
-  headers and `.claude/rules -> ../.agents/rules` symlink) is the source of
-  truth; repos with no `AGENTS.md` use `CLAUDE.md` + `.claude/rules/`. Always
-  edit real paths, never through symlinks.
+  on `Needs human review`). `AGENTS.md` + `.agents/rules/` is the source of
+  truth because nearly every harness reads `AGENTS.md` and Antigravity reads
+  `.agents/rules/`; rule files need `trigger:` headers (Antigravity drops a
+  rule without one) and `.claude/rules -> ../.agents/rules` (Claude Code reads
+  no `.agents/` path). Repos with no `AGENTS.md` use `CLAUDE.md` +
+  `.claude/rules/`. Always edit real paths, never through symlinks: Claude
+  Code's Edit tool refuses links, and a tool that saves by replacing the file
+  turns a link into a copy that drifts.
 - **Style is the linter's job.** Style-only preferences without a project rule
   or linter config are not findings.
 
@@ -96,10 +114,16 @@ TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case <case> --runs 1 --ablat
 ```
 
 - `--allow-tools Bash Write Edit` is required for scratch-repo setup.
-- Set `TMPDIR` outside `/tmp` on Linux/WSL (Claude Code 2.1.304–2.1.322 mounts
-  `/tmp` scratch dirs read-only).
-- Use `--judge-model claude-opus-5-5` (Haiku/Sonnet judges flake on judgment
-  checks) and prefer deterministic `regex`/`tool_used`/`file_exists` graders.
+- Set `TMPDIR` outside `/tmp` on Linux/WSL: Claude Code 2.1.304 through at
+  least 2.1.322 mounts `/tmp` scratch dirs read-only, so every case fails at
+  `git init` (anthropics/claude-code#106687).
+- Use `--judge-model claude-opus-5-5`: replaying three correct replies a
+  Sonnet judge had failed, it failed one every time and flipped on another,
+  while an Opus judge passed all three every time (the default Haiku judge
+  fails such runs too).
+- Prefer deterministic `regex`/`tool_used`/`file_exists` graders, and give an
+  LLM grader one check: a judge failed a multi-item rubric 3–0 on a reply that
+  passed every item alone.
 - Keep `evals/README.md` in sync when adding or removing cases.
 
 ## Releasing a New Version
