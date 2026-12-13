@@ -820,10 +820,36 @@ function repoRoots(repoDir) {
 }
 
 /**
+ * The longest trailing part of `location`'s path that names a file under
+ * `repoDir` (`mnt/other/checkout/docs/README.md:5` -> `docs/README.md:5`), or
+ * null. Only the longest counts, so a same-named file higher up
+ * (`README.md`) never stands in for it.
+ */
+function existingRepoSuffix(location, repoDir) {
+  if (!repoDir) return null;
+  const [file, ...line] = location.split(':');
+  const parts = file.split('/');
+  for (let i = 0; i < parts.length; i++) {
+    const rest = parts.slice(i);
+    if (rest.some((p) => p === '..' || p === '.')) continue;
+    try {
+      if (fs.statSync(path.join(repoDir, ...rest)).isFile()) {
+        return [rest.join('/'), ...line].join(':');
+      }
+    } catch {
+      // not in the repo; try a shorter tail
+    }
+  }
+  return null;
+}
+
+/**
  * Parse the finding bullets of `code-reviewer` reports. A finding is security
  * when it carries `[security]` or names a SECURITY_SOURCES source. Its location
  * is the first path in its text (the `path:LINE` right after the sources). An
- * absolute path inside `repoDir` is reduced to its repo-relative form.
+ * absolute path is reduced to its repo-relative form: by stripping the repo
+ * root, else to the longest tail that names a file in `repoDir` (a checkout
+ * at another path, or a path with a space, where the match starts after it).
  */
 function parseReviewFindings(reviewMarkdown, repoDir) {
   const roots = repoRoots(repoDir);
@@ -853,9 +879,12 @@ function parseReviewFindings(reviewMarkdown, repoDir) {
         .filter(Boolean);
       const loc = m[4].match(REVIEW_LOCATION_RE);
       let location = loc ? loc[1] : null;
-      if (location && m[4][loc.index - 1] === '/') {
+      // Absolute: the text before the match is a path start (`/`,
+      // `/dir with space `, optionally in backticks or quotes), not prose.
+      if (location && /^[`'"]?\//.test(m[4].slice(0, loc.index))) {
         const root = roots.find((r) => location.startsWith(`${r}/`));
         if (root) location = location.slice(root.length + 1);
+        else location = existingRepoSuffix(location, repoDir) || location;
       }
       findings.push({
         section,

@@ -1766,6 +1766,63 @@ test('checkPrBody --review-file: a full path inside the repo is matched as its r
   assert.ok(!resolved.errors.some((e) => /open introduced/.test(e)), resolved.errors.join('; '));
 });
 
+test('checkPrBody --review-file: a full path outside the checkout is matched as its longest in-repo tail', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-outside-'));
+  for (const f of ['lib/db.js', 'docs/README.md', 'README.md']) {
+    fs.mkdirSync(path.join(repo, path.dirname(f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), 'x\n');
+  }
+  const outside = DB_REVIEW.replace(/lib\/db\.js:/g, '/mnt/other/checkout/lib/db.js:');
+  assert.deepEqual(parseReviewFindings(outside, repo).map((x) => x.location), ['lib/db.js:10', 'lib/db.js:30']);
+
+  // The repo-relative form in the body is caught.
+  const two = dbBody(
+    ['- [HIGH] (code-reviewer) — security finding, details shared privately', '- [HIGH] (code-reviewer) — security finding, details shared privately'].join('\n')
+  );
+  const leaky = two.replace('## Testing', 'The query is built at lib/db.js:10.\n\n## Testing');
+  const res = checkPrBody(leaky, { repoDir: repo, reviewMarkdowns: [outside] });
+  assert.ok(res.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res.errors.join('; '));
+
+  // A repo-relative Resolved entry closes it, so no bullet is owed.
+  const reReview = dbReReview(
+    '',
+    ['- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — fixed in 1234abc', '- **[HIGH]** [security] (code-reviewer) lib/db.js:33 — fixed in 1234abc'].join('\n')
+  );
+  const resolved = checkPrBody(dbBody('None'), { repoDir: repo, reviewMarkdowns: [outside, reReview] });
+  assert.ok(!resolved.errors.some((e) => /open introduced/.test(e)), resolved.errors.join('; '));
+
+  // A path with a space, a backticked path, and a same-named file higher up.
+  const loc = (text) => parseReviewFindings(`### Introduced\n- **[HIGH]** [security] (code-reviewer) ${text} — x. → must fix\n`, repo)[0].location;
+  assert.equal(loc('/home/my repo/lib/db.js:10'), 'lib/db.js:10');
+  assert.equal(loc('`/mnt/other/checkout/lib/db.js:10`'), 'lib/db.js:10');
+  assert.equal(loc('/mnt/other/checkout/docs/README.md:5'), 'docs/README.md:5');
+  // No in-repo tail: kept as written. A tail with `..` is never tried.
+  assert.equal(loc('/mnt/other/checkout/lib/gone.js:3'), 'mnt/other/checkout/lib/gone.js:3');
+  assert.equal(loc('/mnt/x/../README.md:1'), 'README.md:1');
+  // A relative location is never shortened.
+  assert.equal(loc('src/docs/README.md:5'), 'src/docs/README.md:5');
+
+  // The same-named non-security file can still be named in the body.
+  const sameName = `### Introduced
+- **[HIGH]** [security] (code-reviewer) /mnt/other/checkout/docs/README.md:5 — x. → must fix
+- **[MEDIUM]** (code-reviewer) README.md:5 — y. → not contained: scope — z
+
+### Existing
+None
+`;
+  const body = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (HIGH)' }),
+    needsHumanReview: 'Unresolved HIGH and MEDIUM findings',
+    unresolved: [
+      '- [HIGH] (code-reviewer) — security finding, details shared privately',
+      '- [MEDIUM] (code-reviewer) `README.md:5` — y — not contained: scope — z',
+    ].join('\n'),
+  });
+  const ok = checkPrBody(body, { repoDir: repo, reviewMarkdowns: [sameName] });
+  assert.ok(!ok.errors.some((e) => /security finding from the code-reviewer report/.test(e)), ok.errors.join('; '));
+});
+
 function harnessRepo() {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-harness-sec-'));
   const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
