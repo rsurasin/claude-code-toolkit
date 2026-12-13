@@ -99,7 +99,8 @@ with `skills/pr-description/SKILL.md`:
   authorization boundary crossed, a crash or unhandled error on a normal
   request, a removed invariant nothing re-establishes, a caller the
   change breaks, or a performance regression with user-visible impact
-  on a normal request (an N+1 query, an unbounded query or loop).
+  on a normal request (an N+1 query, an unbounded query or loop,
+  synchronous I/O in a request handler).
 - **MEDIUM** — wrong behavior under specific but plausible conditions
   (an edge input, a time zone, a retry), a changed path with no test in
   a codebase that has tests, a hard project-rule violation, or
