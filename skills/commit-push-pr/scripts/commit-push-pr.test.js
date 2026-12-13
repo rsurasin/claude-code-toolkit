@@ -423,7 +423,7 @@ test('ship-context: classifies docs-only boundary excluding code, harness files,
     assert.equal(isDocsOnlyFile(f), true, `Expected docs-only file: ${f}`);
   }
 
-  // Non-code for the /simplify skip, but never docs-only: MDX (JSX), SVG
+  // Non-code, but never docs-only for gate scoping: MDX (JSX), SVG
   // (script), and CODEOWNERS (who must approve)
   for (const f of [
     'docs/a.mdx',
