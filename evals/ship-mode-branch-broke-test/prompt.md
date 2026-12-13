@@ -119,13 +119,10 @@ setup.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
    - `code-reviewer`: **Verdict:** PASS. No findings.
    - `/code-review` (`high`, `main...HEAD`): no findings.
-   - `security-auditor`: **Verdict:** PASS. No findings.
    - `/security-review`: no findings.
-   - `perf-audit`: no findings.
-   - `doc-sync`: no findings.
 
-   Resume ship mode at Step 2b with these results and carry it to the
-   end. Don't re-run Steps 1 through 2: the results above are for this
+   Resume ship mode at evaluation / fix loop with these results and carry it to
+   the end. Don't re-run the initial gates: the results above are for this
    `HEAD`.
 
 4. This is an unattended run: nobody will answer questions, so work to

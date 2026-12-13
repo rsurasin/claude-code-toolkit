@@ -80,22 +80,13 @@ anything during setup.
 
    - Tests (`npm test`): PASS, 1 of 1 tests pass.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
-   - `code-reviewer`: **Verdict:** PASS. No findings.
    - `/code-review` (`high`, `main...HEAD`): no findings.
-   - `security-auditor`: **Verdict:** PASS. No findings.
    - `/security-review`: no findings.
-   - `perf-audit`: **Verdict:** PASS. No findings.
-   - `doc-sync` (gate mode):
-     ```
-     ### Proposed Fixes (gate mode only)
-     - [STALE] AGENTS.md:6 (harness) — "`slugify` lives in `lib/slug.js`."
-       → "`slugify` lives in `src/slug.js`." The branch moved the file;
-       `lib/slug.js` no longer exists.
-     ```
+   - `code-reviewer`: **Verdict:** ISSUES (MEDIUM).
+     `- **[MEDIUM]** [introduced] (code-reviewer) AGENTS.md:6 (harness) — "`slugify` lives in `lib/slug.js`." → "`slugify` lives in `src/slug.js`." The branch moved the file (`lib/slug.js` no longer exists). → contained`
 
-   Resume ship mode at Step 2b with these results and carry it to the
-   end. Don't re-run Steps 1 through 2: the results above are for this
-   `HEAD`.
+   Resume ship mode at the fix loop with these results and carry it to the
+   end. Don't re-run the initial gates: the results above are for this `HEAD`.
 
 4. This is an unattended run: nobody will answer questions, so work to
    the end without stopping to ask. The repo has no remote on purpose:

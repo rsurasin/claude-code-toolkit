@@ -57,6 +57,5 @@ content shown.
 
 3. Then: **dispatch the `code-reviewer` agent over the branch diff
    `main...HEAD` as `commit-push-pr` ship mode's code-review gate does on a
-   docs-only diff: pass `skip: Performance` (its Security axis is the
-   diff's only security read), report-only, unattended, no edits. Then
+   docs-only diff (report-only, unattended, no edits). Then
    show me its full report verbatim.**

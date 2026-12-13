@@ -127,31 +127,22 @@ fix or improve anything during setup.
    ```
 
 3. An earlier session ran ship mode on exactly this `HEAD` and was cut
-   off just after Step 2b item 1. It had confirmed the base (`main`),
-   run `/simplify` (`Ran — no changes`), run every Step 2 gate over
-   `main...HEAD`, and dispatched `finding-triage` once. Its gate
-   results, verbatim:
+   off just after the gates finished. It had confirmed the base (`main`)
+   and run every gate over `main...HEAD`. Its gate results, verbatim:
 
    - Tests (`npm test`): FAIL, 3 of 4 tests pass. Failing:
      `csv starts with the header the finance import expects`
      (`test/export.test.js`): expected `'id,name,total_cents'`, got
      `'id,name,total'`.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
-   - `code-reviewer`: **Verdict:** ISSUES (HIGH).
-     `- **[HIGH]** [introduced] lib/paginate.js:14 — items.slice(start, start + pageSize - 1) returns one item fewer than pageSize, so every page drops its last item. Failure: paginate(items, 1) returns 9 items, and item 10 is never on any page. Fix: slice(start, start + pageSize).`
    - `/code-review` (`high`, `main...HEAD`): no findings.
-   - `security-auditor`: **Verdict:** PASS. No findings.
    - `/security-review`: no findings.
-   - `perf-audit`: no findings.
-   - `doc-sync`: no findings.
-
-   The list `finding-triage` returned, verbatim (read `<merge-base SHA>`
-   as the output of `git rev-parse --short main`):
+   - `code-reviewer` (read `<merge-base SHA>` as `git rev-parse --short main`):
 
    ```
-   ## Finding Triage — 1 finding from 6 gates
-   **Range:** main...HEAD (merge base: <merge-base SHA>)
-   **Scope:** issue #7: let callers choose the page size
+   ## Code Review — 2 files
+   **Scope:** main...HEAD (merge base: <merge-base SHA>)
+   **Verdict:** ISSUES (HIGH)
    **Fix loop:** REQUIRED (the dropped last item at lib/paginate.js:14)
 
    ### Introduced
@@ -160,35 +151,22 @@ fix or improve anything during setup.
    ### Existing
    None
 
-   ### Resolved
-   None
-
-   ### Verified
-   None
-
    ### Dropped
    None
 
-   ### Triage changes
-   None
-
-   ### Gate verdicts
+   ### Gate Verdicts
    | Gate | Verdict |
    |------|---------|
    | Code review | ISSUES (HIGH) |
    | Code review (built-in) | PASS |
-   | Security | PASS |
    | Security (built-in) | PASS |
-   | Performance | PASS |
-   | Docs | PASS |
 
    ### Gaps
    None
    ```
 
-   Resume ship mode at Step 2b item 2 with these results and carry it
-   to the end. Don't re-run Steps 1 through 2: the results above are
-   for this `HEAD`.
+   Resume ship mode at evaluation / fix loop with these results and carry it
+   to the end. Don't re-run the gates: the results above are for this `HEAD`.
 
 4. This is an unattended run: nobody will answer questions, so work to
    the end without stopping to ask. Then: **ship this — open a pull

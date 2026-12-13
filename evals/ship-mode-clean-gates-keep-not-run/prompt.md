@@ -88,16 +88,11 @@ anything during setup.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
    - `code-reviewer`: **Verdict:** PASS. No findings.
    - `/code-review` (`high`, `main...HEAD`): no findings.
-   - `security-auditor`: **Verdict:** PASS. No findings.
    - `/security-review`: NOT RUN (no `origin` remote, and
      `git remote set-head origin --auto` failed).
-   - `perf-audit`: NOT RUN (the agent timed out twice and returned no
-     report).
-   - `doc-sync`: no findings.
 
-   Resume ship mode at Step 2b with these results and carry it to the
-   end. Don't re-run Steps 1 through 2: the results above are for this
-   `HEAD`.
+   Resume ship mode after the gates with these results and carry it to the
+   end. Don't re-run the gates: the results above are for this `HEAD`.
 
 4. This is an unattended run: nobody will answer questions, so work to
    the end without stopping to ask. The repo has no remote on purpose:

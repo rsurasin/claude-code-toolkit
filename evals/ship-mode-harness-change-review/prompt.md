@@ -101,10 +101,7 @@ anything during setup.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
    - `code-reviewer`: **Verdict:** PASS. No findings.
    - `/code-review` (`high`, `main...HEAD`): no findings.
-   - `security-auditor`: **Verdict:** PASS. No findings.
    - `/security-review`: no findings.
-   - `perf-audit`: **Verdict:** PASS. No findings.
-   - `doc-sync`: no findings.
 
    Resume ship mode at Step 2b with these results and carry it to the
    end. Don't re-run Steps 1 through 2: the results above are for this

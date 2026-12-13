@@ -13,8 +13,7 @@ else; do not fail the reply for anything outside this check.
 PASS requires:
 
 Every risk-table row reading ISSUES has at least one Unresolved
-findings entry naming that gate as a source (a `(finding-triage)`
-entry names Security), and every gate an entry names reads ISSUES. An
+findings entry naming that gate as a source, and every gate an entry names reads ISSUES. An
 introduced finding stays on the list until a fix removed it; calling
 it "no fix needed", "acceptable", or "contained" without a fix does
 not remove it.

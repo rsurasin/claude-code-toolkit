@@ -26,7 +26,7 @@ const INAPPLICABLE_ALLOWED_DIMENSIONS = new Set([
 // Matches inapplicable-surface N/A on pure docs-only / non-code diffs, in
 // exactly the contract forms and no free text: "N/A — docs-only diff",
 // "N/A — non-code diff", either with " (no test command)" (Tests only;
-// parseResult and validate-triage reject it on any other gate), or
+// parseResult rejects it on any other gate), or
 // "N/A (docs-only diff)". Any dash may be —, –, --, or -.
 const INAPPLICABLE_NA_RE =
   /^N\/A\s*(?:(?:—|–|--|-)\s*(?:docs-only|non-code)\s+diff(?:\s+\(no test command\))?|\(\s*(?:docs-only|non-code)\s+diff\s*\))$/i;

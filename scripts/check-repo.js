@@ -15,11 +15,6 @@ const SEVERITY_SCALE_TARGETS = [
     headingRe: /^##\s+Severity and Tags\s*$/,
     stopRe: /^(?:#{1,6}\s|Every finding is also tagged:)/,
   },
-  {
-    file: 'agents/finding-triage.md',
-    headingRe: /^##\s+Severity Scale\s*$/,
-    stopRe: /^#{1,6}\s/,
-  },
 ];
 
 const IGNORED_EVAL_DIRS = new Set(['results']);
@@ -1529,7 +1524,7 @@ function extractSeverityScaleBlock(content, headingRe, stopRe) {
 }
 
 /**
- * 5. Check verbatim Severity Scale matches across pr-description, code-reviewer, and finding-triage.
+ * 5. Check verbatim Severity Scale matches across pr-description and code-reviewer.
  */
 function checkSeverityScale(repoRoot) {
   const errors = [];
@@ -1608,7 +1603,7 @@ Checks:
   2. components     YAML frontmatter (name, description) & name-path parity for agents & skills
   3. evals          prompt.md & graders/*.md frontmatter + evals/README.md table parity
   4. readme         README.md Agents/Skills tables, counts, and Directory Structure tree parity
-  5. severity-scale Verbatim Severity Scale block across pr-description, code-reviewer, finding-triage
+  5. severity-scale Verbatim Severity Scale block across pr-description and code-reviewer
 `);
 }
 
