@@ -852,13 +852,46 @@ function mentionsLocation(text, loc) {
 }
 
 /**
+ * Count the open introduced security findings per severity across the run's
+ * reports. A fix round shifts line numbers, so a finding is matched across
+ * reports by severity and file, not `path:LINE`: per severity and file, open =
+ * the most Introduced entries any one report lists, minus the distinct
+ * Resolved locations across all reports (never below zero).
+ */
+function countOpenSecurity(reviewMarkdowns) {
+  const introduced = new Map(); // `${severity}|${file}` -> max count in one report
+  const resolved = new Map(); // `${severity}|${file}` -> Set of locations
+  for (const review of reviewMarkdowns) {
+    const perReport = new Map();
+    for (const f of parseReviewFindings(review)) {
+      if (!f.location) continue;
+      const key = `${f.severity}|${f.location.split(':')[0]}`;
+      if (f.section === 'Introduced' && f.isSecurity) {
+        perReport.set(key, (perReport.get(key) || 0) + 1);
+      } else if (f.section === 'Resolved') {
+        if (!resolved.has(key)) resolved.set(key, new Set());
+        resolved.get(key).add(f.location);
+      }
+    }
+    for (const [key, n] of perReport) {
+      introduced.set(key, Math.max(introduced.get(key) || 0, n));
+    }
+  }
+  const want = Object.fromEntries(Object.keys(SEVERITY_RANK).map((s) => [s, 0]));
+  for (const [key, n] of introduced) {
+    const severity = key.split('|')[0];
+    want[severity] += Math.max(0, n - (resolved.get(key)?.size || 0));
+  }
+  return want;
+}
+
+/**
  * Cross-check the PR body against the run's `code-reviewer` reports, so a
  * security finding stays private even when the body drops its `[security]`
  * tag: no security finding's `path:LINE` anywhere in the body, no bare path of
  * one in Needs human review or Unresolved findings (unless a non-security
  * finding shares it), and one private-form Unresolved bullet per open
- * introduced security finding at each severity. Open = Introduced in any
- * report and not under Resolved in any report.
+ * introduced security finding at each severity (see countOpenSecurity).
  */
 function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
   const findings = reviewMarkdowns.flatMap((r) => parseReviewFindings(r));
@@ -892,24 +925,14 @@ function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
   }
 
   if (context.unres.isNotReviewed) return;
-  const key = (f) => `${f.severity}|${f.location}`;
-  const resolved = new Set(
-    findings.filter((f) => f.section === 'Resolved').map(key)
-  );
-  const open = new Map();
-  for (const f of findings) {
-    if (f.section === 'Introduced' && f.isSecurity && !resolved.has(key(f))) {
-      open.set(key(f), f.severity);
-    }
-  }
+  const want = countOpenSecurity(reviewMarkdowns);
   for (const severity of Object.keys(SEVERITY_RANK)) {
-    const want = [...open.values()].filter((s) => s === severity).length;
     const have = context.unres.entries.filter(
       (e) => e.isSecurity && e.severity === severity
     ).length;
-    if (have < want) {
+    if (have < want[severity]) {
       errors.push(
-        `code-reviewer reports ${want} open introduced ${severity} security finding(s), but Unresolved findings has ${have} in the private form "- [${severity}] (sources) — security finding, details shared privately"`
+        `code-reviewer reports ${want[severity]} open introduced ${severity} security finding(s), but Unresolved findings has ${have} in the private form "- [${severity}] (sources) — security finding, details shared privately"`
       );
     }
   }

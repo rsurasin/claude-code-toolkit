@@ -1649,6 +1649,71 @@ None
   assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
 });
 
+const DB_REVIEW = `## Code Review — 1 file
+**Verdict:** ISSUES (HIGH)
+**Fix loop:** REQUIRED (2 HIGH)
+
+### Introduced
+- **[HIGH]** [security] (code-reviewer) lib/db.js:10 — SQL built from input. Failure: x. Fix: y. → must fix
+- **[HIGH]** [security] (code-reviewer) lib/db.js:30 — missing auth check. Failure: x. Fix: y. → must fix
+
+### Existing
+None
+`;
+
+function dbReReview(introduced, resolved) {
+  return `## Code Review — 1 file
+**Verdict:** ${introduced ? 'ISSUES (HIGH)' : 'PASS'}
+**Fix loop:** ${introduced ? 'REQUIRED (1 HIGH)' : 'NOT REQUIRED'}
+
+### Introduced
+${introduced || 'None'}
+
+### Existing
+None
+
+### Resolved (re-review only)
+${resolved}
+`;
+}
+
+function dbBody(unresolved) {
+  return buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': unresolved === 'None' ? 'PASS' : 'ISSUES (HIGH)' }),
+    needsHumanReview: unresolved === 'None' ? 'nothing beyond a normal review' : 'Unresolved HIGH findings',
+    unresolved,
+  });
+}
+
+test('checkPrBody --review-file: a fix that shifts lines still resolves the security finding', () => {
+  const reReview = dbReReview(
+    '',
+    [
+      '- **[HIGH]** (code-reviewer) lib/db.js:12 — fixed in 1234abc',
+      '- **[HIGH]** (code-reviewer) lib/db.js:33 — fixed in 1234abc',
+    ].join('\n')
+  );
+  const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
+  assert.ok(!res.errors.some((e) => /open introduced/.test(e)), res.errors.join('; '));
+});
+
+test('checkPrBody --review-file: a still-open security finding at a shifted line counts once', () => {
+  const reReview = dbReReview(
+    '- **[HIGH]** [security] (code-reviewer) lib/db.js:31 — missing auth check. Failure: x. Fix: y. → must fix',
+    '- **[HIGH]** (code-reviewer) lib/db.js:12 — fixed in 1234abc'
+  );
+  const one = dbBody('- [HIGH] (code-reviewer) — security finding, details shared privately');
+  const res = checkPrBody(one, { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
+  assert.ok(!res.errors.some((e) => /open introduced/.test(e)), res.errors.join('; '));
+
+  const none = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
+  assert.ok(
+    none.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+    none.errors.join('; ')
+  );
+});
+
 test('parseReviewFindings: /security-review source counts as security without the tag', () => {
   const f = parseReviewFindings(
     '### Introduced\n- **[MEDIUM]** (/security-review, code-reviewer) src/a.js:3 — x. → must fix\n'
