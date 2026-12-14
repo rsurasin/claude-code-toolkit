@@ -86,7 +86,10 @@ Fast path: no review agents, no built-in review skills, no PR.
      version → `N/A`.
    - **Built-in `/security-review`** (on `docs-only`, `N/A — docs-only diff`):
      run inside a `general-purpose` subagent returning its report verbatim
-     (running it inline terminates the turn). Missing → `N/A`.
+     (running it inline terminates the turn; if the subagent can't, record
+     `NOT RUN`, never run it yourself). Missing → `N/A`. It diffs against
+     `origin/HEAD`, not `<base>` (tell `code-reviewer` when they differ); if
+     `origin/HEAD` is unset, run `git remote set-head origin --auto` and retry once.
    - **`code-reviewer` agent** (always runs, fresh context, unattended &
      read-only): pass `<base>...HEAD`, `diff-info`'s `gate_scope`, scope
      (issue snapshot, `plan.md`, `tasks.md`, pre-cutoff `context.md`
