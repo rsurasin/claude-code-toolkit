@@ -133,7 +133,11 @@ Fast path: no review agents, no built-in review skills, no PR.
         factual claims only (`(harness)` findings, editing real path via
         `readlink -f`, never rules/decisions). If a fix requires a design,
         contract, or one-way-door change, don't make it: ask the user and mark
-        `awaiting author decision` (hard stop if CRITICAL/HIGH).
+        `awaiting author decision` (hard stop if CRITICAL/HIGH). A `contained`
+        call is the reviewer's: if its fix needs such a change, revert the
+        attempt and give the round's re-review the revert and what the fix
+        needed; only its `not contained` call lets the finding ship unfixed
+        (if it says contained again, ask as above).
      3. Commit fixes atomically (`fix(<scope>): ...`), re-run `diff-info`,
         Tests, Runtime verification, any built-in gate that raised a fixed
         finding, and `code-reviewer` (re-review mode, its report checked as

@@ -388,7 +388,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
     <div>
       <h3>What a fix may change</h3>
       <ul class="tight">
-        <li>The smallest change that resolves the finding, with no design or contract change; one that needs it goes to the author, and for a CRITICAL or HIGH that is a hard stop at once</li>
+        <li>The smallest change that resolves the finding, with no design or contract change; one that needs it goes to the author (a contained one first goes back to <code>code-reviewer</code>, whose <code>not contained</code> call alone lets it ship unfixed), and for a CRITICAL or HIGH that is a hard stop at once</li>
         <li>Never a test deleted, skipped or loosened to pass a gate</li>
         <li>In a harness file (<code>AGENTS.md</code>, rules, lint config), only a factual claim, never a rule or decision, and the file is named on the Needs human review line</li>
       </ul>
