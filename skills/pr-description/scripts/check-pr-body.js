@@ -911,27 +911,30 @@ function mentionsLocation(text, loc) {
 }
 
 /**
- * Count the open introduced security findings per severity, walking the
- * reports in run order (first review, re-reviews, closing review). A fix
- * round shifts line numbers, so findings are matched by severity and file,
- * not `path:LINE`. Per severity and file, each report first closes as many
- * open findings as it lists security entries under Resolved, then raises the
- * open count to the security entries it lists under Introduced (a re-review
+ * Count the open introduced findings per severity, security ones
+ * (`security: true`) or the rest, walking the reports in run order (first
+ * review, re-reviews, closing review). A fix round shifts line numbers, so
+ * findings are matched by severity and file, not `path:LINE`. Per severity
+ * and file, each report first closes as many open findings as it lists
+ * entries of the same kind under Resolved or Existing (a re-review that
+ * re-tags a finding existing takes it out of the introduced list), then
+ * raises the open count to the entries it lists under Introduced (a re-review
  * lists every finding still open, so its count replaces, never adds to, the
- * earlier one). A Resolved entry without `[security]` closes nothing.
+ * earlier one). A Resolved entry without `[security]` closes no security
+ * finding, and a security one closes no other finding.
  */
-function countOpenSecurity(reviewMarkdowns, repoDir) {
+function countOpen(reviewMarkdowns, repoDir, { security }) {
   const open = new Map(); // `${severity}|${file}` -> open count
   for (const review of reviewMarkdowns) {
     const introduced = new Map();
-    const resolved = new Map();
+    const closed = new Map();
     for (const f of parseReviewFindings(review, repoDir)) {
-      if (!f.location || !f.isSecurity) continue;
-      const key = `${f.severity}|${f.location.split(':')[0]}`;
+      if (f.isSecurity !== security || (security && !f.location)) continue;
+      const key = `${f.severity}|${f.location ? f.location.split(':')[0] : ''}`;
       if (f.section === 'Introduced') introduced.set(key, (introduced.get(key) || 0) + 1);
-      else if (f.section === 'Resolved') resolved.set(key, (resolved.get(key) || 0) + 1);
+      else closed.set(key, (closed.get(key) || 0) + 1);
     }
-    for (const [key, n] of resolved) open.set(key, Math.max(0, (open.get(key) || 0) - n));
+    for (const [key, n] of closed) open.set(key, Math.max(0, (open.get(key) || 0) - n));
     for (const [key, n] of introduced) open.set(key, Math.max(open.get(key) || 0, n));
   }
   const want = Object.fromEntries(Object.keys(SEVERITY_RANK).map((s) => [s, 0]));
@@ -944,8 +947,10 @@ function countOpenSecurity(reviewMarkdowns, repoDir) {
  * security finding stays private even when the body drops its `[security]`
  * tag: no security finding's `path:LINE` anywhere in the body, no bare path of
  * one in Needs human review or Unresolved findings (unless a non-security
- * finding shares it), and one private-form Unresolved bullet per open
- * introduced security finding at each severity (see countOpenSecurity).
+ * finding shares it), one private-form Unresolved bullet per open
+ * introduced security finding at each severity, and one reviewing-gate
+ * Unresolved bullet per open introduced finding of any other kind (see
+ * countOpen).
  * Needs human review may name a changed harness file that holds a security
  * finding: `--base` requires it there, and the diff already shows the file
  * changed. Its `path:LINE` stays forbidden everywhere.
@@ -985,7 +990,8 @@ function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
   }
 
   if (context.unres.isNotReviewed) return;
-  const want = countOpenSecurity(reviewMarkdowns, context.repoDir);
+  const want = countOpen(reviewMarkdowns, context.repoDir, { security: true });
+  const wantOther = countOpen(reviewMarkdowns, context.repoDir, { security: false });
   for (const severity of Object.keys(SEVERITY_RANK)) {
     const have = context.unres.entries.filter(
       (e) => e.isSecurity && e.severity === severity
@@ -993,6 +999,17 @@ function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
     if (have < want[severity]) {
       errors.push(
         `code-reviewer reports ${want[severity]} open introduced ${severity} security finding(s), but Unresolved findings has ${have} in the private form "- [${severity}] (sources) — security finding, details shared privately"`
+      );
+    }
+    const haveOther = context.unres.entries.filter(
+      (e) =>
+        !e.isSecurity &&
+        e.severity === severity &&
+        e.sources.some((s) => Object.prototype.hasOwnProperty.call(SOURCE_TO_GATE, s))
+    ).length;
+    if (haveOther < wantOther[severity]) {
+      errors.push(
+        `code-reviewer reports ${wantOther[severity]} open introduced ${severity} finding(s) that are not security findings, but Unresolved findings lists ${haveOther} from a reviewing gate`
       );
     }
   }
@@ -1605,7 +1622,8 @@ Options:
   --review-file <path>           A code-reviewer report from this run (repeatable, in run
                                  order: first review, re-reviews, closing review): keeps its
                                  security findings' locations out of the body and requires one
-                                 private-form Unresolved bullet per open introduced one.
+                                 Unresolved bullet per open introduced finding (private
+                                 form for a security finding).
                                  Required in ship mode when the Code review row has a verdict
   --json                         Print JSON output
 `);

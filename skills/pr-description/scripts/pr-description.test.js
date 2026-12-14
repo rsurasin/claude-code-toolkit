@@ -1743,6 +1743,54 @@ test('checkPrBody --review-file: a fixed non-security finding does not close a s
   );
 });
 
+test('checkPrBody --review-file: an open non-security introduced finding must be on Unresolved findings', () => {
+  const report = `## Code Review — 1 file
+**Verdict:** ISSUES (HIGH)
+**Fix loop:** REQUIRED (1 HIGH)
+
+### Introduced
+- **[HIGH]** (code-reviewer) lib/total.js:8 — total ignores refunds. Failure: a refunded order is counted twice. Fix: subtract refunds. → must fix
+
+### Existing
+None
+`;
+  // All PASS, "None" unresolved, LOW risk: the body hides the open HIGH.
+  const hidden = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report] });
+  assert.equal(hidden.ok, false);
+  assert.ok(
+    hidden.errors.some((e) => /1 open introduced HIGH finding\(s\) that are not security findings, but Unresolved findings lists 0/.test(e)),
+    hidden.errors.join('; ')
+  );
+
+  const listed = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (HIGH)' }),
+    needsHumanReview: 'Unresolved HIGH finding',
+    unresolved: '- [HIGH] (code-reviewer) `lib/total.js:8` — total ignores refunds — stopped after 2 fix rounds',
+  });
+  const ok = checkPrBody(listed, { repoDir: os.tmpdir(), reviewMarkdowns: [report] });
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+
+  // A re-review that resolves it, or re-tags it existing, closes it.
+  const reReview = (section) => `## Code Review — 1 file
+**Verdict:** PASS
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+None
+
+### Existing
+${section === 'Existing' ? '- **[HIGH]** (code-reviewer) lib/total.js:8 — total ignores refunds; `git blame` shows it on main. Failure: x. Fix: y.' : 'None'}
+
+### Resolved (re-review only)
+${section === 'Resolved' ? '- **[HIGH]** (code-reviewer) lib/total.js:9 — fixed in 1234abc' : 'None'}
+`;
+  for (const section of ['Resolved', 'Existing']) {
+    const res = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report, reReview(section)] });
+    assert.equal(res.ok, true, `${section}: ${res.errors.join('; ')}`);
+  }
+});
+
 test('checkPrBody --review-file: a full path inside the repo is matched as its repo-relative location', () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-abs-'));
   const inside = DB_REVIEW.replace(/lib\/db\.js:/g, `${repo}/lib/db.js:`);

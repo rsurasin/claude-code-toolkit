@@ -32,7 +32,8 @@ description: >
    review`. Pass every `code-reviewer` report of the run as a `--review-file`, in run
    order:
    the check fails if the body names a security finding's location, or has
-   fewer private-form bullets than open introduced security findings, and in
+   fewer Unresolved bullets than open introduced findings (security ones in
+   the private form), and in
    ship or release mode it fails when `Code review` has a verdict but no
    report was passed. Pass `--outside-ship-mode` when `commit-push-pr` ship
    or release mode is not the caller. Pass PR bodies to `gh` with `--body-file`, never inline `--body`.
