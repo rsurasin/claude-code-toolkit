@@ -122,6 +122,9 @@ Fast path: no review agents, no built-in review skills, no PR.
         detached worktree `git worktree add --detach <tmp> <base>`, then remove
         it; if it also fails there or `<base>` won't build, stop now — if it
         passes on `<base>`, the branch broke it and it enters the fix loop).
+        A user who proceeds past it still gets the fix loop on the branch's
+        introduced findings, and only test failures `<base>` doesn't have
+        count against the branch.
      2. `code-reviewer` failed twice.
    - **Fix rounds (max 2):** while any introduced `must fix` or `contained`
      MEDIUM+ finding or branch-broken test is open:
