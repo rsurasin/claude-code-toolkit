@@ -102,7 +102,8 @@ Fast path: no review agents, no built-in review skills, no PR.
        [--code-review-candidates <n>]
      ```
      Also confirm every `/security-review` finding is in its report, tagged
-     `[security]`, at no lower severity.
+     `[security]`, at no lower severity, and that a `/security-review` or
+     `/code-review` finding sits under Existing only with `git blame` evidence.
      If it errors, omits `Verdict:`, or either check fails, dispatch it once
      more with the same inputs plus its report and the exact mismatches
      (never edit its list yourself); a second failure is a hard stop — record

@@ -122,7 +122,8 @@ Every finding is also tagged:
   caused/worsened by the diff, or adds/bumps/newly invokes a vulnerable
   dependency. When unsure, introduced.
 - **Existing** (listed under `### Existing`) — already present at merge base
-  and not worsened.
+  and not worsened. A `/security-review` or `/code-review` finding goes here
+  only with `git blame` evidence in its Failure text.
 - **`[security]`** — inline, right after severity, for any security finding
   (including `/security-review` findings and steering text).
 
