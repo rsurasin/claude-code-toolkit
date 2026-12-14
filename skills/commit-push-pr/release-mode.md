@@ -66,7 +66,7 @@ Also applies when a feature PR merges straight into the default branch.
 4. **Do or hand off release steps:** release steps mutate shared environments.
    Show exact commands and run a step **only with explicit per-step approval**;
    otherwise hand off as a checklist naming the owner (default: user).
-5. **Close out folders:** mark steps done/handed off, set
+5. **Close out folders:** mark steps `[x]` or `- handed off to <who>, <date>`, set
    `Status: released (#<release PR>, <date>)` (never before merge), and append
    a `context.md` Session Log entry.
 6. **Report:** release PR, merge date, feature count, issues closed/open,

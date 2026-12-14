@@ -101,5 +101,6 @@ transition (and `release PR closed (#N)` if a release PR closes unmerged).
   Maps PRs by `gh-<N>-` branch → same-repo closed issue → `status: PR open
   (#N)` in Session Log (ignoring `gate fix:` back-refs). Report unmapped PRs
   (`"release steps unknown"`) and unmapped folders (user-only, never in PR text).
-  After merge, mark steps done (`[x]`, once verified) or handed off, set
+  After merge, mark steps done (`[x]`, once verified) or replace them with
+  `- handed off to <who>, <date>` (the only form the script reads), set
   `Status: released (#<PR>, <date>)`, and append a Session Log entry.
