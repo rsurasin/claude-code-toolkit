@@ -91,7 +91,8 @@ explicit user approval**.
    nested `AGENTS.md`; never suggest `.claude/rules/` in an `AGENTS.md` repo).
    Flag bloated generic advice, duplicated rules, or stale rules referencing
    removed patterns under **Potentially Stale / Bloated Rules** for human
-   pruning, and suggest `/doctor prompt-audit` for a deeper harness audit.
+   pruning (never remove a rule yourself, and never list protected content
+   there), and suggest `/doctor prompt-audit` for a deeper harness audit.
 4. **Coverage gaps:** note major undocumented areas without writing them.
 
 ## Report & Approval Gate
