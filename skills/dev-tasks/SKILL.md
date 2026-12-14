@@ -64,6 +64,8 @@ branch, without copying the date to the branch):
   (written by `commit-push-pr` ship mode only; audit record, not scope),
   `## Release Steps` (deploy pairings, migrations, flags, secret key names —
   never secret values — or `None`), ending with the fixed `Status:` last line.
+  From ship mode's review cutoff until the PR opens, change it only under
+  `## Review Fixes` and a `## Release Steps` entry a fix needs.
 
 ## Status & Release Tracking
 

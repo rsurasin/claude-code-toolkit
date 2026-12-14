@@ -127,7 +127,8 @@ Fast path: no review agents, no built-in review skills, no PR.
      MEDIUM+ finding or branch-broken test is open:
      1. Log an `AUDIT (ship gates, round <n>)` entry in `context.md` and one
         line per `must fix`/`contained` finding under `## Review Fixes` in
-        `tasks.md` (never edit `plan.md`).
+        `tasks.md` (never edit `plan.md`, or the rest of `tasks.md` but a
+        `## Release Steps` entry a fix needs, until the PR opens).
      2. Apply the smallest contract-preserving fix (include open `contained`
         LOWs). Never weaken, skip, or delete a test. In harness files, fix
         factual claims only (`(harness)` findings, editing real path via
