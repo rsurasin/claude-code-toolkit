@@ -41,6 +41,9 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
 - `.github/workflows/ci.yml` — runs `check-repo.js` and all unit tests on
   pushes and PRs to `main`.
 
+When renaming or changing a component, grep its name across `skills/`,
+`agents/`, `README.md`, `docs/` and `evals/`: `check-repo.js` doesn't check prose.
+
 ## Deliberate Design Decisions (Do Not Undo)
 
 - **Minimal harness, deterministic boundaries.** Avoid multi-hundred-line
@@ -79,13 +82,20 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
   vulnerable dependency the branch didn't touch) never block a PR, since that
   would block every ship until they were patched; security details stay
   private in the ship report.
+- **Unattended is defined; doubt means attended.** Only a headless run, or one
+  told up front not to stop and ask, is unattended; it never proceeds for the
+  user, lowers a severity, or makes a one-way-door change.
+- **The PR tells the human what to look at,** so the human only merges: every
+  PR carries a `Needs human review` line and its Unresolved findings, each
+  with a reason. Don't cut them as noise.
 - **Never weaken tests to pass a gate.** Never delete, skip, or loosen a test.
 - **Dev-tasks separation.** `.claude/dev/` is gitignored working state,
   invisible to other contributors — zero trace in commits or PRs. `plan.md` is
   fixed once accepted; later decisions and `## Plan Changes` go in append-only
   `context.md`, and the reviewer reads only decisions made before the review
   cutoff as scope, so neither the author nor an issue edit can move scope
-  mid-review.
+  mid-review. Findings logged under `## Review Fixes` or `## Plan Changes`
+  are never scope, so recording a finding can't bring it into scope.
 - **Consent-gated harness edits & `AGENTS.md` source of truth.** `sharpen` and
   `agent-sync` never edit harness files without explicit user consent in that
   conversation (ship mode's fix loop fixes factual claims only and flags them
@@ -126,7 +136,8 @@ TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case <case> --runs 1 --ablat
 - Prefer deterministic `regex`/`tool_used`/`file_exists` graders, and give an
   LLM grader one check: a judge failed a multi-item rubric 3–0 on a reply that
   passed every item alone.
-- Keep `evals/README.md` in sync when adding or removing cases.
+- Read `evals/README.md` before running or writing cases, and keep it in sync.
+  Change a skill's contract and its eval case in the same commit.
 
 ## Releasing a New Version
 
