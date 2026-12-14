@@ -216,14 +216,15 @@ Fast path: no review agents, no built-in review skills, no PR.
 
    node <skill-dir>/scripts/ship-context.js flags \
      --body-file <file> --hard-stop <none|unattended-blocked|attended-proceed> \
-     [--review-failed] --title '<title>'
+     [--review-failed] [--existing-pr] --title '<title>'
    ```
    Pass every `code-reviewer` report of this run (first review, re-reviews,
    closing review), each saved to a file outside the repo, as a
    `--review-file`, in that run order, and each cleanup commit the closing
    review made you revert as `--reverted <sha>`.
-   Create label `needs-human-review` if needed, then open (or update existing PR
-   via `gh pr edit` and `gh pr ready [--undo]`) using `--body-file <file>`
+   Create label `needs-human-review` if needed, then open (or, for a branch with
+   an open PR, pass `--existing-pr` and apply its `gh pr edit` label flag, title
+   and `gh pr ready` action) using `--body-file <file>`
    (never inline `--body "..."`) and delete `<file>`. If `gh` is unavailable,
    output the compare URL and drafted description. Update active dev-tasks
    `Status: PR open (#N)` + Session Log entry.
