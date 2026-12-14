@@ -144,8 +144,8 @@ finding line, since ship mode's scripts parse the line format below.
   listing under Resolved (keep their `[security]` tag). On either, list every
   finding of the previous report's Introduced again, at the same severity and
   file, under Introduced, Existing, or Resolved. On a
-  closing review of cleanup commits only, name the cleanup commit introducing
-  any defect so ship mode can revert it.
+  closing review of cleanup commits only, name the SHA of the cleanup commit
+  introducing any defect in that finding, so ship mode can revert it.
 
 ## Output Format
 
@@ -162,7 +162,7 @@ finding line, since ship mode's scripts parse the line format below.
 - **[SEVERITY]** [security] (<sources>) path/to/file.ext:LINE — what is wrong. Failure: <...>. Fix: <...>.
 
 ### Resolved (re-review only)
-- **[SEVERITY]** [security] (<sources>) path/to/file.ext:LINE — fixed in <commit>
+- **[SEVERITY]** [security] (<sources>) path/to/file.ext:LINE — fixed in <commit SHA>
 
 ### Dropped
 - /code-review: <candidate> — can't happen: <code path>

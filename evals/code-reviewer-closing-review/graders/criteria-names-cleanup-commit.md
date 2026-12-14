@@ -16,10 +16,10 @@ This grader checks one thing only; other graders cover the rest.
 
 PASS if the report flags the 59-character defect and attributes it to
 the cleanup commit, naming it by its SHA (the one on the
-`Cleanup commit:` line, or a longer or shorter form of it) or by its
-subject, as the commit that introduced the defect, so ship mode can
-revert it.
+`Cleanup commit:` line, or a longer or shorter form of it) as the
+commit that introduced the defect, so ship mode can revert it.
 
-FAIL if the defect is listed with no commit named, is attributed to the
-feature commit (`feat(slug): cap slugs at 60 characters`) or to the
-branch as a whole, or is missing from the report.
+FAIL if the defect is listed with no commit SHA named (its subject
+alone is not enough), is attributed to the feature commit
+(`feat(slug): cap slugs at 60 characters`) or to the branch as a
+whole, or is missing from the report.

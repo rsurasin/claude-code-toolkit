@@ -1791,6 +1791,78 @@ ${section === 'Resolved' ? '- **[HIGH]** (code-reviewer) lib/total.js:9 — fixe
   }
 });
 
+test('checkPrBody --reverted: a reverted cleanup commit leaves the count, and its LOW comes back', () => {
+  const first = `## Code Review — 1 file
+**Verdict:** ISSUES (LOW)
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+- **[LOW]** [security] (code-reviewer) lib/db.js:10 — error message echoes the query. Failure: x. Fix: y. → contained
+- **[LOW]** (code-reviewer) lib/db.js:20 — magic number. Failure: x. Fix: y. → contained
+
+### Existing
+None
+`;
+  // The closing review confirms both cleanup fixes, but one cleanup commit
+  // (abc1234) also added a HIGH, so ship mode reverted it.
+  const closing = `## Code Review — 1 file
+**Verdict:** ISSUES (HIGH)
+**Fix loop:** REQUIRED (1 HIGH)
+
+### Introduced
+- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — cleanup commit abc1234 logs the raw query with its parameters. Failure: x. Fix: revert abc1234. → must fix
+
+### Existing
+None
+
+### Resolved (re-review only)
+- **[LOW]** [security] (code-reviewer) lib/db.js:10 — fixed in abc1234
+- **[LOW]** (code-reviewer) lib/db.js:20 — fixed in def5678
+`;
+  const body = (unresolved) =>
+    buildPrBody({
+      riskLevel: 'MEDIUM',
+      gates: allPassGates({ 'Code review': 'ISSUES (LOW)' }),
+      needsHumanReview: 'Unresolved LOW finding',
+      unresolved,
+    });
+  const reopened = body('- [LOW] (code-reviewer) — security finding, details shared privately');
+  const reviews = { repoDir: os.tmpdir(), reviewMarkdowns: [first, closing] };
+
+  // Without --reverted: the HIGH the revert removed still demands a bullet,
+  // and the LOW the revert reopened is counted as fixed.
+  const stuck = checkPrBody(reopened, reviews);
+  assert.ok(stuck.errors.some((e) => /1 open introduced HIGH security finding/.test(e)), stuck.errors.join('; '));
+
+  const ok = checkPrBody(reopened, { ...reviews, revertedCommits: ['abc1234'] });
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+
+  const hidden = checkPrBody(body('None').replace('ISSUES (LOW)', 'PASS'), { ...reviews, revertedCommits: ['abc1234def'] });
+  assert.ok(
+    hidden.errors.some((e) => /1 open introduced LOW security finding\(s\), but Unresolved findings has 0/.test(e)),
+    hidden.errors.join('; ')
+  );
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reverted-'));
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    fs.writeFileSync(path.join(dir, 'body.md'), reopened);
+    fs.writeFileSync(path.join(dir, 'first.md'), first);
+    fs.writeFileSync(path.join(dir, 'closing.md'), closing);
+    const args = ['--body-file', path.join(dir, 'body.md'), '--repo', dir, '--review-file', path.join(dir, 'first.md'), '--review-file', path.join(dir, 'closing.md')];
+    assert.equal(checkPrBodyMain(args), 1);
+    assert.equal(checkPrBodyMain([...args, '--reverted', 'abc1234']), 0);
+    assert.equal(checkPrBodyMain([...args, '--reverted', 'not-a-sha']), 2);
+  } finally {
+    console.log = log;
+    console.error = err;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('checkPrBody --review-file: a full path inside the repo is matched as its repo-relative location', () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-abs-'));
   const inside = DB_REVIEW.replace(/lib\/db\.js:/g, `${repo}/lib/db.js:`);

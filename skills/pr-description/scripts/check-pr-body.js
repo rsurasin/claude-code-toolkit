@@ -895,6 +895,7 @@ function parseReviewFindings(reviewMarkdown, repoDir) {
         severity: m[1],
         isSecurity: Boolean(m[2]) || sources.some((s) => SECURITY_SOURCES.has(s)),
         location,
+        text: m[4],
       });
     }
   }
@@ -910,6 +911,18 @@ function mentionsLocation(text, loc) {
   return new RegExp(`(?<![A-Za-z0-9_./-])${escaped}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`).test(text);
 }
 
+/** Whether `text` names one of `shas` (a 7+ hex digit SHA, short or long). */
+function namesCommit(text, shas) {
+  if (shas.length === 0) return false;
+  const tokens = String(text).toLowerCase().match(/\b[0-9a-f]{7,40}\b/g) || [];
+  return tokens.some((t) =>
+    shas.some((sha) => {
+      const s = sha.toLowerCase();
+      return t.startsWith(s) || s.startsWith(t);
+    })
+  );
+}
+
 /**
  * Count the open introduced findings per severity, security ones
  * (`security: true`) or the rest, walking the reports in run order (first
@@ -921,15 +934,19 @@ function mentionsLocation(text, loc) {
  * raises the open count to the entries it lists under Introduced (a re-review
  * lists every finding still open, so its count replaces, never adds to, the
  * earlier one). A Resolved entry without `[security]` closes no security
- * finding, and a security one closes no other finding.
+ * finding, and a security one closes no other finding. An entry that names a
+ * reverted commit (`reverted`: SHAs of cleanup commits ship mode took back
+ * after the closing review) is skipped: the revert removed the defect that
+ * commit introduced, and reopened the finding it was fixing.
  */
-function countOpen(reviewMarkdowns, repoDir, { security }) {
+function countOpen(reviewMarkdowns, repoDir, { security, reverted = [] }) {
   const open = new Map(); // `${severity}|${file}` -> open count
   for (const review of reviewMarkdowns) {
     const introduced = new Map();
     const closed = new Map();
     for (const f of parseReviewFindings(review, repoDir)) {
       if (f.isSecurity !== security || (security && !f.location)) continue;
+      if (namesCommit(f.text, reverted)) continue;
       const key = `${f.severity}|${f.location ? f.location.split(':')[0] : ''}`;
       if (f.section === 'Introduced') introduced.set(key, (introduced.get(key) || 0) + 1);
       else closed.set(key, (closed.get(key) || 0) + 1);
@@ -990,8 +1007,9 @@ function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
   }
 
   if (context.unres.isNotReviewed) return;
-  const want = countOpen(reviewMarkdowns, context.repoDir, { security: true });
-  const wantOther = countOpen(reviewMarkdowns, context.repoDir, { security: false });
+  const reverted = context.revertedCommits || [];
+  const want = countOpen(reviewMarkdowns, context.repoDir, { security: true, reverted });
+  const wantOther = countOpen(reviewMarkdowns, context.repoDir, { security: false, reverted });
   for (const severity of Object.keys(SEVERITY_RANK)) {
     const have = context.unres.entries.filter(
       (e) => e.isSecurity && e.severity === severity
@@ -1538,7 +1556,14 @@ function checkPrBody(markdown, options = {}) {
     checkReviewSecurity(
       markdown,
       options.reviewMarkdowns,
-      { nhrText, unresSection, unres, repoDir, changedHarnessFiles },
+      {
+        nhrText,
+        unresSection,
+        unres,
+        repoDir,
+        changedHarnessFiles,
+        revertedCommits: options.revertedCommits,
+      },
       errors
     );
   }
@@ -1568,6 +1593,7 @@ function parseCliArgs(argv) {
     headRef: 'HEAD',
     reviewFailed: false,
     reviewFiles: [],
+    revertedCommits: [],
     json: false,
     help: false,
   };
@@ -1597,6 +1623,12 @@ function parseCliArgs(argv) {
         throw new Error('--review-file requires a path');
       }
       opts.reviewFiles.push(file);
+    } else if (arg === '--reverted') {
+      const sha = argv[++i];
+      if (!sha || !/^[0-9a-f]{7,40}$/i.test(sha)) {
+        throw new Error('--reverted requires a commit SHA (7 to 40 hex digits)');
+      }
+      opts.revertedCommits.push(sha);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -1625,6 +1657,8 @@ Options:
                                  Unresolved bullet per open introduced finding (private
                                  form for a security finding).
                                  Required in ship mode when the Code review row has a verdict
+  --reverted <sha>               A cleanup commit reverted after the closing review (repeatable):
+                                 report entries naming it leave the open-finding count
   --json                         Print JSON output
 `);
 }

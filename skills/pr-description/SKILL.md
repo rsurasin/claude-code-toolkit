@@ -24,7 +24,7 @@ description: >
      [--base <base>] [--head <head>] [--outside-ship-mode] \
      [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
      [--existing-critical-security] [--review-failed] \
-     [--review-file <code-reviewer report> ...]
+     [--review-file <code-reviewer report> ...] [--reverted <sha> ...]
    ```
    Use `node <skill-dir>/scripts/verify-risk-level.js` to compute risk from
    flags or a body file. Always pass `--base` when any row is
