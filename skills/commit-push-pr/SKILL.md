@@ -91,7 +91,9 @@ Fast path: no review agents, no built-in review skills, no PR.
      read-only): pass `<base>...HEAD`, `diff-info`'s `gate_scope`, scope
      (issue snapshot, `plan.md`, `tasks.md`, pre-cutoff `context.md`
      Decisions, user request), and any raw `/code-review` + `/security-review`
-     reports verbatim (no author commentary).
+     reports verbatim (no author commentary), naming each built-in recorded
+     `NOT RUN` or `N/A` and why: in the PR, those rows keep ship mode's record
+     whatever the report's Gate Verdicts say.
      It reviews correctness, security + installed scanners, perf, docs/harness
      factual drift, verifies `/code-review` candidates, merges duplicates, and
      returns graded findings + `Fix loop:` + `Gate Verdicts`. Save each report
