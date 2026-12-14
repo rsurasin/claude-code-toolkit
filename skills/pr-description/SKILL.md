@@ -109,7 +109,8 @@ Valid sources: `code-reviewer`, `/code-review`, `/security-review`, `tests`,
 
 Fill the table from what actually ran — never invent evidence.
 - **LOW:** two-way door AND all applicable rows `PASS` (inapplicable
-  `N/A — docs-only diff` is not a gap).
+  `N/A — docs-only diff` is not a gap; `Tests` takes it only when the repo has
+  no test command or qa skill, else `NOT RUN`).
 - **MEDIUM:** two-way door with minor gaps (`Runtime verification` `NOT RUN`,
   or `Code review (built-in)` / `Security (built-in)` `NOT RUN` or missing-tool
   `N/A` while `Code review` ran), OR only LOW unresolved findings.
