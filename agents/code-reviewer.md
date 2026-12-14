@@ -86,7 +86,9 @@ Audit the diff directly in one pass (do not spawn nested review subagents):
   under Introduced with `→ not contained: scope — <reason>`, so the human
   sees it in the PR instead of it vanishing. Merge duplicates across
   `code-reviewer`, `/code-review`, and `/security-review` at the highest
-  severity, naming every source. Never lower a `/security-review` severity.
+  severity, naming every source; list a second `/code-review` candidate
+  merged into a finding under Dropped as
+  `/code-review: <candidate> — merged into <path:LINE>`. Never lower a `/security-review` severity.
 
 ## Severity and Tags
 

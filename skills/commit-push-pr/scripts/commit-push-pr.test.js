@@ -978,13 +978,22 @@ test('checkReview --code-review-candidates: every candidate is a finding or a dr
   const bad = checkReview(review({ ...base, extra: dropped('intended behavior') }), { codeReviewCandidates: 3 });
   assert.equal(bad.ok, false);
   const all = bad.errors.join('\n');
-  assert.match(all, /Dropped: a drop must read/);
+  assert.match(all, /Dropped: an entry must read/);
   assert.match(all, /\/code-review reported 3 candidate\(s\), but this report accounts for 2/);
 
   // A candidate that vanished without a drop entry.
   const gone = checkReview(review(base), { codeReviewCandidates: 2 });
   assert.equal(gone.ok, false);
-  assert.match(gone.errors.join('\n'), /accounts for 1 \(1 finding\(s\) naming \/code-review as a source, 0 \/code-review drop\(s\)\)/);
+  assert.match(gone.errors.join('\n'), /accounts for 1 \(1 finding\(s\) naming \/code-review as a source, 0 \/code-review Dropped entries\)/);
+
+  // A duplicate merged into a listed /code-review finding is accounted for.
+  const merge = (target) => `\n### Dropped\n- /code-review: docstring claims one transaction — merged into ${target}\n`;
+  const dup = checkReview(review({ ...base, extra: merge('lib/a.js:3 HIGH') }), { codeReviewCandidates: 2 });
+  assert.equal(dup.ok, true, dup.errors.join('; '));
+  // Merged into a file no listed /code-review finding names: the candidate is gone.
+  const stray = checkReview(review({ ...base, extra: merge('lib/other.js:9') }), { codeReviewCandidates: 2 });
+  assert.equal(stray.ok, false);
+  assert.match(stray.errors.join('\n'), /"merged into" must name the path:LINE of a listed finding/);
 
   const log = console.log;
   const err = console.error;

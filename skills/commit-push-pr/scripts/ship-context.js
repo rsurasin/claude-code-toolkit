@@ -639,18 +639,31 @@ function checkReview(markdown, options = {}) {
     checkCarriedForward(options.previous, sections, errors);
   }
 
-  // A drop needs one of the two reasons code-reviewer allows, and every
-  // /code-review candidate is either a finding or a drop, never just gone.
+  // A Dropped entry is a drop with one of the two reasons code-reviewer
+  // allows, or a duplicate merged into a listed /code-review finding. Every
+  // /code-review candidate is a finding or a Dropped entry, never just gone.
+  const codeReviewFiles = new Set(
+    [...sections.Introduced, ...sections.Existing, ...sections.Resolved]
+      .filter((f) => f.sources.includes('/code-review') && f.file)
+      .map((f) => f.file)
+  );
   let droppedCodeReview = 0;
   for (const line of reviewBullets(reviewSection(markdown, 'Dropped'), 'Dropped', errors)) {
     const body = line.replace(/^(?:-|\*)\s+/, '');
     const style = body.match(/^`?style\s*\(([^)]+)\)`?:\s+.+?(?:—|--|-)\s*no project rule\b/i);
+    const merged = body.match(/^`?\/code-review`?:\s+.+?(?:—|--|-)\s*merged into\s+`?([^\s`:]+):\d+/i);
     if (/^`?\/code-review`?:\s+.+?(?:—|--|-)\s*can't happen:\s*\S/.test(body)) {
       droppedCodeReview++;
     } else if (style) {
       if (style[1].includes('/code-review')) droppedCodeReview++;
+    } else if (merged) {
+      if (codeReviewFiles.has(merged[1].replace(/^(?:\.\/)+/, ''))) {
+        droppedCodeReview++;
+      } else {
+        errors.push(`Dropped: "merged into" must name the path:LINE of a listed finding that names /code-review as a source: "${line}"`);
+      }
     } else {
-      errors.push(`Dropped: a drop must read "/code-review: <candidate> — can't happen: <code path>" or "style (<source>): <what> — no project rule": "${line}"`);
+      errors.push(`Dropped: an entry must read "/code-review: <candidate> — can't happen: <code path>", "/code-review: <candidate> — merged into <path:LINE of the listed finding>" or "style (<source>): <what> — no project rule": "${line}"`);
     }
   }
   if (Number.isInteger(options.codeReviewCandidates)) {
@@ -658,7 +671,7 @@ function checkReview(markdown, options = {}) {
       f.sources.includes('/code-review')
     ).length;
     if (kept + droppedCodeReview < options.codeReviewCandidates) {
-      errors.push(`/code-review reported ${options.codeReviewCandidates} candidate(s), but this report accounts for ${kept + droppedCodeReview} (${kept} finding(s) naming /code-review as a source, ${droppedCodeReview} /code-review drop(s)): list each one as a finding or under Dropped`);
+      errors.push(`/code-review reported ${options.codeReviewCandidates} candidate(s), but this report accounts for ${kept + droppedCodeReview} (${kept} finding(s) naming /code-review as a source, ${droppedCodeReview} /code-review Dropped entr${droppedCodeReview === 1 ? 'y' : 'ies'}): list each one as a finding or under Dropped (a duplicate as "merged into <path:LINE>")`);
     }
   }
 
