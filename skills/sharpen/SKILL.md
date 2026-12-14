@@ -56,8 +56,8 @@ If declined, drop it and do not re-propose in the same session.
   start it with a `trigger:` header (`always_on`, or `glob` with `globs:`) for
   Antigravity plus `paths:` for Claude Code scoping. Check `ls -l .claude/rules`
   — if missing or a real folder, warn that Claude Code won't load the rule and
-  offer `mkdir -p .claude && ln -s ../.agents/rules .claude/rules` in the
-  proposal.
+  offer `mkdir -p .claude && ln -s ../.agents/rules .claude/rules` (after
+  moving any rules out of a real `.claude/rules` folder) in the proposal.
 - **Claude-only rules & shadowing:** a rule naming Claude-only skills (e.g.
   `/security-review`) belongs in a `CLAUDE.md` importing `AGENTS.md`
   (`@AGENTS.md` at root, `@../AGENTS.md` in `.claude/CLAUDE.md`) if one exists;
