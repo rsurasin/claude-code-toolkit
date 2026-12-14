@@ -176,6 +176,11 @@ Fast path: no review agents, no built-in review skills, no PR.
        without `[BLOCKED]`); **unattended** pushes and opens a `--draft` PR
        titled `[BLOCKED] <title>` (never mark ready). Never proceed for the
        user, lower a severity, or make a one-way-door fix.
+     - Anywhere else this skill or `release-mode.md` says to ask or confirm,
+       **unattended** never asks: it makes no change it would have asked about
+       (a release point from a tag is used), puts the question on `Decisions
+       needed` and `Needs human review`, lists an affected finding `awaiting
+       author decision` (a hard stop only if CRITICAL/HIGH), and continues.
    - **Unresolved findings:** list every unfixed introduced finding in the PR
      with its reason (`not contained: scope|contract|size — <reason>`,
      `awaiting author decision`, `author chose to proceed`, `stopped after 2
