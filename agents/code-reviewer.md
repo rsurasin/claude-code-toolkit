@@ -142,6 +142,9 @@ finding line, since ship mode's scripts parse the line format below.
   design/contract/public-API/dependency change, and small enough for this PR.
 - **`→ not contained: scope|contract|size — <reason>`:** cite issue/request
   (never `.claude/dev/`). An out-of-scope MEDIUM never counts toward the 2+.
+- **When unsure:** the higher severity; contained on scope or size, not
+  contained on contract. A missing security control in added code is in
+  scope; restoring documented behavior is not a contract change.
 - **Re-review / Closing review:** confirm prior findings in the code before
   listing under Resolved (keep their `[security]` tag). On either, list every
   finding of the previous report's Introduced again, at the same severity and
