@@ -639,6 +639,29 @@ function checkReview(markdown, options = {}) {
     checkCarriedForward(options.previous, sections, errors);
   }
 
+  // A drop needs one of the two reasons code-reviewer allows, and every
+  // /code-review candidate is either a finding or a drop, never just gone.
+  let droppedCodeReview = 0;
+  for (const line of reviewBullets(reviewSection(markdown, 'Dropped'), 'Dropped', errors)) {
+    const body = line.replace(/^(?:-|\*)\s+/, '');
+    const style = body.match(/^`?style\s*\(([^)]+)\)`?:\s+.+?(?:—|--|-)\s*no project rule\b/i);
+    if (/^`?\/code-review`?:\s+.+?(?:—|--|-)\s*can't happen:\s*\S/.test(body)) {
+      droppedCodeReview++;
+    } else if (style) {
+      if (style[1].includes('/code-review')) droppedCodeReview++;
+    } else {
+      errors.push(`Dropped: a drop must read "/code-review: <candidate> — can't happen: <code path>" or "style (<source>): <what> — no project rule": "${line}"`);
+    }
+  }
+  if (Number.isInteger(options.codeReviewCandidates)) {
+    const kept = [...sections.Introduced, ...sections.Existing, ...sections.Resolved].filter((f) =>
+      f.sources.includes('/code-review')
+    ).length;
+    if (kept + droppedCodeReview < options.codeReviewCandidates) {
+      errors.push(`/code-review reported ${options.codeReviewCandidates} candidate(s), but this report accounts for ${kept + droppedCodeReview} (${kept} finding(s) naming /code-review as a source, ${droppedCodeReview} /code-review drop(s)): list each one as a finding or under Dropped`);
+    }
+  }
+
   return {
     ok: errors.length === 0,
     fixLoop: expectedFixLoop,
@@ -695,7 +718,8 @@ function printHelp() {
 
   # Check a code-reviewer report's invariants (exit 1 on a mismatch: re-dispatch the reviewer):
   # --previous <path>: the run's previous code-reviewer report (re-reviews and the closing review)
-  node ship-context.js review-check --review-file <path> [--previous <path>] [--json]
+  # --code-review-candidates <n>: how many candidates the /code-review report given to the reviewer had
+  node ship-context.js review-check --review-file <path> [--previous <path>] [--code-review-candidates <n>] [--json]
 `);
 }
 
@@ -866,6 +890,7 @@ function main(argv) {
   if (subcmd === 'review-check') {
     let reviewFile = null;
     let previousFile = null;
+    let codeReviewCandidates = null;
     try {
       for (let i = 0; i < rest.length; i++) {
         const a = rest[i];
@@ -875,6 +900,11 @@ function main(argv) {
           i++;
         } else if (a === '--previous') {
           previousFile = requireFlagValue(rest, i, '--previous');
+          i++;
+        } else if (a === '--code-review-candidates') {
+          const n = requireFlagValue(rest, i, '--code-review-candidates');
+          if (!/^\d+$/.test(n)) throw new Error('--code-review-candidates requires a whole number');
+          codeReviewCandidates = Number(n);
           i++;
         } else {
           throw new Error(`unknown argument ${a}`);
@@ -898,6 +928,7 @@ function main(argv) {
     }
     const res = checkReview(fs.readFileSync(reviewFile, 'utf8'), {
       previous: previousFile ? fs.readFileSync(previousFile, 'utf8') : null,
+      codeReviewCandidates,
     });
     if (json) {
       console.log(JSON.stringify(res, null, 2));

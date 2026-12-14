@@ -966,6 +966,43 @@ test('checkReview --previous: every earlier introduced finding reappears, and Re
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('checkReview --code-review-candidates: every candidate is a finding or a drop with an allowed reason', () => {
+  const kept = F('HIGH', '(/code-review, code-reviewer) ', '→ must fix');
+  const dropped = (reason) => `\n### Dropped\n- /code-review: balance read and write race — ${reason}\n- style (/code-review): line over 80 characters — no project rule\n`;
+  const base = { verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: kept };
+
+  const ok = checkReview(review({ ...base, extra: dropped("can't happen: lib/a.js:3 holds the row lock") }), { codeReviewCandidates: 3 });
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+
+  // "intended behavior" is no drop reason, so that candidate is unaccounted for.
+  const bad = checkReview(review({ ...base, extra: dropped('intended behavior') }), { codeReviewCandidates: 3 });
+  assert.equal(bad.ok, false);
+  const all = bad.errors.join('\n');
+  assert.match(all, /Dropped: a drop must read/);
+  assert.match(all, /\/code-review reported 3 candidate\(s\), but this report accounts for 2/);
+
+  // A candidate that vanished without a drop entry.
+  const gone = checkReview(review(base), { codeReviewCandidates: 2 });
+  assert.equal(gone.ok, false);
+  assert.match(gone.errors.join('\n'), /accounts for 1 \(1 finding\(s\) naming \/code-review as a source, 0 \/code-review drop\(s\)\)/);
+
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-cr-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'r.md'), review(base));
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', '1']), 0);
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', '2']), 1);
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', 'two']), 2);
+  } finally {
+    console.log = log;
+    console.error = err;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('ship-context CLI review-check: exit 0 on a clean report, 1 on a mismatch, 2 on usage errors', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-'));
   const good = path.join(dir, 'good.md');

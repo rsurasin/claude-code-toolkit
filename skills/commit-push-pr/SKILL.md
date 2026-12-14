@@ -95,9 +95,11 @@ Fast path: no review agents, no built-in review skills, no PR.
      It reviews correctness, security + installed scanners, perf, docs/harness
      factual drift, verifies `/code-review` candidates, merges duplicates, and
      returns graded findings + `Fix loop:` + `Gate Verdicts`. Save each report
-     to a file outside the repo and check it:
+     to a file outside the repo and check it, passing the candidate count of
+     any `/code-review` report it got:
      ```bash
-     node <skill-dir>/scripts/ship-context.js review-check --review-file <file>
+     node <skill-dir>/scripts/ship-context.js review-check --review-file <file> \
+       [--code-review-candidates <n>]
      ```
      Also confirm every `/security-review` finding is in its report, tagged
      `[security]`, at no lower severity.
