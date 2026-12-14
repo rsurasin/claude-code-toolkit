@@ -120,7 +120,9 @@ likelihood only when the triggering state is shown to be unreachable.
 Every finding is also tagged:
 - **Introduced** (listed under `### Introduced`) — in added/changed lines,
   caused/worsened by the diff, or adds/bumps/newly invokes a vulnerable
-  dependency. When unsure, introduced.
+  dependency (the advisory's function, or any part if it covers the whole
+  package; a new call to an unrelated part, or an edit elsewhere in a file
+  holding an existing vulnerability, stays existing). When unsure, introduced.
 - **Existing** (listed under `### Existing`) — already present at merge base
   and not worsened. A `/security-review` or `/code-review` finding goes here
   only with `git blame` evidence in its Failure text.
