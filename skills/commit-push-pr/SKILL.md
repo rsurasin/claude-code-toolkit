@@ -70,7 +70,8 @@ Fast path: no review agents, no built-in review skills, no PR.
    if resolving a GitHub issue, snapshot it once
    (`gh issue view <N> --json title,body`); log both under `AUDIT (ship gates,
    review cutoff <time>)` in the active dev-tasks `context.md` if present.
-3. **Run gates once over `<base>...HEAD`:**
+3. **Run gates once over `<base>...HEAD`** (a gate's report is a result, not
+   your reply: never end the turn on one):
    - **Tests:** run the repo's `.claude/` qa/test skill if present; else every
      test command in root and nested `AGENTS.md` (or `CLAUDE.md` in a Claude
      project) listed by `diff-info`'s `instruction_files_for_tests`, else
