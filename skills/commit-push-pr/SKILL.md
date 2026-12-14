@@ -159,8 +159,9 @@ Fast path: no review agents, no built-in review skills, no PR.
      asked). Any introduced CRITICAL/HIGH still open or branch-broken test still
      failing is a hard stop. Remaining MEDIUMs ship as `stopped after 2 fix
      rounds`.
-   - **Cleanup pass (once):** if any introduced `contained` LOW remains, fix and
-     commit atomically, re-run Tests/Verify (revert any commit breaking tests or
+   - **Cleanup pass (once):** if any introduced `contained` LOW remains, log
+     `AUDIT (ship gates, cleanup)` and its `## Review Fixes` lines as in a round,
+     fix and commit atomically, re-run Tests/Verify (revert any commit breaking tests or
      exiting `docs-only`), and run one closing `code-reviewer` read on the
      cleanup commits only (inputs and check as a re-review). **Closing review
      can only revert** a defective cleanup commit (restore its LOW as
