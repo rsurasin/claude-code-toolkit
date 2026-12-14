@@ -132,7 +132,11 @@ Fast path: no review agents, no built-in review skills, no PR.
      3. Commit fixes atomically (`fix(<scope>): ...`), re-run `diff-info`,
         Tests, Runtime verification, any built-in gate that raised a fixed
         finding, and `code-reviewer` (re-review mode, its report checked as
-        in Step 3). If a fix leaves
+        in Step 3 plus `--previous <its previous report>`). Give every
+        re-review and the closing review the same range, issue snapshot and
+        review cutoff (read back from the `context.md` AUDIT line), every
+        earlier report, the fix commits, the re-run built-in reports, and any
+        reverted contained fix. If a fix leaves
         `docs-only`, run full-scope gates from here on.
    - **Post-round hard stops:** after round 2, stop (never start round 3 unless
      asked). Any introduced CRITICAL/HIGH still open or branch-broken test still
@@ -141,10 +145,10 @@ Fast path: no review agents, no built-in review skills, no PR.
    - **Cleanup pass (once):** if any introduced `contained` LOW remains, fix and
      commit atomically, re-run Tests/Verify (revert any commit breaking tests or
      exiting `docs-only`), and run one closing `code-reviewer` read on the
-     cleanup commits only. **Closing review can only revert** a defective
-     cleanup commit (restore its LOW as `cleanup fix not confirmed`, re-run
-     Tests); a CRITICAL/HIGH it flags outside cleanup commits is an immediate
-     hard stop.
+     cleanup commits only (inputs and check as a re-review). **Closing review
+     can only revert** a defective cleanup commit (restore its LOW as
+     `cleanup fix not confirmed`, re-run Tests); a CRITICAL/HIGH it flags
+     outside cleanup commits is an immediate hard stop.
    - **Existing findings & steering text:** existing findings never block.
      Existing non-security findings go in Notes for Reviewers (link matching
      open issue if `gh` works). Existing security findings stay in the ship

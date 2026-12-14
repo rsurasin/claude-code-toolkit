@@ -492,6 +492,9 @@ const SEVERITY_RANK = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
 const REVIEW_SOURCES = new Set(['code-reviewer', '/code-review', '/security-review']);
 const REVIEW_FINDING_RE =
   /^(?:-|\*)\s+\*\*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\*\*\s*(\[security\]\s*)?\(([^)\n]+)\)\s*(.+)$/;
+// The finding's file: its first path with a `/` or a `:LINE` suffix.
+const REVIEW_FILE_RE =
+  /((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+|[A-Za-z0-9_-]+\.[A-Za-z0-9]+(?=:\d))/;
 
 /** Text under `### <name>` (the heading may carry a note), or null. */
 function reviewSection(markdown, name) {
@@ -538,7 +541,7 @@ function parseCall(body) {
  * agents/code-reviewer.md, so ship mode re-dispatches the reviewer instead of
  * applying a list that breaks them. Ship mode never edits the list itself.
  */
-function checkReview(markdown) {
+function checkReview(markdown, options = {}) {
   const errors = [];
   const verdictMatch = markdown.match(/^\*\*Verdict:\*\*\s*(.+)$/m);
   const fixLoopMatch = markdown.match(/^\*\*Fix loop:\*\*\s*(.+)$/m);
@@ -574,7 +577,15 @@ function checkReview(markdown) {
       if (name === 'Existing' && /(?:→|->)\s*(?:must fix|contained|not contained)\b/i.test(m[4])) {
         errors.push(`Existing: an existing finding carries no \`→\` call: "${line}"`);
       }
-      sections[name].push({ severity: m[1], security: Boolean(m[2]), sources, call, line });
+      const file = m[4].match(REVIEW_FILE_RE);
+      sections[name].push({
+        severity: m[1],
+        security: Boolean(m[2]),
+        sources,
+        call,
+        line,
+        file: file ? file[1].replace(/^(?:\.\/)+/, '') : '',
+      });
     }
   }
 
@@ -624,14 +635,54 @@ function checkReview(markdown) {
     }
   }
 
+  if (options.previous) {
+    checkCarriedForward(options.previous, sections, errors);
+  }
+
   return {
     ok: errors.length === 0,
     fixLoop: expectedFixLoop,
     introduced: introduced.length,
     existing: sections.Existing.length,
     resolved: sections.Resolved.length,
+    findings: sections,
     errors,
   };
+}
+
+/**
+ * A re-review or closing review must list every finding the previous report
+ * listed under Introduced again, under Introduced, Existing or Resolved, at
+ * the same severity and file (a fix shifts lines, so not `path:LINE`), and
+ * keep `[security]` on each security one, so check-pr-body.js counts it
+ * open or closed instead of the finding dropping out of the PR.
+ */
+function checkCarriedForward(previousMarkdown, sections, errors) {
+  const prev = checkReview(previousMarkdown).findings.Introduced;
+  const now = [...sections.Introduced, ...sections.Existing, ...sections.Resolved];
+  const count = (list, sev, file, security) =>
+    list.filter((f) => f.severity === sev && f.file === file && (!security || f.security)).length;
+  const seen = new Set();
+  for (const f of prev) {
+    const key = `${f.severity}|${f.file}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const where = f.file || 'no file';
+    const want = count(prev, f.severity, f.file, false);
+    const have = count(now, f.severity, f.file, false);
+    if (have < want) {
+      errors.push(
+        `Previous report: ${want} introduced ${f.severity} finding(s) in ${where}, but this report lists ${have} under Introduced, Existing or Resolved (list every earlier finding again): "${f.line}"`
+      );
+    }
+    const wantSec = count(prev, f.severity, f.file, true);
+    const haveSec = count(now, f.severity, f.file, true);
+    if (wantSec > 0 && have >= want && haveSec < wantSec) {
+      errors.push(
+        `Previous report: ${wantSec} introduced ${f.severity} security finding(s) in ${where}, but this report lists ${haveSec} with \`[security]\` (keep the tag, also under Resolved): "${f.line}"`
+      );
+    }
+  }
 }
 
 function printHelp() {
@@ -643,7 +694,8 @@ function printHelp() {
   node ship-context.js diff-info --base <ref> [--head <ref>] [--repo <dir>] [--json]
 
   # Check a code-reviewer report's invariants (exit 1 on a mismatch: re-dispatch the reviewer):
-  node ship-context.js review-check --review-file <path> [--json]
+  # --previous <path>: the run's previous code-reviewer report (re-reviews and the closing review)
+  node ship-context.js review-check --review-file <path> [--previous <path>] [--json]
 `);
 }
 
@@ -813,12 +865,16 @@ function main(argv) {
 
   if (subcmd === 'review-check') {
     let reviewFile = null;
+    let previousFile = null;
     try {
       for (let i = 0; i < rest.length; i++) {
         const a = rest[i];
         if (a === '--json') continue;
         if (a === '--review-file') {
           reviewFile = requireFlagValue(rest, i, '--review-file');
+          i++;
+        } else if (a === '--previous') {
+          previousFile = requireFlagValue(rest, i, '--previous');
           i++;
         } else {
           throw new Error(`unknown argument ${a}`);
@@ -836,7 +892,13 @@ function main(argv) {
       console.error(`Error: file not found: ${reviewFile}`);
       return 2;
     }
-    const res = checkReview(fs.readFileSync(reviewFile, 'utf8'));
+    if (previousFile && !fs.existsSync(previousFile)) {
+      console.error(`Error: file not found: ${previousFile}`);
+      return 2;
+    }
+    const res = checkReview(fs.readFileSync(reviewFile, 'utf8'), {
+      previous: previousFile ? fs.readFileSync(previousFile, 'utf8') : null,
+    });
     if (json) {
       console.log(JSON.stringify(res, null, 2));
     } else if (res.ok) {

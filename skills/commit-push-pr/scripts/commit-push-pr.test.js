@@ -922,6 +922,50 @@ test('checkReview and check-pr-body agree on which findings are security', () =>
   );
 });
 
+test('checkReview --previous: every earlier introduced finding reappears, and Resolved keeps [security]', () => {
+  const previous = review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: [
+      F('HIGH', '[security] (code-reviewer) ', '→ must fix'),
+      '- **[MEDIUM]** (code-reviewer) lib/b.js:7 — edge case. Failure: x. Fix: y. → not contained: scope — #7 never asked',
+    ].join('\n'),
+  });
+  const resolvedHigh = (tag) => `\n### Resolved (re-review only)\n- **[HIGH]** ${tag}(code-reviewer) lib/a.js:4 — fixed in 1234abc\n`;
+  const carried = '- **[MEDIUM]** (code-reviewer) lib/b.js:7 — edge case. Failure: x. Fix: y. → not contained: scope — #7 never asked';
+
+  // Both carried forward: the HIGH resolved with its tag, the MEDIUM still open.
+  const good = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: carried, extra: resolvedHigh('[security] ') });
+  const ok = checkReview(good, { previous });
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+
+  // The open MEDIUM omitted, and the resolved HIGH missing [security].
+  const bad = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: resolvedHigh('') });
+  assert.equal(checkReview(bad).ok, true, 'without --previous the omission passes');
+  const res = checkReview(bad, { previous });
+  assert.equal(res.ok, false);
+  const all = res.errors.join('\n');
+  assert.match(all, /1 introduced MEDIUM finding\(s\) in lib\/b\.js, but this report lists 0/);
+  assert.match(all, /1 introduced HIGH security finding\(s\) in lib\/a\.js, but this report lists 0 with `\[security\]`/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-prev-'));
+  fs.writeFileSync(path.join(dir, 'prev.md'), previous);
+  fs.writeFileSync(path.join(dir, 'bad.md'), bad);
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'bad.md')]), 0);
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'bad.md'), '--previous', path.join(dir, 'prev.md')]), 1);
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'bad.md'), '--previous', path.join(dir, 'nope.md')]), 2);
+  } finally {
+    console.log = log;
+    console.error = err;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('ship-context CLI review-check: exit 0 on a clean report, 1 on a mismatch, 2 on usage errors', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-'));
   const good = path.join(dir, 'good.md');

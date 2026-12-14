@@ -140,8 +140,9 @@ finding line, since ship mode's scripts parse the line format below.
 - **`→ not contained: scope|contract|size — <reason>`:** cite issue/request
   (never `.claude/dev/`). An out-of-scope MEDIUM never counts toward the 2+.
 - **Re-review / Closing review:** confirm prior findings in the code before
-  listing under Resolved (keep their `[security]` tag). On a re-review, list
-  every prior finding still open again under Introduced or Existing. On a
+  listing under Resolved (keep their `[security]` tag). On either, list every
+  finding of the previous report's Introduced again, at the same severity and
+  file, under Introduced, Existing, or Resolved. On a
   closing review of cleanup commits only, name the cleanup commit introducing
   any defect so ship mode can revert it.
 
