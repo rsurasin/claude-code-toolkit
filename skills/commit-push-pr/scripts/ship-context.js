@@ -494,9 +494,10 @@ const REVIEW_FINDING_RE =
   /^(?:-|\*)\s+\*\*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\*\*\s*(\[security\]\s*)?\(([^)\n]+)\)\s*(.+)$/;
 
 const DISPUTED_RE = /\bdisputed:\s*\S/i;
-// `[security]` written after the sources or the ID, where it is not read.
-// Kept in step with check-pr-body.js.
-const MISPLACED_SECURITY_RE = /^\s*(?:F\d+\s+)?\[security\]/i;
+// `[security]` written anywhere after the sources and before the ` — `
+// separator (after the sources, the ID or the location, in backticks or
+// not), where it is not read. Kept in step with check-pr-body.js.
+const MISPLACED_SECURITY_RE = /^(?:(?!\s(?:—|–|--?)(?:\s|$)).)*?(?<=^|\s)`?\[security\]`?(?=\s|$)/i;
 
 /**
  * A Resolved entry names its fix commit as "fixed in <sha>" (also "resolved",

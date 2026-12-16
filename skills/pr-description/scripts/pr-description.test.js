@@ -2059,6 +2059,11 @@ test('checkPrBody --review-file: Needs human review may name a changed harness f
 test('parseReviewFindings: a misplaced [security] tag still marks a security finding', () => {
   const misplaced = DB_REVIEW.replace('[security] (code-reviewer) F1', '(code-reviewer) F1 [security]');
   assert.deepEqual(parseReviewFindings(misplaced).map((x) => x.isSecurity), [true, true]);
+  const afterLocation = DB_REVIEW.replace(/\[security\] \(code-reviewer\) F1 (\S+)/, '(code-reviewer) F1 $1 [security]');
+  assert.notEqual(afterLocation, DB_REVIEW);
+  const parsed = parseReviewFindings(afterLocation);
+  assert.deepEqual(parsed.map((x) => x.isSecurity), [true, true]);
+  assert.match(parsed[0].location, /^lib\/db\.js:\d+$/);
 });
 
 test('checkPrBody --review-file: a location written with ./ is matched without it', () => {

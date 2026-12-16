@@ -1324,11 +1324,13 @@ test('checkReview: a section that opens with "None" and then lists findings is r
   assert.equal(note.ok, true, note.errors.join('; '));
 });
 
-test('checkReview: [security] after the sources or the ID is rejected', () => {
+test('checkReview: [security] after the sources, the ID or the location is rejected', () => {
   const base = { verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)' };
   const afterId = '- **[HIGH]** (code-reviewer) F1 [security] lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';
   const afterSources = '- **[HIGH]** (code-reviewer) [security] F1 lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';
-  for (const introduced of [afterId, afterSources]) {
+  const afterLocation = '- **[HIGH]** (code-reviewer) F1 lib/a.js:3 [security] — bug. Failure: x. Fix: y. → must fix';
+  const ticked = '- **[HIGH]** (code-reviewer) F1 `[security]` lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';
+  for (const introduced of [afterId, afterSources, afterLocation, ticked]) {
     const res = checkReview(review({ ...base, introduced }));
     assert.equal(res.ok, false);
     assert.match(res.errors.join('\n'), /\[security\]\` goes right after the severity/);
