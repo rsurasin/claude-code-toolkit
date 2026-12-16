@@ -114,7 +114,9 @@ Fast path: no review agents, no built-in review skills, no PR.
      a new path to unchanged vulnerable lines rests on that evidence).
      If it errors, omits `Verdict:`, or either check fails, dispatch it once
      more with the same inputs plus its report and the exact mismatches
-     (never edit its list yourself); a second failure is a hard stop — record
+     (never edit its list yourself). The redo replaces the failed report,
+     which is never passed as `--previous` or `--review-file`. A second
+     failure is a hard stop — record
      every applicable reviewing gate (`Code review`, `Code review (built-in)`,
      `Security (built-in)`) as `NOT RUN` (unless already `N/A` / `N/A —
      docs-only diff`), lead `Needs human review` with `independent review
