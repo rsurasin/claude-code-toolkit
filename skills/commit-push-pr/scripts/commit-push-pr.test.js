@@ -1324,6 +1324,35 @@ test('checkReview: a section that opens with "None" and then lists findings is r
   assert.equal(note.ok, true, note.errors.join('; '));
 });
 
+test('checkReview: indented sub-bullets under a finding are part of it', () => {
+  const nested = [
+    '- **[LOW]** (code-reviewer) F2 lib/b.js:7 — fixed in 1234abc. The new test covers it:',
+    '  - Changing `lib/b.js:7` to `slice(0, 59)` fails the assertion.',
+    '    - the hook never ran: `[]`',
+    '  * Any other exception still propagates.',
+  ].join('\n');
+  const res = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n${nested}\n` }));
+  assert.equal(res.ok, true, res.errors.join('; '));
+  // The call may sit on a nested line, and a bullet at the margin is still its own finding.
+  const withCall = checkReview(review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: '- **[HIGH]** (code-reviewer) F1 lib/a.js:3 — bug. Failure: x. Fix: y.\n  - detail one\n  - → must fix',
+  }));
+  assert.equal(withCall.ok, true, withCall.errors.join('; '));
+  const margin = checkReview(review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: `${F('HIGH', '(code-reviewer) ', '→ must fix')}\n- a second entry with no severity`,
+  }));
+  assert.equal(margin.ok, false);
+  // In a section indented as a whole, each bullet is still its own finding.
+  const two = `   ${F('HIGH', '(code-reviewer) ', '→ must fix')}\n   ${F('LOW', '(code-reviewer) ', '', 'F2')}\n     - a detail of the second\n     → contained`;
+  const indented = checkReview(review({ verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: two }));
+  assert.equal(indented.ok, true, indented.errors.join('; '));
+  assert.equal(indented.introduced, 2);
+});
+
 test('checkReview: [security] after the sources, the ID or the location is rejected', () => {
   const base = { verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)' };
   const afterId = '- **[HIGH]** (code-reviewer) F1 [security] lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';

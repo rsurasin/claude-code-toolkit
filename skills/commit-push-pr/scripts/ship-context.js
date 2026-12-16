@@ -589,12 +589,20 @@ function reviewBullets(text, name, errors) {
     text = rest;
   }
   const bullets = [];
+  let margin = 0; // indent of the bullet that opened the current finding
   for (const raw of text.split(/\r?\n/)) {
     const trimmed = raw.trim();
     if (!trimmed) continue;
-    if (/^(?:-|\*)\s+/.test(trimmed)) bullets.push(trimmed);
-    else if (/^\s+/.test(raw) && bullets.length > 0) {
+    const indent = raw.length - raw.trimStart().length;
+    // A line indented deeper than its finding's bullet is a continuation,
+    // a nested list of details included. A bullet that opens with a
+    // severity always starts a finding, since a report may be indented
+    // as a whole and the section's first line has lost its indent.
+    if (bullets.length > 0 && indent > margin && !/^(?:-|\*)\s+\*\*\[/.test(trimmed)) {
       bullets[bullets.length - 1] += ` ${trimmed}`;
+    } else if (/^(?:-|\*)\s+/.test(trimmed)) {
+      bullets.push(trimmed);
+      margin = indent;
     } else errors.push(`${name}: line is not a finding bullet: "${trimmed}"`);
   }
   return bullets;
