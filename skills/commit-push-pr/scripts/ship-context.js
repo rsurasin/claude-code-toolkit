@@ -603,7 +603,7 @@ function reviewBullets(text, name, errors) {
     } else if (/^(?:-|\*)\s+/.test(trimmed)) {
       bullets.push(trimmed);
       margin = indent;
-    } else errors.push(`${name}: line is not a finding bullet: "${trimmed}"`);
+    } else errors.push(`${name}: line is not a finding bullet (an empty section reads "None"; a detail goes on the finding's line or indented under it): "${trimmed}"`);
   }
   return bullets;
 }
