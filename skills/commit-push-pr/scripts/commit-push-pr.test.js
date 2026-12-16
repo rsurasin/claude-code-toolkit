@@ -1096,6 +1096,9 @@ test('checkReview --previous: findings are matched by ID, so a new finding canno
   assert.equal(reused.ok, false);
   assert.match(reused.errors.join('\n'), /Introduced: F1 was used in an earlier report and is no longer open/);
   assert.equal(checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: newF2 }), { previous: [first, resolved] }).ok, true);
+  // The Resolved line repeated in the next report is not a reuse.
+  const repeated = checkReview(resolved, { previous: [first, resolved] });
+  assert.equal(repeated.ok, true, repeated.errors.join('; '));
 
   // An ID on an Existing entry is not used up: the finding may move up to Introduced with it.
   const withExisting = first.replace('### Existing\nNone', '### Existing\n- **[LOW]** (code-reviewer) F2 lib/tax.js:3 — rate table is stale; `git blame` shows it on main. Failure: x. Fix: y.');

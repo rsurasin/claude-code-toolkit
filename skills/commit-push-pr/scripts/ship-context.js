@@ -752,7 +752,8 @@ function checkReview(markdown, options = {}) {
  * Also returned: Introduced and Resolved entries with no ID (`missing`), an
  * ID already used in the same report (`duplicates`), and an ID an earlier
  * report used under Introduced or Resolved that is no longer open, a resolved
- * one (`reused`): a new finding takes a new number. Kept in step with check-pr-body.js.
+ * one (`reused`): a new finding takes a new number. A Resolved line repeated
+ * from an earlier report is not a reuse. Kept in step with check-pr-body.js.
  */
 function carryRecord(state, entries) {
   const rank = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
@@ -770,7 +771,7 @@ function carryRecord(state, entries) {
       duplicates.push(e);
     } else {
       byId.set(e.id, e);
-      if (seen.has(e.id) && !open.has(e.id)) reused.push(e);
+      if (e.section !== 'Resolved' && seen.has(e.id) && !open.has(e.id)) reused.push(e);
     }
   }
   const unmatched = record.filter((r) => {

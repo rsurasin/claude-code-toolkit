@@ -2178,6 +2178,9 @@ ${extra || 'None'}
   const resolved = report('None').replace('### Existing\nNone', '### Existing\nNone\n\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) F1 lib/cart.js:12 — fixed in 1234abc');
   const reused = checkPrBody(body(1), opts([first, resolved, report(cart('F1', 'discount applied twice on refunds'))]));
   assert.ok(reused.errors.some((e) => /code-reviewer report 3 of 3 reuses F1, a finding an earlier report resolved/.test(e)), reused.errors.join('; '));
+  // The Resolved line repeated in the next report is not a reuse.
+  const repeated = checkPrBody(body(1), opts([first, resolved, resolved]));
+  assert.ok(!repeated.errors.some((e) => /reuses F1/.test(e)), repeated.errors.join('; '));
 });
 
 test('parseReviewFindings: /security-review source counts as security without the tag', () => {
