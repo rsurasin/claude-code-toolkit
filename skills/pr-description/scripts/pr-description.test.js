@@ -2236,3 +2236,20 @@ test('checkPrBody CLI: ship mode requires --review-file when Code review has a v
   }
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('checkPrBody --review-file: a Resolved entry without "fixed in <sha>" wording leaves the finding open', () => {
+  for (const by of ['the defaced header is no longer emitted', 'withdrawn, see issue 12345678']) {
+    const reReview = dbReReview(
+      '',
+      [
+        `- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — ${by}`,
+        '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:33 — fixed in 1234abc',
+      ].join('\n')
+    );
+    const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
+    assert.ok(
+      res.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+      `${by}: ${res.errors.join('; ')}`
+    );
+  }
+});

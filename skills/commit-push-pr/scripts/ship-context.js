@@ -499,6 +499,15 @@ const DISPUTED_RE = /\bdisputed:\s*\S/i;
 const MISPLACED_SECURITY_RE = /^\s*(?:F\d+\s+)?\[security\]/i;
 
 /**
+ * A Resolved entry names its fix commit as "fixed in <sha>" (also "resolved",
+ * "removed" or "reverted", "in" or "by", the SHA in backticks or after
+ * "commit"). A bare run of hex digits elsewhere in the text, such as an
+ * issue number or a word like "defaced", is not a fix commit.
+ * Kept in step with check-pr-body.js.
+ */
+const FIX_COMMIT_RE = /\b(?:fixed|resolved|removed|reverted)\s+(?:in|by)\s+(?:commit\s+)?`?[0-9a-f]{7,40}`?(?![0-9a-z])/i;
+
+/**
  * The ID and location at the head of a finding's text, right after its
  * sources: `F<n> path:LINE — what is wrong`. Returns `{ id, path, line }`:
  * `id` is `F<n>` or null, `line` is `LINE`, `LINE-LINE` or null, and
@@ -656,7 +665,7 @@ function checkReview(markdown, options = {}) {
         sources,
         call,
         disputed,
-        fixCommit: /\b[0-9a-f]{7,40}\b/i.test(m[4]),
+        fixCommit: FIX_COMMIT_RE.test(m[4]),
         line,
         id: head.id,
         file: head.path || '',
@@ -856,7 +865,7 @@ function checkCarriedForward(previousMarkdowns, sections, errors) {
   }
   for (const f of res.unmatched.filter((r) => r.id)) {
     errors.push(
-      `Earlier report: an introduced ${f.severity}${f.security ? ' [security]' : ''} finding in ${f.file || 'no file'} is not listed again under Introduced at ${f.severity} or higher${f.security ? ' with \`[security]\`' : ''}, or under Resolved with its fix commit, keeping its ID ${f.id}. A grade may rise but never fall or move to Existing; to disagree, keep it at its grade and add \`Disputed: <argument>\`: "${f.line}"`
+      `Earlier report: an introduced ${f.severity}${f.security ? ' [security]' : ''} finding in ${f.file || 'no file'} is not listed again under Introduced at ${f.severity} or higher${f.security ? ' with \`[security]\`' : ''}, or under Resolved as "fixed in <sha>", keeping its ID ${f.id}. A grade may rise but never fall or move to Existing; to disagree, keep it at its grade and add \`Disputed: <argument>\`: "${f.line}"`
     );
   }
 }
