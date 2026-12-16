@@ -713,7 +713,7 @@ function checkReview(markdown, options = {}) {
 
   checkCarriedForward([].concat(options.previous || []), sections, errors);
   if (options.changedLines) {
-    checkExistingOnChangedLines(sections.Existing, options.changedLines, errors);
+    checkExistingOnChangedLines(sections.Existing, options.changedLines, errors, options.repoRoot);
   }
 
   // A Dropped entry is a drop with one of the two reasons code-reviewer
@@ -924,14 +924,44 @@ function getChangedLines(repoDir, baseBranch, headRef = 'HEAD') {
 }
 
 /**
- * An Existing finding whose `path:LINE` is on a line the branch's own diff
- * changed is introduced.
+ * The key of `changedLines` a report location names. A repo-relative path
+ * is looked up as written. An absolute path loses the repo root, or, when
+ * it lies outside the checkout, is matched by its longest tail that is a
+ * changed file.
  */
-function checkExistingOnChangedLines(existing, changedLines, errors) {
+function changedFileFor(file, changedLines, repoRoot) {
+  if (!path.isAbsolute(file)) return changedLines.has(file) ? file : null;
+  const root = repoRoot ? repoRoot.replace(/\/+$/, '') + '/' : null;
+  if (root && file.startsWith(root)) {
+    const rel = file.slice(root.length);
+    return changedLines.has(rel) ? rel : null;
+  }
+  const parts = file.split('/').filter(Boolean);
+  for (let i = 1; i < parts.length; i++) {
+    const tail = parts.slice(i).join('/');
+    if (changedLines.has(tail)) return tail;
+  }
+  return null;
+}
+
+/**
+ * An Existing finding whose `path:LINE` is on a line the branch's own diff
+ * changed is introduced. One that names a file the branch changed and no
+ * line cannot be placed, so it is rejected until it carries its line.
+ */
+function checkExistingOnChangedLines(existing, changedLines, errors, repoRoot) {
   for (const f of existing) {
-    if (!f.file || !f.lines) continue;
+    if (!f.file) continue;
+    const key = changedFileFor(f.file, changedLines, repoRoot);
+    const ranges = key ? changedLines.get(key) : [];
+    if (ranges.length === 0) continue;
+    if (!f.lines) {
+      errors.push(
+        `Existing: ${f.file} is a file this branch changed and the finding names no line; write it as \`path:LINE\` so it can be checked against the changed lines: "${f.line}"`
+      );
+      continue;
+    }
     const [from, to = from] = f.lines.split('-').map(Number);
-    const ranges = changedLines.get(f.file) || [];
     if (ranges.some(([a, b]) => a <= to && from <= b)) {
       errors.push(
         `Existing: ${f.file}:${from} is on a line this branch changed, so the finding is introduced (list it under Introduced; to disagree, add \`Disputed: <argument>\`): "${f.line}"`
@@ -1170,8 +1200,10 @@ function main(argv) {
       }
     }
     let changedLines;
+    let repoRoot;
     try {
-      changedLines = getChangedLines(null, baseBranch);
+      repoRoot = resolveRepoRoot(null);
+      changedLines = getChangedLines(repoRoot, baseBranch);
     } catch (err) {
       console.error(`Error: could not diff ${baseBranch}...HEAD: ${err.message.split('\n')[0]}`);
       return 2;
@@ -1179,6 +1211,7 @@ function main(argv) {
     const res = checkReview(fs.readFileSync(reviewFile, 'utf8'), {
       previous: previousFiles.map((f) => fs.readFileSync(f, 'utf8')),
       changedLines,
+      repoRoot,
       codeReviewCandidates,
     });
     if (json) {

@@ -1269,8 +1269,18 @@ test('checkReview --base: an Existing finding on a line the branch changed fails
       assert.ok(res.errors.some((e) => e.includes(`Existing: ${loc} is on a line this branch changed`)), `${loc}: ${res.errors.join('; ')}`);
       assert.equal(checkReview(existing(`${file}:1`), { changedLines: shapeLines }).ok, true, `${file}:1 is unchanged`);
     }
-    // A path with no line cannot be placed on a line: not checked.
-    assert.equal(checkReview(existing('Dockerfile'), { changedLines: shapeLines }).ok, true);
+    // A changed file named with no line cannot be placed: rejected until it carries one.
+    const noLine = checkReview(existing('Dockerfile'), { changedLines: shapeLines });
+    assert.equal(noLine.ok, false);
+    assert.match(noLine.errors.join('\n'), /Existing: Dockerfile is a file this branch changed and the finding names no line/);
+    assert.equal(checkReview(existing('docs/untouched.md'), { changedLines: shapeLines }).ok, true, 'a file the branch did not change needs no line');
+    // An absolute path is reduced to the changed file it names.
+    const abs = checkReview(existing(`${tmp}/lib/a.js:3`), { changedLines: shapeLines, repoRoot: tmp });
+    assert.ok(abs.errors.some((e) => e.includes('is on a line this branch changed')), abs.errors.join('; '));
+    assert.equal(checkReview(existing(`${tmp}/lib/a.js:1`), { changedLines: shapeLines, repoRoot: tmp }).ok, true);
+    const other = checkReview(existing('/mnt/other/checkout/lib/a.js:3'), { changedLines: shapeLines, repoRoot: tmp });
+    assert.ok(other.errors.some((e) => e.includes('is on a line this branch changed')), other.errors.join('; '));
+    assert.equal(checkReview(existing(`${tmp}/lib/a.js`), { changedLines: shapeLines, repoRoot: tmp }).ok, false, 'absolute path, no line');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
