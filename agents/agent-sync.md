@@ -88,7 +88,8 @@ explicit user approval**.
 3. **Token budget & rule pruning (unhobbling):** estimate root instruction file
    tokens. If >~3k tokens, recommend moving domain sections to `.agents/rules/`
    (with `trigger:` + `paths:`) or nested `AGENTS.md` (noting Antigravity skips
-   nested `AGENTS.md`; never suggest `.claude/rules/` in an `AGENTS.md` repo).
+   nested `AGENTS.md`; never suggest `.claude/rules/` in an `AGENTS.md` repo;
+   in a Claude project, to `.claude/rules/`).
    Flag bloated generic advice, duplicated rules, or stale rules referencing
    removed patterns under **Potentially Stale / Bloated Rules** for human
    pruning (never remove a rule yourself, and never list protected content
