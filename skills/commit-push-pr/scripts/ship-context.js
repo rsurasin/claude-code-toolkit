@@ -648,6 +648,9 @@ function checkReview(markdown, options = {}) {
   if (previous.length > 0) {
     checkCarriedForward(previous, sections, errors);
   }
+  if (options.changedLines) {
+    checkExistingOnChangedLines(sections.Existing, options.changedLines, errors);
+  }
 
   // A Dropped entry is a drop with one of the two reasons code-reviewer
   // allows, or a duplicate merged into a listed /code-review finding. Every
@@ -778,6 +781,71 @@ function checkCarriedForward(previousMarkdowns, sections, errors) {
   }
 }
 
+/**
+ * Changed line ranges per file in the new side of `git diff -U0` output:
+ * Map<path, [[start, end], ...]>. A pure deletion changes no line there.
+ */
+function parseChangedLines(diffOutput) {
+  const changed = new Map();
+  let file = null;
+  let left = 0; // content lines still to read in the current hunk
+  for (const line of String(diffOutput).split('\n')) {
+    if (left > 0) {
+      if (line[0] === '+' || line[0] === '-') left--;
+      continue;
+    }
+    if (line.startsWith('+++ ')) {
+      const name = line.slice(4).replace(/\t$/, '');
+      file = name === '/dev/null' ? null : name.replace(/^b\//, '');
+      if (file && !changed.has(file)) changed.set(file, []);
+      continue;
+    }
+    const hunk = line.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (hunk) {
+      const removed = hunk[1] === undefined ? 1 : Number(hunk[1]);
+      const start = Number(hunk[2]);
+      const count = hunk[3] === undefined ? 1 : Number(hunk[3]);
+      left = removed + count;
+      if (file && count > 0) changed.get(file).push([start, start + count - 1]);
+    }
+  }
+  return changed;
+}
+
+/** Changed lines of `<base>...<head>` in the repo at `repoDir`. */
+function getChangedLines(repoDir, baseBranch, headRef = 'HEAD') {
+  const rootDir = resolveRepoRoot(repoDir);
+  const out = execFileSync(
+    'git',
+    [
+      '-c', 'core.quotePath=false', 'diff', '-U0', '-M', '--src-prefix=a/', '--dst-prefix=b/',
+      '--no-color', '--no-ext-diff', '--end-of-options', `${baseBranch}...${headRef}`,
+    ],
+    { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 }
+  );
+  return parseChangedLines(out);
+}
+
+/**
+ * An Existing finding whose `path:LINE` is on a line the branch's own diff
+ * changed is introduced.
+ */
+function checkExistingOnChangedLines(existing, changedLines, errors) {
+  for (const f of existing) {
+    const loc = f.line.match(/((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?/);
+    if (!loc) continue;
+    const file = loc[1].replace(/^(?:\.\/)+/, '');
+    const from = Number(loc[2]);
+    const to = loc[3] ? Number(loc[3]) : from;
+    const ranges = changedLines.get(file) || [];
+    if (ranges.some(([a, b]) => a <= to && from <= b)) {
+      errors.push(
+        `Existing: ${file}:${from} is on a line this branch changed, so the finding is introduced (list it under Introduced; to disagree, add \`Disputed: <argument>\`): "${f.line}"`
+      );
+    }
+  }
+}
+
 function printHelp() {
   console.log(`Usage:
   # Determine gh pr create / gh pr edit flags:
@@ -787,9 +855,10 @@ function printHelp() {
   node ship-context.js diff-info --base <ref> [--head <ref>] [--repo <dir>] [--json]
 
   # Check a code-reviewer report's invariants (exit 1 on a mismatch: re-dispatch the reviewer):
+  # --base <ref>: reject an Existing finding on a line <ref>...HEAD changed (skipped without it)
   # --previous <path>: an earlier code-reviewer report of the run (repeatable, in run order, first review first)
   # --code-review-candidates <n>: how many candidates the /code-review report given to the reviewer had
-  node ship-context.js review-check --review-file <path> [--previous <path> ...] [--code-review-candidates <n>] [--json]
+  node ship-context.js review-check --review-file <path> [--base <ref>] [--previous <path> ...] [--code-review-candidates <n>] [--json]
 `);
 }
 
@@ -960,6 +1029,7 @@ function main(argv) {
   if (subcmd === 'review-check') {
     let reviewFile = null;
     const previousFiles = [];
+    let baseBranch = null;
     let codeReviewCandidates = null;
     try {
       for (let i = 0; i < rest.length; i++) {
@@ -970,6 +1040,9 @@ function main(argv) {
           i++;
         } else if (a === '--previous') {
           previousFiles.push(requireFlagValue(rest, i, '--previous'));
+          i++;
+        } else if (a === '--base') {
+          baseBranch = requireFlagValue(rest, i, '--base');
           i++;
         } else if (a === '--code-review-candidates') {
           const n = requireFlagValue(rest, i, '--code-review-candidates');
@@ -998,8 +1071,18 @@ function main(argv) {
         return 2;
       }
     }
+    let changedLines = null;
+    if (baseBranch) {
+      try {
+        changedLines = getChangedLines(null, baseBranch);
+      } catch (err) {
+        console.error(`Error: could not diff ${baseBranch}...HEAD: ${err.message.split('\n')[0]}`);
+        return 2;
+      }
+    }
     const res = checkReview(fs.readFileSync(reviewFile, 'utf8'), {
       previous: previousFiles.map((f) => fs.readFileSync(f, 'utf8')),
+      changedLines,
       codeReviewCandidates,
     });
     if (json) {
@@ -1008,6 +1091,7 @@ function main(argv) {
       console.log(
         `OK: code-reviewer report passed (Fix loop: ${res.fixLoop}, ${res.introduced} introduced, ${res.existing} existing, ${res.disputed} disputed)`
       );
+      if (!baseBranch) console.log('note: no --base, so Existing findings were not checked against the lines the branch changed');
     } else {
       console.log(`MISMATCH: ${res.errors.length} code-reviewer report violation(s):`);
       for (const e of res.errors) console.log(`- ${e}`);
@@ -1047,5 +1131,7 @@ module.exports = {
   inspectDiff,
   checkReview,
   carryRecord,
+  parseChangedLines,
+  getChangedLines,
   main,
 };

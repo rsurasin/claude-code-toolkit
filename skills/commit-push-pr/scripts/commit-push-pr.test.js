@@ -18,6 +18,8 @@ const {
   computePrFlags,
   inspectDiff,
   checkReview,
+  parseChangedLines,
+  getChangedLines,
   main: shipContextMain,
 } = require('./ship-context');
 
@@ -1034,6 +1036,86 @@ test('checkReview --previous: every earlier report is the baseline, not only the
     const prev = ['--previous', path.join(dir, 'r0.md'), '--previous', path.join(dir, 'r1.md')];
     assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r2.md'), ...prev]), 1);
     assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r2ok.md'), ...prev]), 0);
+  } finally {
+    console.log = log;
+    console.error = err;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('parseChangedLines: new-side ranges per file; a pure deletion changes none', () => {
+  const diff = [
+    'diff --git a/lib/a.js b/lib/a.js',
+    '--- a/lib/a.js',
+    '+++ b/lib/a.js',
+    '@@ -3 +3 @@ x',
+    '-old',
+    '+new',
+    '@@ -10,0 +11,2 @@ x',
+    '+++ added line that looks like a header',
+    '+two',
+    '@@ -20,2 +22,0 @@ x',
+    '--- removed line that looks like a header',
+    '-gone',
+    'diff --git a/my file.js b/my file.js',
+    '--- a/my file.js\t',
+    '+++ b/my file.js\t',
+    '@@ -1,2 +1,3 @@',
+    '-a',
+    '-b',
+    '+a',
+    '+b',
+    '+c',
+    '\\ No newline at end of file',
+    'diff --git a/gone.js b/gone.js',
+    '--- a/gone.js',
+    '+++ /dev/null',
+    '@@ -1 +0,0 @@',
+    '-x',
+  ].join('\n');
+  const changed = parseChangedLines(diff);
+  assert.deepEqual(changed.get('lib/a.js'), [[3, 3], [11, 12]]);
+  assert.deepEqual(changed.get('my file.js'), [[1, 3]]);
+  assert.equal(changed.has('gone.js'), false);
+  assert.equal(changed.has('added line that looks like a header'), false);
+});
+
+test('checkReview --base: an Existing finding on a line the branch changed fails', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-base-'));
+  const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+  try {
+    git(['init', '-q', '-b', 'main']);
+    git(['config', 'user.email', 't@example.com']);
+    git(['config', 'user.name', 't']);
+    fs.mkdirSync(path.join(tmp, 'lib'));
+    fs.writeFileSync(path.join(tmp, 'lib/a.js'), 'one\ntwo\nthree\nfour\n');
+    git(['add', '.']);
+    git(['commit', '-qm', 'base']);
+    git(['checkout', '-qb', 'feat']);
+    fs.writeFileSync(path.join(tmp, 'lib/a.js'), 'one\ntwo\nTHREE\nfour\n');
+    git(['commit', '-qam', 'change line 3']);
+    const changedLines = getChangedLines(tmp, 'main');
+    assert.deepEqual(changedLines.get('lib/a.js'), [[3, 3]]);
+
+    const existing = (loc) => review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', existing: `- **[HIGH]** (code-reviewer) ${loc} — bug; came from another branch. Failure: x. Fix: y.` });
+    const onChanged = checkReview(existing('lib/a.js:3'), { changedLines });
+    assert.equal(onChanged.ok, false);
+    assert.match(onChanged.errors.join('\n'), /Existing: lib\/a\.js:3 is on a line this branch changed/);
+    assert.equal(checkReview(existing('./lib/a.js:2-4'), { changedLines }).ok, false, 'a range over a changed line');
+    assert.equal(checkReview(existing('lib/a.js:1'), { changedLines }).ok, true);
+    assert.equal(checkReview(existing('lib/a.js:3')).ok, true, 'without --base the check is skipped');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-badbase-'));
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    fs.writeFileSync(path.join(dir, 'r.md'), review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED' }));
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r.md'), '--base', 'no-such-ref-xyz']), 2);
   } finally {
     console.log = log;
     console.error = err;
