@@ -245,7 +245,7 @@ Fast path: no review agents, no built-in review skills, no PR.
    **Risk:** <level> (<justification>)
    **Decisions needed:** <questions or none>
    **Gates:** ran clean: <...>; fixed then clean: <...>; still have issues: <...>; not run: <...>; N/A: <...>
-   **Fix rounds / Cleanup:** <0|1|2> rounds, <n> LOW cleanup (<n> fixed, <n> unfixed introduced)
+   **Fix rounds / Cleanup:** <0|1|2> rounds, <n> LOW cleanup (<n> fixed, <n> reverted by the closing review, <n> unfixed introduced)
    **Existing issues:** <n> reported, <n> linked/filed
    **Reported privately:** <security details & advisory recommendation, or none>
    **Dropped / Review gaps:** <dropped candidates & gaps, or none>
