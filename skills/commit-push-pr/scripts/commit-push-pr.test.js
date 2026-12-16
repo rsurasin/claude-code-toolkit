@@ -1004,7 +1004,7 @@ test('checkReview --previous: the first grade holds (a raise passes; a lower gra
   assert.equal(checkReview(resolved('fixed in 1234abc'), { previous: [first] }).ok, true);
   assert.equal(checkReview(resolved('no longer applies'), { previous: [first] }).ok, false);
   // A run of hex digits is a fix commit only in "fixed in <sha>" wording.
-  for (const by of ['fixed in `1234abc`.', 'Fixed in commit 1234abc (guard added)', 'resolved by 1234abcdef', 'reverted in 1234abc']) {
+  for (const by of ['fixed in `1234abc`.', 'Fixed in commit 1234abc (guard added)', 'resolved by 1234abcdef', 'reverted in 1234abc', 'fixed in commits 1234abc and 89abcde', 'fixed in the fix commit 1234abc', 'fixed in **1234abc**']) {
     assert.equal(checkReview(resolved(by), { previous: [first] }).ok, true, by);
   }
   for (const by of ['the defaced header is no longer emitted', 'withdrawn, see issue 12345678', 'fixed in the 1234abc cleanup']) {
