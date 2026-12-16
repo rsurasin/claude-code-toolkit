@@ -569,13 +569,14 @@ function reviewSection(markdown, name) {
 }
 
 /**
- * Bullets of a section (wrapped lines joined), or [] for "None". A section
+ * Bullets of a section (wrapped lines joined), or [] for "None", with or
+ * without emphasis marks (`_None_`, `**None**`), or "No findings". A section
  * that opens with "None" and then lists bullets is an error, and its
  * bullets are still read.
  */
 function reviewBullets(text, name, errors) {
   if (!text) return [];
-  if (/^(?:[-*]\s+)?_?none\b/i.test(text)) {
+  if (/^(?:[-*]\s+)?[_*]*(?:none(?![a-z0-9])|no\b[^\n]*\bfindings?\b)/i.test(text)) {
     const rest = text.replace(/^[^\n]*\n?/, '');
     if (!/^\s*[-*]\s+/m.test(rest)) return [];
     errors.push(`${name}: the section opens with "None" but lists entries after it; write the entries alone, or "None" alone`);

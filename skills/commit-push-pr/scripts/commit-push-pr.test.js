@@ -1461,3 +1461,18 @@ test('getChangedLines: a diff.interHunkContext setting does not change the resul
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('checkReview: an empty section may read _None_, **None** or "No findings"', () => {
+  for (const none of ['_None_', '*None*', '**None**', 'None.', '- None', 'No findings.', 'No existing findings in this range.']) {
+    const res = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: none, existing: none }));
+    assert.equal(res.ok, true, `${none}: ${res.errors.join('; ')}`);
+  }
+  // A finding bullet after such a line is still read and reported.
+  const hidden = checkReview(
+    review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: `_None_\n${F('HIGH', '(code-reviewer) ', '→ must fix')}` })
+  );
+  assert.equal(hidden.ok, false);
+  assert.match(hidden.errors.join('\n'), /opens with "None" but lists entries after it/);
+  // A word that only starts with "none" is not an empty section.
+  assert.equal(checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: 'Nonexistent guard' })).ok, false);
+});
