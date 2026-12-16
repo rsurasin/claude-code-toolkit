@@ -99,7 +99,7 @@ transition (and `release PR closed (#N)` if a release PR closes unmerged).
   node <skill-dir>/scripts/dev-tasks.js map-prs --prs-json <file|-> --integration <branch>
   ```
   Maps PRs by `gh-<N>-` branch → same-repo closed issue → `status: PR open
-  (#N)` in Session Log (ignoring `gate fix:` back-refs). Report unmapped PRs
+  (#N)` in Session Log. Report unmapped PRs
   (`"release steps unknown"`) and unmapped folders (user-only, never in PR text).
   After merge, mark steps done (`[x]`, once verified) or replace them with
   `- handed off to <who>, <date>` (the only form the script reads), set
