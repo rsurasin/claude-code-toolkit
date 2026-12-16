@@ -961,9 +961,9 @@ test('checkReview --previous: every earlier introduced finding reappears, and Re
   console.log = () => {};
   console.error = () => {};
   try {
-    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'bad.md')]), 0);
-    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'bad.md'), '--previous', path.join(dir, 'prev.md')]), 1);
-    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'bad.md'), '--previous', path.join(dir, 'nope.md')]), 2);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'bad.md')]), 0);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'bad.md'), '--previous', path.join(dir, 'prev.md')]), 1);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'bad.md'), '--previous', path.join(dir, 'nope.md')]), 2);
   } finally {
     console.log = log;
     console.error = err;
@@ -1036,8 +1036,8 @@ test('checkReview --previous: every earlier report is the baseline, not only the
   try {
     for (const [name, md] of Object.entries({ r0, r1, r2, r2ok })) fs.writeFileSync(path.join(dir, `${name}.md`), md);
     const prev = ['--previous', path.join(dir, 'r0.md'), '--previous', path.join(dir, 'r1.md')];
-    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r2.md'), ...prev]), 1);
-    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r2ok.md'), ...prev]), 0);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r2.md'), ...prev]), 1);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r2ok.md'), ...prev]), 0);
   } finally {
     console.log = log;
     console.error = err;
@@ -1317,9 +1317,9 @@ test('checkReview --code-review-candidates: every candidate is a finding or a dr
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-cr-'));
   try {
     fs.writeFileSync(path.join(dir, 'r.md'), review(base));
-    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', '1']), 0);
-    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', '2']), 1);
-    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', 'two']), 2);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', '1']), 0);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', '2']), 1);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', 'two']), 2);
   } finally {
     console.log = log;
     console.error = err;
@@ -1335,13 +1335,17 @@ test('ship-context CLI review-check: exit 0 on a clean report, 1 on a mismatch, 
   fs.writeFileSync(bad, review({ verdict: 'PASS', fixLoop: 'REQUIRED' }));
   const log = console.log;
   const err = console.error;
+  const stderr = [];
   console.log = () => {};
-  console.error = () => {};
+  console.error = (msg) => stderr.push(msg);
   try {
-    assert.equal(shipContextMain(['review-check', '--review-file', good]), 0);
-    assert.equal(shipContextMain(['review-check', '--review-file', bad, '--json']), 1);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', good]), 0);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', bad, '--json']), 1);
     assert.equal(shipContextMain(['review-check']), 2);
-    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'nope.md')]), 2);
+    stderr.length = 0;
+    assert.equal(shipContextMain(['review-check', '--review-file', good]), 2, 'ship mode always has a base: --base is required');
+    assert.match(stderr.join('\n'), /--base <ref> is required/);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'nope.md')]), 2);
   } finally {
     console.log = log;
     console.error = err;

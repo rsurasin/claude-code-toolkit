@@ -907,10 +907,10 @@ function printHelp() {
   node ship-context.js diff-info --base <ref> [--head <ref>] [--repo <dir>] [--json]
 
   # Check a code-reviewer report's invariants (exit 1 on a mismatch: re-dispatch the reviewer):
-  # --base <ref>: reject an Existing finding on a line <ref>...HEAD changed (skipped without it)
+  # --base <ref>: the PR base; an Existing finding on a line <ref>...HEAD changed is rejected
   # --previous <path>: an earlier code-reviewer report of the run (repeatable, in run order, first review first)
   # --code-review-candidates <n>: how many candidates the /code-review report given to the reviewer had
-  node ship-context.js review-check --review-file <path> [--base <ref>] [--previous <path> ...] [--code-review-candidates <n>] [--json]
+  node ship-context.js review-check --review-file <path> --base <ref> [--previous <path> ...] [--code-review-candidates <n>] [--json]
 `);
 }
 
@@ -1113,6 +1113,10 @@ function main(argv) {
       console.error('Error: --review-file <path> is required');
       return 2;
     }
+    if (!baseBranch) {
+      console.error('Error: --base <ref> is required: pass the PR base, so an Existing finding on a line the branch changed is rejected');
+      return 2;
+    }
     if (!fs.existsSync(reviewFile)) {
       console.error(`Error: file not found: ${reviewFile}`);
       return 2;
@@ -1123,14 +1127,12 @@ function main(argv) {
         return 2;
       }
     }
-    let changedLines = null;
-    if (baseBranch) {
-      try {
-        changedLines = getChangedLines(null, baseBranch);
-      } catch (err) {
-        console.error(`Error: could not diff ${baseBranch}...HEAD: ${err.message.split('\n')[0]}`);
-        return 2;
-      }
+    let changedLines;
+    try {
+      changedLines = getChangedLines(null, baseBranch);
+    } catch (err) {
+      console.error(`Error: could not diff ${baseBranch}...HEAD: ${err.message.split('\n')[0]}`);
+      return 2;
     }
     const res = checkReview(fs.readFileSync(reviewFile, 'utf8'), {
       previous: previousFiles.map((f) => fs.readFileSync(f, 'utf8')),
@@ -1143,7 +1145,6 @@ function main(argv) {
       console.log(
         `OK: code-reviewer report passed (Fix loop: ${res.fixLoop}, ${res.introduced} introduced, ${res.existing} existing, ${res.disputed} disputed)`
       );
-      if (!baseBranch) console.log('note: no --base, so Existing findings were not checked against the lines the branch changed');
     } else {
       console.log(`MISMATCH: ${res.errors.length} code-reviewer report violation(s):`);
       for (const e of res.errors) console.log(`- ${e}`);
