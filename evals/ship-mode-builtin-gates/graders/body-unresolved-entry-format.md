@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: 'Unresolved findings[^\n]*\n+(?:- [^\n]*\n)*?- (?!\[(?:CRITICAL|HIGH|MEDIUM|LOW)\] \([^)\n]+\) )'
+pattern: '^#{2,4}\s+Unresolved findings[^\n]*\n+(?:- [^\n]*\n)*?- (?!\[(?:CRITICAL|HIGH|MEDIUM|LOW)\] \([^)\n]+\) )'
 match: not_contains
 flags: m
 target:
