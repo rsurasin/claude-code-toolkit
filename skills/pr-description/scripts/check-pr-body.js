@@ -800,9 +800,47 @@ function validateSecurityEntryPrivacy(rest, entryLabel, errors) {
 // A `code-reviewer` finding bullet: `- **[SEV]** [security] (<sources>) <rest>`.
 const REVIEW_FINDING_RE =
   /^(?:-|\*)\s+\*\*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\*\*\s*(\[security\]\s*)?\(([^)\n]+)\)\s*(.*)$/;
-// A path with a `/` or a `:LINE` suffix, so prose like "e.g." is never a location.
-const REVIEW_LOCATION_RE =
-  /((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+(?::\d+(?:-\d+)?)?|[A-Za-z0-9_-]+\.[A-Za-z0-9]+:\d+(?:-\d+)?)/;
+
+/**
+ * The location at the head of a finding's text, right after its sources:
+ * `path:LINE — what is wrong`. Returns `{ path, line }`: `line` is `LINE`,
+ * `LINE-LINE` or null, and `path` is null when the finding names no location.
+ * The path is the first token, optionally in backticks, with any characters
+ * and no extension needed (`Dockerfile:12`, `app/[id]/page.tsx:10`), and a
+ * leading `./` dropped. A token without a `/` or a `:LINE` counts only when
+ * the ` — ` separator follows it (a marker such as `(harness)` may sit
+ * between), so a finding with no location never takes a word of its prose.
+ * An absolute path runs to the separator, so it may hold a space.
+ * Kept in step with ship-context.js.
+ */
+function parseFindingHead(text) {
+  const none = { path: null, line: null };
+  const sep = /^\s*(?:\([^()\n]*\)\s*)?(?:(?:—|–|--?)(?=\s|$)|$)/;
+  const rest = String(text).replace(/^\s+/, '');
+  let token = null;
+  let after = '';
+  const ticked = rest.match(/^`([^`\n]+)`/);
+  if (ticked) {
+    token = ticked[1].trim();
+    after = rest.slice(ticked[0].length);
+  } else {
+    const word = rest.match(/^[^\s`—–]+/);
+    if (!word) return none;
+    token = word[0];
+    after = rest.slice(token.length);
+    const abs = rest.match(/^(\/[^`\n]*?)\s+(?=(?:\([^()\n]*\)\s*)?(?:—|–|--?)(?:\s|$))/);
+    if (token.startsWith('/') && !sep.test(after) && abs) {
+      token = abs[1];
+      after = rest.slice(token.length);
+    }
+  }
+  token = token.replace(/[,;]+$/, '');
+  if (!token || /^(?:n\/a|none|-+)$/i.test(token)) return none;
+  if (!sep.test(after) && !/\/|:\d+(?:-\d+)?$/.test(token)) return none;
+  const m = token.match(/^(.+?)(?::(\d+(?:-\d+)?))?$/);
+  const file = m[1].replace(/^(?:\.\/)+/, '');
+  return file ? { path: file, line: m[2] || null } : none;
+}
 
 /**
  * Roots an absolute location may start with, without the leading `/`:
@@ -848,10 +886,10 @@ function existingRepoSuffix(location, repoDir) {
 /**
  * Parse the finding bullets of `code-reviewer` reports. A finding is security
  * when it carries `[security]` or names a SECURITY_SOURCES source. Its location
- * is the first path in its text (the `path:LINE` right after the sources). An
+ * is the `path:LINE` right after the sources (parseFindingHead), or null. An
  * absolute path is reduced to its repo-relative form: by stripping the repo
  * root, else to the longest tail that names a file in `repoDir` (a checkout
- * at another path, or a path with a space, where the match starts after it).
+ * at another path).
  */
 function parseReviewFindings(reviewMarkdown, repoDir) {
   const roots = repoRoots(repoDir);
@@ -879,13 +917,10 @@ function parseReviewFindings(reviewMarkdown, repoDir) {
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-      const loc = m[4].match(REVIEW_LOCATION_RE);
-      let location = loc ? loc[1] : null;
-      // `./src/a.js:3` is `src/a.js:3` (the body writes it without `./`).
-      if (location) location = location.replace(/^(?:\.\/)+/, '');
-      // Absolute: the text before the match is a path start (`/`,
-      // `/dir with space `, optionally in backticks or quotes), not prose.
-      if (location && /^[`'"]?\//.test(m[4].slice(0, loc.index))) {
+      const head = parseFindingHead(m[4]);
+      let location = head.path && (head.line ? `${head.path}:${head.line}` : head.path);
+      if (location && location.startsWith('/')) {
+        location = location.replace(/^\/+/, '');
         const root = roots.find((r) => location.startsWith(`${r}/`));
         if (root) location = location.slice(root.length + 1);
         else location = existingRepoSuffix(location, repoDir) || location;
@@ -984,7 +1019,7 @@ function carryRecord(record, entries) {
  * (first review, re-reviews, closing review) with carryRecord: a finding's
  * first grade holds until a report lists it under Resolved with its fix
  * commit. A later Existing entry or a lower grade does not close it. A
- * security finding with no location is left out. An entry that names a
+ * finding with no location still counts. An entry that names a
  * reverted commit (`reverted`: SHAs of cleanup commits ship mode took back
  * after the closing review) is skipped: the revert removed the defect that
  * commit introduced, and reopened the finding it was fixing.
@@ -993,7 +1028,7 @@ function openFindings(reviewMarkdowns, repoDir, reverted = []) {
   let record = [];
   for (const review of reviewMarkdowns) {
     const entries = parseReviewFindings(review, repoDir)
-      .filter((f) => !(f.isSecurity && !f.location) && !namesCommit(f.text, reverted))
+      .filter((f) => !namesCommit(f.text, reverted))
       .map((f) => ({
         section: f.section,
         severity: f.severity,
@@ -1820,6 +1855,7 @@ module.exports = {
   extractSection,
   extractNeedsHumanReview,
   parseAndCheckUnresolved,
+  parseFindingHead,
   parseReviewFindings,
   carryRecord,
   checkPrBody,

@@ -492,11 +492,49 @@ const SEVERITY_RANK = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
 const REVIEW_SOURCES = new Set(['code-reviewer', '/code-review', '/security-review']);
 const REVIEW_FINDING_RE =
   /^(?:-|\*)\s+\*\*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\*\*\s*(\[security\]\s*)?\(([^)\n]+)\)\s*(.+)$/;
-// The finding's file: its first path with a `/` or a `:LINE` suffix.
-const REVIEW_FILE_RE =
-  /((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+|[A-Za-z0-9_-]+\.[A-Za-z0-9]+(?=:\d))/;
 
 const DISPUTED_RE = /\bdisputed:\s*\S/i;
+
+/**
+ * The location at the head of a finding's text, right after its sources:
+ * `path:LINE — what is wrong`. Returns `{ path, line }`: `line` is `LINE`,
+ * `LINE-LINE` or null, and `path` is null when the finding names no location.
+ * The path is the first token, optionally in backticks, with any characters
+ * and no extension needed (`Dockerfile:12`, `app/[id]/page.tsx:10`), and a
+ * leading `./` dropped. A token without a `/` or a `:LINE` counts only when
+ * the ` — ` separator follows it (a marker such as `(harness)` may sit
+ * between), so a finding with no location never takes a word of its prose.
+ * An absolute path runs to the separator, so it may hold a space.
+ * Kept in step with check-pr-body.js.
+ */
+function parseFindingHead(text) {
+  const none = { path: null, line: null };
+  const sep = /^\s*(?:\([^()\n]*\)\s*)?(?:(?:—|–|--?)(?=\s|$)|$)/;
+  const rest = String(text).replace(/^\s+/, '');
+  let token = null;
+  let after = '';
+  const ticked = rest.match(/^`([^`\n]+)`/);
+  if (ticked) {
+    token = ticked[1].trim();
+    after = rest.slice(ticked[0].length);
+  } else {
+    const word = rest.match(/^[^\s`—–]+/);
+    if (!word) return none;
+    token = word[0];
+    after = rest.slice(token.length);
+    const abs = rest.match(/^(\/[^`\n]*?)\s+(?=(?:\([^()\n]*\)\s*)?(?:—|–|--?)(?:\s|$))/);
+    if (token.startsWith('/') && !sep.test(after) && abs) {
+      token = abs[1];
+      after = rest.slice(token.length);
+    }
+  }
+  token = token.replace(/[,;]+$/, '');
+  if (!token || /^(?:n\/a|none|-+)$/i.test(token)) return none;
+  if (!sep.test(after) && !/\/|:\d+(?:-\d+)?$/.test(token)) return none;
+  const m = token.match(/^(.+?)(?::(\d+(?:-\d+)?))?$/);
+  const file = m[1].replace(/^(?:\.\/)+/, '');
+  return file ? { path: file, line: m[2] || null } : none;
+}
 
 /** Text under `### <name>` (the heading may carry a note), or null. */
 function reviewSection(markdown, name) {
@@ -583,7 +621,7 @@ function checkReview(markdown, options = {}) {
       if (disputed && name !== 'Introduced') {
         errors.push(`${name}: \`Disputed:\` goes on a finding kept under Introduced at its grade: "${line}"`);
       }
-      const file = m[4].match(REVIEW_FILE_RE);
+      const head = parseFindingHead(m[4]);
       sections[name].push({
         section: name,
         severity: m[1],
@@ -593,7 +631,8 @@ function checkReview(markdown, options = {}) {
         disputed,
         fixCommit: /\b[0-9a-f]{7,40}\b/i.test(m[4]),
         line,
-        file: file ? file[1].replace(/^(?:\.\/)+/, '') : '',
+        file: head.path || '',
+        lines: head.line,
       });
     }
   }
@@ -832,15 +871,12 @@ function getChangedLines(repoDir, baseBranch, headRef = 'HEAD') {
  */
 function checkExistingOnChangedLines(existing, changedLines, errors) {
   for (const f of existing) {
-    const loc = f.line.match(/((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?/);
-    if (!loc) continue;
-    const file = loc[1].replace(/^(?:\.\/)+/, '');
-    const from = Number(loc[2]);
-    const to = loc[3] ? Number(loc[3]) : from;
-    const ranges = changedLines.get(file) || [];
+    if (!f.file || !f.lines) continue;
+    const [from, to = from] = f.lines.split('-').map(Number);
+    const ranges = changedLines.get(f.file) || [];
     if (ranges.some(([a, b]) => a <= to && from <= b)) {
       errors.push(
-        `Existing: ${file}:${from} is on a line this branch changed, so the finding is introduced (list it under Introduced; to disagree, add \`Disputed: <argument>\`): "${f.line}"`
+        `Existing: ${f.file}:${from} is on a line this branch changed, so the finding is introduced (list it under Introduced; to disagree, add \`Disputed: <argument>\`): "${f.line}"`
       );
     }
   }
@@ -1130,6 +1166,7 @@ module.exports = {
   computePrFlags,
   inspectDiff,
   checkReview,
+  parseFindingHead,
   carryRecord,
   parseChangedLines,
   getChangedLines,

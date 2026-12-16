@@ -2067,6 +2067,72 @@ test('checkPrBody --review-file: a location written with ./ is matched without i
   assert.ok(res.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res.errors.join('; '));
 });
 
+// Location shapes a finding can name: [as written, path, line].
+const SHAPES = [
+  ['Dockerfile:12', 'Dockerfile', '12'],
+  ['Makefile:3', 'Makefile', '3'],
+  ['bin/deploy:4', 'bin/deploy', '4'],
+  ['app/[id]/page.tsx:10', 'app/[id]/page.tsx', '10'],
+  ['src/routes/+page.server.ts:5', 'src/routes/+page.server.ts', '5'],
+  ['.env.example:2', '.env.example', '2'],
+  ['packages/@acme/api/src/auth.ts:7', 'packages/@acme/api/src/auth.ts', '7'],
+  ['lib/db.js:10', 'lib/db.js', '10'],
+  ['lib/db.js', 'lib/db.js', null],
+  ['Dockerfile', 'Dockerfile', null],
+];
+
+function securityReport(text) {
+  return `## Code Review — 1 file
+**Verdict:** ISSUES (HIGH)
+**Fix loop:** REQUIRED (1 HIGH)
+
+### Introduced
+- **[HIGH]** [security] (code-reviewer) ${text} → must fix
+
+### Existing
+None
+`;
+}
+
+const PRIVATE_HIGH = buildPrBody({
+  riskLevel: 'HIGH (findings)',
+  gates: allPassGates({ 'Code review': 'ISSUES (HIGH)' }),
+  needsHumanReview: 'Unresolved HIGH finding',
+  unresolved: '- [HIGH] (code-reviewer) — security finding, details shared privately',
+});
+
+test('checkPrBody --review-file: the private location is the one right after the sources, whatever its path shape', () => {
+  const privacy = /security finding from the code-reviewer report/;
+  for (const [loc, file, line] of SHAPES) {
+    const report = securityReport(`${loc} — copies config/secrets.yml into the image. Failure: x. Fix: y.`);
+    assert.deepEqual(parseReviewFindings(report).map((f) => f.location), [loc], loc);
+    const opts = { repoDir: os.tmpdir(), reviewMarkdowns: [report] };
+    assert.equal(checkPrBody(PRIVATE_HIGH, opts).ok, true, `${loc}: ${checkPrBody(PRIVATE_HIGH, opts).errors.join('; ')}`);
+
+    // The real location is protected, and a path from the prose is not taken for it.
+    const named = checkPrBody(PRIVATE_HIGH.replace('## Testing', `The auth gap at ${loc} is not fixed here.\n\n## Testing`), opts);
+    if (line) {
+      assert.ok(named.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), `${loc}: ${named.errors.join('; ')}`);
+    }
+    const inNhr = checkPrBody(PRIVATE_HIGH.replace('Unresolved HIGH finding', `Unresolved HIGH finding in ${file}`), opts);
+    assert.ok(inNhr.errors.some((e) => /Needs human review or Unresolved findings names the file of a HIGH security finding/.test(e)), `${loc}: ${inNhr.errors.join('; ')}`);
+    const prose = checkPrBody(PRIVATE_HIGH.replace('## Testing', 'It copies config/secrets.yml:1 into the image.\n\n## Testing'), opts);
+    assert.ok(!prose.errors.some((e) => privacy.test(e)), `${loc}: ${prose.errors.join('; ')}`);
+  }
+});
+
+test('checkPrBody --review-file: an open security finding counts with any path shape, or with no location', () => {
+  for (const text of [...SHAPES.map(([loc]) => `${loc} — container runs as root. Failure: x. Fix: y.`), '— no route has a rate limit. Failure: x. Fix: y.']) {
+    const report = securityReport(text);
+    const hidden = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report] });
+    assert.ok(
+      hidden.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+      `${text}: ${hidden.errors.join('; ')}`
+    );
+  }
+  assert.deepEqual(parseReviewFindings(securityReport('— no route has a rate limit, see lib/db.js:10. Failure: x.')).map((f) => f.location), [null]);
+});
+
 test('parseReviewFindings: /security-review source counts as security without the tag', () => {
   const f = parseReviewFindings(
     '### Introduced\n- **[MEDIUM]** (/security-review, code-reviewer) src/a.js:3 — x. → must fix\n'

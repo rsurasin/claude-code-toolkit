@@ -18,6 +18,7 @@ const {
   computePrFlags,
   inspectDiff,
   checkReview,
+  parseFindingHead,
   parseChangedLines,
   getChangedLines,
   main: shipContextMain,
@@ -226,6 +227,7 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
     prBody.extractNeedsHumanReview.toString()
   );
   assert.equal(shipContext.carryRecord.toString(), prBody.carryRecord.toString());
+  assert.equal(shipContext.parseFindingHead.toString(), prBody.parseFindingHead.toString());
 });
 
 test('ship-context: treats requirements.txt and CMakeLists.txt as code and handles nested/renamed harness files from subdir', () => {
@@ -1043,6 +1045,63 @@ test('checkReview --previous: every earlier report is the baseline, not only the
   }
 });
 
+// Location shapes a finding can name: [as written, path, line].
+const SHAPES = [
+  ['Dockerfile:12', 'Dockerfile', '12'],
+  ['Makefile:3', 'Makefile', '3'],
+  ['bin/deploy:4', 'bin/deploy', '4'],
+  ['app/[id]/page.tsx:10', 'app/[id]/page.tsx', '10'],
+  ['src/routes/+page.server.ts:5', 'src/routes/+page.server.ts', '5'],
+  ['.env.example:2', '.env.example', '2'],
+  ['packages/@acme/api/src/auth.ts:7', 'packages/@acme/api/src/auth.ts', '7'],
+  ['lib/db.js:10', 'lib/db.js', '10'],
+  ['lib/db.js', 'lib/db.js', null],
+  ['Dockerfile', 'Dockerfile', null],
+];
+
+test('parseFindingHead: the location is the token right after the sources, never one from the prose', () => {
+  for (const [loc, file, line] of SHAPES) {
+    assert.deepEqual(parseFindingHead(`${loc} — runs as root. Failure: scripts/start.sh:2 inherits it.`), { path: file, line }, loc);
+    assert.deepEqual(parseFindingHead(`\`${loc}\` — x`), { path: file, line }, `\`${loc}\``);
+    assert.deepEqual(parseFindingHead(`./${loc} — x`), { path: file, line }, `./${loc}`);
+  }
+  const head = (text) => parseFindingHead(text);
+  assert.deepEqual(head('lib/db.js:10-12 — x'), { path: 'lib/db.js', line: '10-12' });
+  assert.deepEqual(head('AGENTS.md:6 (harness) — says lib/slug.js'), { path: 'AGENTS.md', line: '6' });
+  assert.deepEqual(head('lib/db.js:10, lib/db.js:30 — x'), { path: 'lib/db.js', line: '10' });
+  assert.deepEqual(head('/home/my repo/lib/db.js:10 — x'), { path: '/home/my repo/lib/db.js', line: '10' });
+  assert.deepEqual(head('lib/a.js:4 — fixed in 1234abc'), { path: 'lib/a.js', line: '4' });
+  // No location: nothing is taken from the prose.
+  const none = { path: null, line: null };
+  assert.deepEqual(head('— no rate limit on any route. Failure: x.'), none);
+  assert.deepEqual(head('the retry loop in lib/db.js:10 never ends — x'), none);
+  assert.deepEqual(head('Makefile targets run as root — x'), none);
+  assert.deepEqual(head('N/A — no tests for the new path'), none);
+  assert.deepEqual(head(''), none);
+});
+
+test('checkReview --previous: a finding is matched by its own location, whatever its path shape', () => {
+  for (const [loc, file] of SHAPES) {
+    const first = review({
+      verdict: 'ISSUES (HIGH)',
+      fixLoop: 'REQUIRED (1 HIGH)',
+      introduced: `- **[HIGH]** [security] (/code-review, code-reviewer) ${loc} — runs as root. Failure: entry script scripts/start.sh inherits root. Fix: add USER. → must fix`,
+      extra: loc.includes(':') ? `\n### Dropped\n- /code-review: same root user — merged into ${loc}\n` : '',
+    });
+    const firstRes = checkReview(first, { codeReviewCandidates: loc.includes(':') ? 2 : 1 });
+    assert.equal(firstRes.ok, true, `${loc}: ${firstRes.errors.join('; ')}`);
+    assert.equal(firstRes.findings.Introduced[0].file, file, loc);
+
+    const resolved = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n- **[HIGH]** [security] (/code-review, code-reviewer) ${loc} — fixed in 1a2b3c4\n` });
+    const ok = checkReview(resolved, { previous: [first] });
+    assert.equal(ok.ok, true, `${loc}: ${ok.errors.join('; ')}`);
+
+    const omitted = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED' }), { previous: [first] });
+    assert.equal(omitted.ok, false, loc);
+    assert.ok(omitted.errors.some((e) => e.includes(`finding in ${file} is not listed again`)), `${loc}: ${omitted.errors.join('; ')}`);
+  }
+});
+
 test('parseChangedLines: new-side ranges per file; a pure deletion changes none', () => {
   const diff = [
     'diff --git a/lib/a.js b/lib/a.js',
@@ -1104,6 +1163,34 @@ test('checkReview --base: an Existing finding on a line the branch changed fails
     assert.equal(checkReview(existing('./lib/a.js:2-4'), { changedLines }).ok, false, 'a range over a changed line');
     assert.equal(checkReview(existing('lib/a.js:1'), { changedLines }).ok, true);
     assert.equal(checkReview(existing('lib/a.js:3')).ok, true, 'without --base the check is skipped');
+
+    // Every path shape is looked up as written, not by a pattern inside it.
+    git(['checkout', '-q', 'main']);
+    const lined = SHAPES.filter(([, , line]) => line);
+    for (const [, file] of lined) {
+      fs.mkdirSync(path.dirname(path.join(tmp, file)), { recursive: true });
+      fs.writeFileSync(path.join(tmp, file), Array.from({ length: 14 }, (_, i) => `line ${i + 1}`).join('\n') + '\n');
+    }
+    git(['add', '.']);
+    git(['commit', '-qm', 'shapes']);
+    git(['checkout', '-q', 'feat']);
+    git(['merge', '-q', '--no-edit', 'main']);
+    for (const [, file, line] of lined) {
+      const text = fs.readFileSync(path.join(tmp, file), 'utf8').split('\n');
+      text[Number(line) - 1] = 'CHANGED';
+      fs.writeFileSync(path.join(tmp, file), text.join('\n'));
+    }
+    git(['commit', '-qam', 'change one line per shape']);
+    const shapeLines = getChangedLines(tmp, 'main');
+    for (const [loc, file, line] of lined) {
+      assert.deepEqual(shapeLines.get(file), [[Number(line), Number(line)]], file);
+      const res = checkReview(existing(loc), { changedLines: shapeLines });
+      assert.equal(res.ok, false, loc);
+      assert.ok(res.errors.some((e) => e.includes(`Existing: ${loc} is on a line this branch changed`)), `${loc}: ${res.errors.join('; ')}`);
+      assert.equal(checkReview(existing(`${file}:1`), { changedLines: shapeLines }).ok, true, `${file}:1 is unchanged`);
+    }
+    // A path with no line cannot be placed on a line: not checked.
+    assert.equal(checkReview(existing('Dockerfile'), { changedLines: shapeLines }).ok, true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
