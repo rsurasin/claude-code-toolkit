@@ -154,7 +154,10 @@ finding line, since ship mode's scripts parse the line format below.
   either, list every earlier report's Introduced finding again by its ID,
   under Resolved or under Introduced at the same or a higher severity: the
   first grade stands, never lower and never Existing. To disagree, keep it
-  and add `Disputed: <argument>` before its `→` call. On a
+  and add `Disputed: <argument>` before its `→` call. A re-review also
+  reviews the fix commits as in section 2, within the whole `<base>...HEAD`
+  range, and lists any new correctness or security finding they introduce
+  under Introduced with the next unused ID. On a
   closing review of cleanup commits only, name the SHA of the cleanup commit
   introducing any defect in that finding, so ship mode can revert it.
 
