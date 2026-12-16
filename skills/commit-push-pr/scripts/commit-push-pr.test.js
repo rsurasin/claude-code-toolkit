@@ -1290,6 +1290,20 @@ test('checkReview --base: an Existing finding on a line the branch changed fails
   }
 });
 
+test('checkReview: [security] after the sources or the ID is rejected', () => {
+  const base = { verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)' };
+  const afterId = '- **[HIGH]** (code-reviewer) F1 [security] lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';
+  const afterSources = '- **[HIGH]** (code-reviewer) [security] F1 lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';
+  for (const introduced of [afterId, afterSources]) {
+    const res = checkReview(review({ ...base, introduced }));
+    assert.equal(res.ok, false);
+    assert.match(res.errors.join('\n'), /\[security\]\` goes right after the severity/);
+  }
+  // The tag in its place, and the word in a finding's prose, both pass.
+  const ok = checkReview(review({ ...base, introduced: F('HIGH', '[security] (code-reviewer) ', 'The `[security]` tag is dropped. → must fix') }));
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+});
+
 test('checkReview --code-review-candidates: every candidate is a finding or a drop with an allowed reason', () => {
   const kept = F('HIGH', '(/code-review, code-reviewer) ', '→ must fix');
   const dropped = (reason) => `\n### Dropped\n- /code-review: balance read and write race — ${reason}\n- style (/code-review): line over 80 characters — no project rule\n`;

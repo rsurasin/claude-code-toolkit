@@ -494,6 +494,9 @@ const REVIEW_FINDING_RE =
   /^(?:-|\*)\s+\*\*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\*\*\s*(\[security\]\s*)?\(([^)\n]+)\)\s*(.+)$/;
 
 const DISPUTED_RE = /\bdisputed:\s*\S/i;
+// `[security]` written after the sources or the ID, where it is not read.
+// Kept in step with check-pr-body.js.
+const MISPLACED_SECURITY_RE = /^\s*(?:F\d+\s+)?\[security\]/i;
 
 /**
  * The ID and location at the head of a finding's text, right after its
@@ -620,6 +623,9 @@ function checkReview(markdown, options = {}) {
       }
       if (sources.includes('/security-review') && !m[2]) {
         errors.push(`${name}: a /security-review finding must carry \`[security]\` right after its severity: "${line}"`);
+      }
+      if (MISPLACED_SECURITY_RE.test(m[4])) {
+        errors.push(`${name}: \`[security]\` goes right after the severity, before the sources: "${line}"`);
       }
       const call = name === 'Introduced' ? parseCall(m[4]) : null;
       if (name === 'Introduced' && !call) {

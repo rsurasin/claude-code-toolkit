@@ -2056,6 +2056,11 @@ test('checkPrBody --review-file: Needs human review may name a changed harness f
   assert.ok(noBase.errors.some((e) => /names the file of a HIGH security finding/.test(e)), noBase.errors.join('; '));
 });
 
+test('parseReviewFindings: a misplaced [security] tag still marks a security finding', () => {
+  const misplaced = DB_REVIEW.replace('[security] (code-reviewer) F1', '(code-reviewer) F1 [security]');
+  assert.deepEqual(parseReviewFindings(misplaced).map((x) => x.isSecurity), [true, true]);
+});
+
 test('checkPrBody --review-file: a location written with ./ is matched without it', () => {
   const dotted = DB_REVIEW.replace(/lib\/db\.js:/g, './lib/db.js:');
   assert.deepEqual(parseReviewFindings(dotted).map((x) => x.location), ['lib/db.js:10', 'lib/db.js:30']);

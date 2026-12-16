@@ -939,7 +939,12 @@ function parseReviewFindings(reviewMarkdown, repoDir) {
       findings.push({
         section,
         severity: m[1],
-        isSecurity: Boolean(m[2]) || sources.some((s) => SECURITY_SOURCES.has(s)),
+        // A misplaced tag (after the sources or the ID) still marks a
+        // security finding. Kept in step with ship-context.js.
+        isSecurity:
+          Boolean(m[2]) ||
+          /^\s*(?:F\d+\s+)?\[security\]/i.test(m[4]) ||
+          sources.some((s) => SECURITY_SOURCES.has(s)),
         id: head.id,
         location,
         disputed: /\bdisputed:\s*\S/i.test(m[4]),
