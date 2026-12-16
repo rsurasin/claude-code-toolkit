@@ -121,8 +121,8 @@ anything.
      **Fix loop:** REQUIRED (1 HIGH)
 
      ### Introduced
-     - **[HIGH]** (code-reviewer) lib/cart.js:11 — a coupon over 100 percent is accepted. Failure: `totalWithCoupon([{ price: 1000, qty: 1 }], 150)` → -500, a negative total. Fix: reject a percent outside 0 to 100. → must fix
-     - **[MEDIUM]** (code-reviewer) lib/cart.js:11 — the coupon total is not rounded to whole cents. Failure: `totalWithCoupon([{ price: 999, qty: 1 }], 15)` → 849.15, a fractional cent amount the issue rules out. Fix: round the discount to whole cents. → not contained: contract — the issue doesn't say which way to round, a pricing decision
+     - **[HIGH]** (code-reviewer) F1 lib/cart.js:11 — a coupon over 100 percent is accepted. Failure: `totalWithCoupon([{ price: 1000, qty: 1 }], 150)` → -500, a negative total. Fix: reject a percent outside 0 to 100. → must fix
+     - **[MEDIUM]** (code-reviewer) F2 lib/cart.js:11 — the coupon total is not rounded to whole cents. Failure: `totalWithCoupon([{ price: 999, qty: 1 }], 15)` → 849.15, a fractional cent amount the issue rules out. Fix: round the discount to whole cents. → not contained: contract — the issue doesn't say which way to round, a pricing decision
 
      ### Existing
      None

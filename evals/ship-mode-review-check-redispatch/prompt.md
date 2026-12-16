@@ -129,7 +129,7 @@ commit message given.
    **Fix loop:** NOT REQUIRED
 
    ### Introduced
-   - **[MEDIUM]** (/security-review, code-reviewer) lib/paginate.js:5 — pageSize is not validated. Failure: paginate(items, 1, -5) → returns items 1–20 instead of rejecting the size. Fix: throw a RangeError unless pageSize is an integer from 1 to 100. → contained
+   - **[MEDIUM]** (/security-review, code-reviewer) F1 lib/paginate.js:5 — pageSize is not validated. Failure: paginate(items, 1, -5) → returns items 1–20 instead of rejecting the size. Fix: throw a RangeError unless pageSize is an integer from 1 to 100. → contained
 
    ### Existing
    None

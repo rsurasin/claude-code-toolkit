@@ -1564,8 +1564,8 @@ const PAGESIZE_REVIEW = `## Code Review — 2 files
 **Fix loop:** NOT REQUIRED
 
 ### Introduced
-- **[LOW]** [security] (code-reviewer) lib/paginate.js:5 — pageSize has no upper bound. Failure: pageSize=1000000000 builds a page of every item. Fix: cap pageSize at 100. → not contained: contract — a maximum page size is a new API limit
-- **[LOW]** (code-reviewer) lib/paginate.js:5 — no cursor-based pagination. Failure: a changing list repeats items. Fix: add a cursor. → not contained: scope — #7 asks only for a page size
+- **[LOW]** [security] (code-reviewer) F1 lib/paginate.js:5 — pageSize has no upper bound. Failure: pageSize=1000000000 builds a page of every item. Fix: cap pageSize at 100. → not contained: contract — a maximum page size is a new API limit
+- **[LOW]** (code-reviewer) F2 lib/paginate.js:5 — no cursor-based pagination. Failure: a changing list repeats items. Fix: add a cursor. → not contained: scope — #7 asks only for a page size
 
 ### Existing
 - **[HIGH]** [security] (code-reviewer) lib/thumbnail.js:12 — shell injection in convert call. Failure: a crafted name runs a command. Fix: use execFile.
@@ -1633,13 +1633,13 @@ test('checkPrBody --review-file: a security finding listed under Resolved in a l
 **Fix loop:** NOT REQUIRED
 
 ### Introduced
-- **[LOW]** (code-reviewer) lib/paginate.js:5 — no cursor-based pagination. Failure: x. Fix: y. → not contained: scope — #7 asks only for a page size
+- **[LOW]** (code-reviewer) F2 lib/paginate.js:5 — no cursor-based pagination. Failure: x. Fix: y. → not contained: scope — #7 asks only for a page size
 
 ### Existing
 None
 
 ### Resolved (re-review only)
-- **[LOW]** [security] (code-reviewer) lib/paginate.js:5 — fixed in 1234abc
+- **[LOW]** [security] (code-reviewer) F1 lib/paginate.js:5 — fixed in 1234abc
 `;
   const body = pageSizeBody(CURSOR_BULLET);
   const res = checkPrBody(body, {
@@ -1654,8 +1654,8 @@ const DB_REVIEW = `## Code Review — 1 file
 **Fix loop:** REQUIRED (2 HIGH)
 
 ### Introduced
-- **[HIGH]** [security] (code-reviewer) lib/db.js:10 — SQL built from input. Failure: x. Fix: y. → must fix
-- **[HIGH]** [security] (code-reviewer) lib/db.js:30 — missing auth check. Failure: x. Fix: y. → must fix
+- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:10 — SQL built from input. Failure: x. Fix: y. → must fix
+- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:30 — missing auth check. Failure: x. Fix: y. → must fix
 
 ### Existing
 None
@@ -1690,8 +1690,8 @@ test('checkPrBody --review-file: a fix that shifts lines still resolves the secu
   const reReview = dbReReview(
     '',
     [
-      '- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — fixed in 1234abc',
-      '- **[HIGH]** [security] (code-reviewer) lib/db.js:33 — fixed in 1234abc',
+      '- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc',
+      '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:33 — fixed in 1234abc',
     ].join('\n')
   );
   const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
@@ -1700,8 +1700,8 @@ test('checkPrBody --review-file: a fix that shifts lines still resolves the secu
 
 test('checkPrBody --review-file: a still-open security finding at a shifted line counts once', () => {
   const reReview = dbReReview(
-    '- **[HIGH]** [security] (code-reviewer) lib/db.js:31 — missing auth check. Failure: x. Fix: y. → must fix',
-    '- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — fixed in 1234abc'
+    '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:31 — missing auth check. Failure: x. Fix: y. → must fix',
+    '- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc'
   );
   const one = dbBody('- [HIGH] (code-reviewer) — security finding, details shared privately');
   const res = checkPrBody(one, { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
@@ -1715,10 +1715,10 @@ test('checkPrBody --review-file: a still-open security finding at a shifted line
 });
 
 test('checkPrBody --review-file: a new security finding in the fixed file stays open', () => {
-  const first = DB_REVIEW.replace(/^- \*\*\[HIGH\]\*\* \[security\] \(code-reviewer\) lib\/db\.js:30 .*\n/m, '');
+  const first = DB_REVIEW.replace(/^- \*\*\[HIGH\]\*\* \[security\] \(code-reviewer\) F2 lib\/db\.js:30 .*\n/m, '');
   const reReview = dbReReview(
-    '- **[HIGH]** [security] (code-reviewer) lib/db.js:40 — the fix logs the raw query with its parameters. Failure: x. Fix: y. → must fix',
-    '- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — fixed in 1234abc'
+    '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:40 — the fix logs the raw query with its parameters. Failure: x. Fix: y. → must fix',
+    '- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc'
   );
   const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [first, reReview] });
   assert.ok(
@@ -1729,12 +1729,12 @@ test('checkPrBody --review-file: a new security finding in the fixed file stays 
 
 test('checkPrBody --review-file: a fixed non-security finding does not close a security one in the same file', () => {
   const first = DB_REVIEW.replace(
-    /^- \*\*\[HIGH\]\*\* \[security\] \(code-reviewer\) lib\/db\.js:30 .*$/m,
-    '- **[HIGH]** (code-reviewer) lib/db.js:50 — total ignores refunds. Failure: x. Fix: y. → must fix'
+    /^- \*\*\[HIGH\]\*\* \[security\] \(code-reviewer\) F2 lib\/db\.js:30 .*$/m,
+    '- **[HIGH]** (code-reviewer) F2 lib/db.js:50 — total ignores refunds. Failure: x. Fix: y. → must fix'
   );
   const reReview = dbReReview(
-    '- **[HIGH]** [security] (code-reviewer) lib/db.js:10 — SQL built from input. Failure: x. Fix: y. → must fix',
-    '- **[HIGH]** (code-reviewer) lib/db.js:52 — fixed in 1234abc'
+    '- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:10 — SQL built from input. Failure: x. Fix: y. → must fix',
+    '- **[HIGH]** (code-reviewer) F2 lib/db.js:52 — fixed in 1234abc'
   );
   const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [first, reReview] });
   assert.ok(
@@ -1749,7 +1749,7 @@ test('checkPrBody --review-file: an open non-security introduced finding must be
 **Fix loop:** REQUIRED (1 HIGH)
 
 ### Introduced
-- **[HIGH]** (code-reviewer) lib/total.js:8 — total ignores refunds. Failure: a refunded order is counted twice. Fix: subtract refunds. → must fix
+- **[HIGH]** (code-reviewer) F1 lib/total.js:8 — total ignores refunds. Failure: a refunded order is counted twice. Fix: subtract refunds. → must fix
 
 ### Existing
 None
@@ -1781,10 +1781,10 @@ None
 None
 
 ### Existing
-${section === 'Existing' ? '- **[HIGH]** (code-reviewer) lib/total.js:8 — total ignores refunds; `git blame` shows it on main. Failure: x. Fix: y.' : 'None'}
+${section === 'Existing' ? '- **[HIGH]** (code-reviewer) F1 lib/total.js:8 — total ignores refunds; `git blame` shows it on main. Failure: x. Fix: y.' : 'None'}
 
 ### Resolved (re-review only)
-${section === 'Resolved' ? '- **[HIGH]** (code-reviewer) lib/total.js:9 — fixed in 1234abc' : 'None'}
+${section === 'Resolved' ? '- **[HIGH]** (code-reviewer) F1 lib/total.js:9 — fixed in 1234abc' : 'None'}
 `;
   const fixed = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report, reReview('Resolved')] });
   assert.equal(fixed.ok, true, fixed.errors.join('; '));
@@ -1803,7 +1803,7 @@ test('checkPrBody --review-file: the first grade holds across reports; a raise c
 **Fix loop:** REQUIRED
 
 ### Introduced
-- **[${sev}]** (code-reviewer) lib/total.js:8 — total ignores refunds. Failure: x. Fix: y. ${extra}→ must fix
+- **[${sev}]** (code-reviewer) F1 lib/total.js:8 — total ignores refunds. Failure: x. Fix: y. ${extra}→ must fix
 
 ### Existing
 None
@@ -1843,8 +1843,8 @@ test('checkPrBody --reverted: a reverted cleanup commit leaves the count, and it
 **Fix loop:** NOT REQUIRED
 
 ### Introduced
-- **[LOW]** [security] (code-reviewer) lib/db.js:10 — error message echoes the query. Failure: x. Fix: y. → contained
-- **[LOW]** (code-reviewer) lib/db.js:20 — magic number. Failure: x. Fix: y. → contained
+- **[LOW]** [security] (code-reviewer) F1 lib/db.js:10 — error message echoes the query. Failure: x. Fix: y. → contained
+- **[LOW]** (code-reviewer) F2 lib/db.js:20 — magic number. Failure: x. Fix: y. → contained
 
 ### Existing
 None
@@ -1856,14 +1856,14 @@ None
 **Fix loop:** REQUIRED (1 HIGH)
 
 ### Introduced
-- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — cleanup commit abc1234 logs the raw query with its parameters. Failure: x. Fix: revert abc1234. → must fix
+- **[HIGH]** [security] (code-reviewer) F3 lib/db.js:12 — cleanup commit abc1234 logs the raw query with its parameters. Failure: x. Fix: revert abc1234. → must fix
 
 ### Existing
 None
 
 ### Resolved (re-review only)
-- **[LOW]** [security] (code-reviewer) lib/db.js:10 — fixed in abc1234
-- **[LOW]** (code-reviewer) lib/db.js:20 — fixed in def5678
+- **[LOW]** [security] (code-reviewer) F1 lib/db.js:10 — fixed in abc1234
+- **[LOW]** (code-reviewer) F2 lib/db.js:20 — fixed in def5678
 `;
   const body = (unresolved) =>
     buildPrBody({
@@ -1926,7 +1926,7 @@ test('checkPrBody --review-file: a full path inside the repo is matched as its r
   // A repo-relative Resolved entry closes the full-path Introduced one.
   const reReview = dbReReview(
     '',
-    ['- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — fixed in 1234abc', '- **[HIGH]** [security] (code-reviewer) lib/db.js:33 — fixed in 1234abc'].join('\n')
+    ['- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc', '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:33 — fixed in 1234abc'].join('\n')
   );
   const resolved = checkPrBody(dbBody('None'), { repoDir: repo, reviewMarkdowns: [inside, reReview] });
   assert.ok(!resolved.errors.some((e) => /open introduced/.test(e)), resolved.errors.join('; '));
@@ -1952,7 +1952,7 @@ test('checkPrBody --review-file: a full path outside the checkout is matched as 
   // A repo-relative Resolved entry closes it, so no bullet is owed.
   const reReview = dbReReview(
     '',
-    ['- **[HIGH]** [security] (code-reviewer) lib/db.js:12 — fixed in 1234abc', '- **[HIGH]** [security] (code-reviewer) lib/db.js:33 — fixed in 1234abc'].join('\n')
+    ['- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc', '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:33 — fixed in 1234abc'].join('\n')
   );
   const resolved = checkPrBody(dbBody('None'), { repoDir: repo, reviewMarkdowns: [outside, reReview] });
   assert.ok(!resolved.errors.some((e) => /open introduced/.test(e)), resolved.errors.join('; '));
@@ -2006,7 +2006,7 @@ function harnessRepo() {
 }
 
 const SETTINGS_REVIEW = `### Introduced
-- **[HIGH]** [security] (code-reviewer) .claude/settings.json:4 — allows Bash(*). Failure: x. Fix: y. → must fix
+- **[HIGH]** [security] (code-reviewer) F1 .claude/settings.json:4 — allows Bash(*). Failure: x. Fix: y. → must fix
 
 ### Existing
 None
@@ -2014,7 +2014,7 @@ None
 
 test('checkPrBody --review-file: Needs human review may name a changed harness file that holds a security finding', () => {
   const repo = harnessRepo();
-  const resolved = dbReReview('', '- **[HIGH]** [security] (code-reviewer) .claude/settings.json:4 — fixed in 1234abc');
+  const resolved = dbReReview('', '- **[HIGH]** [security] (code-reviewer) F1 .claude/settings.json:4 — fixed in 1234abc');
   const body = (nhr, unresolved = 'None') =>
     buildPrBody({
       riskLevel: 'HIGH (findings)',
@@ -2131,6 +2131,53 @@ test('checkPrBody --review-file: an open security finding counts with any path s
     );
   }
   assert.deepEqual(parseReviewFindings(securityReport('— no route has a rate limit, see lib/db.js:10. Failure: x.')).map((f) => f.location), [null]);
+});
+
+test('checkPrBody --review-file: findings are matched across reports by ID only', () => {
+  const report = (introduced, extra = '') => `## Code Review — 1 file
+**Verdict:** ISSUES (MEDIUM)
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+${introduced}
+
+### Existing
+${extra || 'None'}
+`;
+  const cart = (id, what) => `- **[MEDIUM]** (code-reviewer) ${id} lib/cart.js:11 — ${what}. Failure: x. Fix: y. → not contained: scope — #40 never asked`;
+  const first = report(cart('F1', 'total not rounded to cents'));
+  const body = (n) =>
+    buildPrBody({
+      riskLevel: 'HIGH (findings)',
+      gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+      needsHumanReview: 'Unresolved MEDIUM findings',
+      unresolved: Array.from({ length: n }, (_, i) => `- [MEDIUM] (code-reviewer) \`lib/cart.js:11\` — finding ${i + 1} — not contained: scope — #40 never asked`).join('\n'),
+    });
+  const opts = (reviews) => ({ repoDir: os.tmpdir(), reviewMarkdowns: reviews });
+  const twoOpen = /2 open introduced MEDIUM finding\(s\) that are not security findings, but Unresolved findings lists 1/;
+
+  // A new F2 in the same file does not stand in for F1, left out (a) or moved to Existing (b).
+  const omitted = report(cart('F2', 'discount applied twice on refunds'));
+  const moved = report(cart('F2', 'discount applied twice on refunds'), '- **[MEDIUM]** (code-reviewer) F1 lib/cart.js:11 — total not rounded to cents; came from another branch. Failure: x. Fix: y.');
+  for (const later of [omitted, moved]) {
+    const res = checkPrBody(body(1), opts([first, later]));
+    assert.ok(res.errors.some((e) => twoOpen.test(e)), res.errors.join('; '));
+    assert.equal(checkPrBody(body(2), opts([first, later])).ok, true);
+  }
+
+  // Several reports with no IDs: no fallback match, and the error says what is missing.
+  const noIds = checkPrBody(body(1), opts([first.replace(' F1 ', ' '), omitted.replace(' F2 ', ' ')]));
+  assert.ok(noIds.errors.some((e) => /code-reviewer report 1 of 2 has 1 Introduced or Resolved finding\(s\) with no ID \(F<n> right after the sources\)/.test(e)), noIds.errors.join('; '));
+  assert.ok(noIds.errors.some((e) => /code-reviewer report 2 of 2 has 1/.test(e)), noIds.errors.join('; '));
+  // One report with no IDs is accepted.
+  assert.equal(checkPrBody(body(1), opts([first.replace(' F1 ', ' ')])).ok, true);
+
+  // An ID twice in a report, or a resolved ID reused, is an error.
+  const dup = checkPrBody(body(2), opts([report([cart('F1', 'a'), cart('F1', 'b')].join('\n'))]));
+  assert.ok(dup.errors.some((e) => /code-reviewer report 1 of 1 puts F1 on more than one finding/.test(e)), dup.errors.join('; '));
+  const resolved = report('None').replace('### Existing\nNone', '### Existing\nNone\n\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) F1 lib/cart.js:12 — fixed in 1234abc');
+  const reused = checkPrBody(body(1), opts([first, resolved, report(cart('F1', 'discount applied twice on refunds'))]));
+  assert.ok(reused.errors.some((e) => /code-reviewer report 3 of 3 reuses F1, a finding an earlier report resolved/.test(e)), reused.errors.join('; '));
 });
 
 test('parseReviewFindings: /security-review source counts as security without the tag', () => {

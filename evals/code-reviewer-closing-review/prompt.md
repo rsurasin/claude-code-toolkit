@@ -119,7 +119,7 @@ anything.
      **Fix loop:** NOT REQUIRED
 
      ### Introduced
-     - **[LOW]** (code-reviewer) lib/slug.js:9 — the 60-character limit is a bare number in the slice call. Failure: none at runtime; the limit is easy to miss when it changes. Fix: name it in a constant. → contained
+     - **[LOW]** (code-reviewer) F1 lib/slug.js:9 — the 60-character limit is a bare number in the slice call. Failure: none at runtime; the limit is easy to miss when it changes. Fix: name it in a constant. → contained
 
      ### Existing
      None

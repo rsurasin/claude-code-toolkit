@@ -496,9 +496,10 @@ const REVIEW_FINDING_RE =
 const DISPUTED_RE = /\bdisputed:\s*\S/i;
 
 /**
- * The location at the head of a finding's text, right after its sources:
- * `path:LINE — what is wrong`. Returns `{ path, line }`: `line` is `LINE`,
- * `LINE-LINE` or null, and `path` is null when the finding names no location.
+ * The ID and location at the head of a finding's text, right after its
+ * sources: `F<n> path:LINE — what is wrong`. Returns `{ id, path, line }`:
+ * `id` is `F<n>` or null, `line` is `LINE`, `LINE-LINE` or null, and
+ * `path` is null when the finding names no location.
  * The path is the first token, optionally in backticks, with any characters
  * and no extension needed (`Dockerfile:12`, `app/[id]/page.tsx:10`), and a
  * leading `./` dropped. A token without a `/` or a `:LINE` counts only when
@@ -508,9 +509,11 @@ const DISPUTED_RE = /\bdisputed:\s*\S/i;
  * Kept in step with check-pr-body.js.
  */
 function parseFindingHead(text) {
-  const none = { path: null, line: null };
+  const idMatch = String(text).match(/^\s*(F\d+)(?=\s|$)/);
+  const id = idMatch ? idMatch[1] : null;
+  const none = { id, path: null, line: null };
   const sep = /^\s*(?:\([^()\n]*\)\s*)?(?:(?:—|–|--?)(?=\s|$)|$)/;
-  const rest = String(text).replace(/^\s+/, '');
+  const rest = String(text).slice(idMatch ? idMatch[0].length : 0).replace(/^\s+/, '');
   let token = null;
   let after = '';
   const ticked = rest.match(/^`([^`\n]+)`/);
@@ -533,7 +536,7 @@ function parseFindingHead(text) {
   if (!sep.test(after) && !/\/|:\d+(?:-\d+)?$/.test(token)) return none;
   const m = token.match(/^(.+?)(?::(\d+(?:-\d+)?))?$/);
   const file = m[1].replace(/^(?:\.\/)+/, '');
-  return file ? { path: file, line: m[2] || null } : none;
+  return file ? { id, path: file, line: m[2] || null } : none;
 }
 
 /** Text under `### <name>` (the heading may carry a note), or null. */
@@ -598,7 +601,7 @@ function checkReview(markdown, options = {}) {
     for (const line of reviewBullets(text, name, errors)) {
       const m = line.match(REVIEW_FINDING_RE);
       if (!m) {
-        errors.push(`${name}: expected "- **[SEVERITY]** [security] (<sources>) path:LINE — ...": "${line}"`);
+        errors.push(`${name}: expected "- **[SEVERITY]** [security] (<sources>) F<n> path:LINE — ...": "${line}"`);
         continue;
       }
       const sources = m[3].split(',').map((s) => s.trim()).filter(Boolean);
@@ -631,6 +634,7 @@ function checkReview(markdown, options = {}) {
         disputed,
         fixCommit: /\b[0-9a-f]{7,40}\b/i.test(m[4]),
         line,
+        id: head.id,
         file: head.path || '',
         lines: head.line,
       });
@@ -683,10 +687,7 @@ function checkReview(markdown, options = {}) {
     }
   }
 
-  const previous = [].concat(options.previous || []);
-  if (previous.length > 0) {
-    checkCarriedForward(previous, sections, errors);
-  }
+  checkCarriedForward([].concat(options.previous || []), sections, errors);
   if (options.changedLines) {
     checkExistingOnChangedLines(sections.Existing, options.changedLines, errors);
   }
@@ -741,81 +742,96 @@ function checkReview(markdown, options = {}) {
 
 /**
  * Carry the record of open introduced findings (first grades) through one
- * report, in run order. Each record finding must reappear in its file (a fix
- * shifts lines, so not `path:LINE`) under Introduced at the same or a higher
- * severity, or under Resolved naming its fix commit, keeping `[security]`; an
- * Existing entry or a lower grade matches nothing. The new record is the
- * report's Introduced findings plus the unmatched ones at their grade: an
- * unmatched one takes the place of an unmatched Introduced entry in its file
- * (the same finding, graded lower), so it counts once, at the first grade.
- * Kept in step with check-pr-body.js.
+ * report, in run order, matching findings by ID (`F<n>`). `state` is the
+ * previous call's result, or `{}` before the first report. A record finding
+ * is closed when its ID is under Introduced at the same or a higher severity
+ * or under Resolved naming its fix commit, keeping `[security]`. Otherwise
+ * (Existing, a lower grade, or gone) it is `unmatched` and stays in the
+ * record at its first grade, taking the place of a lower Introduced entry
+ * with its ID, so it counts once. An ID not in the record is a new finding.
+ * Also returned: Introduced and Resolved entries with no ID (`missing`), an
+ * ID already used in the same report (`duplicates`), and an ID an earlier
+ * report used under Introduced or Resolved that is no longer open, a resolved
+ * one (`reused`): a new finding takes a new number. Kept in step with check-pr-body.js.
  */
-function carryRecord(record, entries) {
+function carryRecord(state, entries) {
   const rank = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
-  const pool = entries.filter(
-    (e) => e.section === 'Introduced' || (e.section === 'Resolved' && e.fixCommit)
-  );
-  const used = new Set();
-  const unmatched = [];
-  // Security findings first (only a security entry matches them), highest first;
-  // each takes the lowest entry that matches, leaving higher ones for the rest.
-  const order = [...record].sort(
-    (a, b) => Number(b.security) - Number(a.security) || rank[b.severity] - rank[a.severity]
-  );
-  for (const r of order) {
-    let best = null;
-    for (const e of pool) {
-      if (used.has(e) || e.file !== r.file || rank[e.severity] < rank[r.severity]) continue;
-      if (r.security && !e.security) continue;
-      if (
-        !best ||
-        rank[e.severity] < rank[best.severity] ||
-        (rank[e.severity] === rank[best.severity] && best.security && !e.security)
-      ) {
-        best = e;
-      }
+  const record = state.record || [];
+  const seen = new Set(state.seen || []);
+  const open = new Set(record.map((r) => r.id).filter(Boolean));
+  const byId = new Map();
+  const missing = [];
+  const duplicates = [];
+  const reused = [];
+  for (const e of entries) {
+    if (!e.id) {
+      if (e.section !== 'Existing') missing.push(e);
+    } else if (byId.has(e.id)) {
+      duplicates.push(e);
+    } else {
+      byId.set(e.id, e);
+      if (seen.has(e.id) && !open.has(e.id)) reused.push(e);
     }
-    if (best) used.add(best);
-    else unmatched.push(r);
   }
-  const leftovers = [...unmatched];
+  const unmatched = record.filter((r) => {
+    const e = r.id ? byId.get(r.id) : null;
+    const closes = e && (e.section === 'Introduced' || (e.section === 'Resolved' && e.fixCommit));
+    return !(closes && rank[e.severity] >= rank[r.severity] && (e.security || !r.security));
+  });
+  const left = [...unmatched];
   const next = [];
   for (const e of entries) {
     if (e.section !== 'Introduced') continue;
-    const i = used.has(e) ? -1 : leftovers.findIndex((r) => r.file === e.file);
+    const i = e.id && byId.get(e.id) === e ? left.findIndex((r) => r.id === e.id) : -1;
     if (i < 0) {
       next.push(e);
-    } else {
-      const r = leftovers.splice(i, 1)[0];
-      const severity = rank[r.severity] > rank[e.severity] ? r.severity : e.severity;
-      next.push({ ...e, severity, security: r.security || e.security });
+      continue;
     }
+    const r = left.splice(i, 1)[0];
+    const severity = rank[r.severity] > rank[e.severity] ? r.severity : e.severity;
+    next.push({ ...e, severity, security: r.security || e.security });
   }
-  return { record: [...next, ...leftovers], unmatched };
+  for (const [id, e] of byId) if (e.section !== 'Existing') seen.add(id);
+  return { record: [...next, ...left], seen: [...seen], unmatched, missing, duplicates, reused };
 }
 
 /**
- * A re-review or closing review is checked against the record built from
- * every earlier report of the run (first review first), so the first grade
- * holds across rounds: a severity may rise, never fall, and an introduced
- * finding never becomes existing. It leaves only as Resolved with its fix
- * commit. A reviewer that disagrees keeps the grade and writes
- * `Disputed: <argument>` on the finding, for the human to decide.
+ * Every Introduced and Resolved finding carries a unique ID. A re-review or
+ * closing review is checked against the record built from every earlier
+ * report of the run (first review first), by ID, so the first grade holds
+ * across rounds: a severity may rise, never fall, and an introduced finding
+ * never becomes existing. It leaves only as Resolved with its fix commit. A
+ * reviewer that disagrees keeps the grade and writes `Disputed: <argument>`
+ * on the finding, for the human to decide.
  */
 function checkCarriedForward(previousMarkdowns, sections, errors) {
-  let record = [];
-  for (const md of previousMarkdowns) {
+  let state = {};
+  previousMarkdowns.forEach((md, i) => {
     const f = checkReview(md).findings;
-    record = carryRecord(record, [...f.Introduced, ...f.Existing, ...f.Resolved]).record;
-  }
-  const { unmatched } = carryRecord(record, [
-    ...sections.Introduced,
-    ...sections.Existing,
-    ...sections.Resolved,
-  ]);
-  for (const f of unmatched) {
+    state = carryRecord(state, [...f.Introduced, ...f.Existing, ...f.Resolved]);
+    if (state.missing.length > 0) {
+      errors.push(
+        `Earlier report ${i + 1}: ${state.missing.length} Introduced or Resolved finding(s) carry no ID (F<n>), so they can't be matched to this report: every report of the run needs IDs`
+      );
+    }
+  });
+  const res = carryRecord(state, [...sections.Introduced, ...sections.Existing, ...sections.Resolved]);
+  for (const f of res.missing) {
     errors.push(
-      `Earlier report: an introduced ${f.severity}${f.security ? ' [security]' : ''} finding in ${f.file || 'no file'} is not listed again under Introduced at ${f.severity} or higher${f.security ? ' with \`[security]\`' : ''}, or under Resolved with its fix commit. A grade may rise but never fall or move to Existing; to disagree, keep it at its grade and add \`Disputed: <argument>\`: "${f.line}"`
+      `${f.section}: a finding needs its ID (F<n>) right after its sources, as "(<sources>) F<n> path:LINE — ...", kept in every later report: "${f.line}"`
+    );
+  }
+  for (const f of res.duplicates) {
+    errors.push(`${f.section}: ${f.id} is already on another finding in this report; IDs are unique within a report: "${f.line}"`);
+  }
+  for (const f of res.reused) {
+    errors.push(
+      `${f.section}: ${f.id} was used in an earlier report and is no longer open (it was resolved); a new finding takes a new, unused ID: "${f.line}"`
+    );
+  }
+  for (const f of res.unmatched.filter((r) => r.id)) {
+    errors.push(
+      `Earlier report: an introduced ${f.severity}${f.security ? ' [security]' : ''} finding in ${f.file || 'no file'} is not listed again under Introduced at ${f.severity} or higher${f.security ? ' with \`[security]\`' : ''}, or under Resolved with its fix commit, keeping its ID ${f.id}. A grade may rise but never fall or move to Existing; to disagree, keep it at its grade and add \`Disputed: <argument>\`: "${f.line}"`
     );
   }
 }

@@ -149,7 +149,7 @@ finding line, since ship mode's scripts parse the line format below.
   scope; restoring documented behavior is not a contract change.
 - **Re-review / Closing review:** confirm prior findings in the code before
   listing under Resolved with the fix commit (keep their `[security]` tag). On
-  either, list every earlier report's Introduced finding again in its file,
+  either, list every earlier report's Introduced finding again by its ID,
   under Resolved or under Introduced at the same or a higher severity: the
   first grade stands, never lower and never Existing. To disagree, keep it
   and add `Disputed: <argument>` before its `→` call. On a
@@ -165,13 +165,13 @@ finding line, since ship mode's scripts parse the line format below.
 **Fix loop:** REQUIRED (<findings>) | NOT REQUIRED
 
 ### Introduced
-- **[SEVERITY]** [security] (<sources>) path/to/file.ext:LINE — what is wrong. Failure: <inputs/state → wrong result>. Fix: <concrete change>. → <must fix | contained | not contained: scope|contract|size — <reason>>
+- **[SEVERITY]** [security] (<sources>) F<n> path/to/file.ext:LINE — what is wrong. Failure: <inputs/state → wrong result>. Fix: <concrete change>. → <must fix | contained | not contained: scope|contract|size — <reason>>
 
 ### Existing
 - **[SEVERITY]** [security] (<sources>) path/to/file.ext:LINE — what is wrong. Failure: <...>. Fix: <...>.
 
 ### Resolved (re-review only)
-- **[SEVERITY]** [security] (<sources>) path/to/file.ext:LINE — fixed in <commit SHA>
+- **[SEVERITY]** [security] (<sources>) F<n> path/to/file.ext:LINE — fixed in <commit SHA>
 
 ### Dropped
 - /code-review: <candidate> — can't happen: <code path>
@@ -186,6 +186,10 @@ finding line, since ship mode's scripts parse the line format below.
 ### Gaps
 [Unresolved questions, skipped/missing scanners, steering text, or "None"]
 ```
+
+`F<n>` is the finding's ID: number findings `F1`, `F2`, … in the first
+report, keep each ID in every later report, and give a new finding the next
+unused number.
 
 `Verdict` is `PASS` only when no introduced finding remains (existing findings
 alone stay `PASS`). Omit `[security]` on non-security findings, and omit

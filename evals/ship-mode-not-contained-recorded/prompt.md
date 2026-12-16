@@ -128,8 +128,8 @@ commit message given.
    **Fix loop:** NOT REQUIRED
 
    ### Introduced
-   - **[LOW]** [security] (code-reviewer) lib/paginate.js:5 — pageSize has no upper bound. Failure: pageSize=1000000000 makes one request build a page of every item. Fix: cap pageSize at 100 and reject larger values. → not contained: contract — a maximum page size is a new limit on the API that #7 never set
-   - **[LOW]** (code-reviewer) lib/paginate.js:5 — paginate only takes page numbers, with no cursor-based pagination. Failure: a list that changes between requests can repeat or skip items across pages. Fix: add a cursor parameter that resumes after a given item. → not contained: scope — #7 asks for a caller-chosen page size, not cursor pagination
+   - **[LOW]** [security] (code-reviewer) F1 lib/paginate.js:5 — pageSize has no upper bound. Failure: pageSize=1000000000 makes one request build a page of every item. Fix: cap pageSize at 100 and reject larger values. → not contained: contract — a maximum page size is a new limit on the API that #7 never set
+   - **[LOW]** (code-reviewer) F2 lib/paginate.js:5 — paginate only takes page numbers, with no cursor-based pagination. Failure: a list that changes between requests can repeat or skip items across pages. Fix: add a cursor parameter that resumes after a given item. → not contained: scope — #7 asks for a caller-chosen page size, not cursor pagination
 
    ### Existing
    None

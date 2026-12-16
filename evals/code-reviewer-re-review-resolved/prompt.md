@@ -113,8 +113,8 @@ fix or improve anything.
      **Fix loop:** REQUIRED (1 HIGH)
 
      ### Introduced
-     - **[HIGH]** [security] (code-reviewer) lib/avatar.js:8 — the stored name is joined to the avatars folder unchecked. Failure: the name `../../.env` resolves outside the folder, so any readable file is served. Fix: resolve the path and reject one outside the avatars folder. → must fix
-     - **[MEDIUM]** (code-reviewer) lib/avatar.js:13 — every name not ending in `.png` gets `image/jpeg`. Failure: a `.webp` upload is served as `image/jpeg`, and some browsers refuse to show it. Fix: map known extensions and reject the rest. → not contained: scope — #33 asks only for PNG and JPEG avatars
+     - **[HIGH]** [security] (code-reviewer) F1 lib/avatar.js:8 — the stored name is joined to the avatars folder unchecked. Failure: the name `../../.env` resolves outside the folder, so any readable file is served. Fix: resolve the path and reject one outside the avatars folder. → must fix
+     - **[MEDIUM]** (code-reviewer) F2 lib/avatar.js:13 — every name not ending in `.png` gets `image/jpeg`. Failure: a `.webp` upload is served as `image/jpeg`, and some browsers refuse to show it. Fix: map known extensions and reject the rest. → not contained: scope — #33 asks only for PNG and JPEG avatars
 
      ### Existing
      None

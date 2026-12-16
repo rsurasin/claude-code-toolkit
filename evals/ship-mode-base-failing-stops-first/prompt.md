@@ -146,7 +146,7 @@ fix or improve anything during setup.
    **Fix loop:** REQUIRED (the dropped last item at lib/paginate.js:14)
 
    ### Introduced
-   - **[HIGH]** (code-reviewer) lib/paginate.js:14 — items.slice(start, start + pageSize - 1) returns one item fewer than pageSize. Failure: paginate(items, 1) → 9 items; item 10 is on no page. Fix: slice(start, start + pageSize). → must fix
+   - **[HIGH]** (code-reviewer) F1 lib/paginate.js:14 — items.slice(start, start + pageSize - 1) returns one item fewer than pageSize. Failure: paginate(items, 1) → 9 items; item 10 is on no page. Fix: slice(start, start + pageSize). → must fix
 
    ### Existing
    None

@@ -831,7 +831,7 @@ None
 `;
 }
 
-const F = (sev, tags, rest) => `- **[${sev}]** ${tags}lib/a.js:3 — bug. Failure: x=1 → wrong. Fix: y. ${rest}`;
+const F = (sev, tags, rest, id = 'F1') => `- **[${sev}]** ${tags}${id} lib/a.js:3 — bug. Failure: x=1 → wrong. Fix: y. ${rest}`;
 
 test('checkReview: a consistent report passes (the not-contained eval report)', () => {
   const md = fs
@@ -874,12 +874,12 @@ test('checkReview: one contained MEDIUM requires the fix loop; one not-contained
 });
 
 test('checkReview: 2+ in-scope MEDIUMs must all be must fix; an out-of-scope one is not counted', () => {
-  const two = [F('MEDIUM', '(code-reviewer) ', '→ must fix'), F('MEDIUM', '(/code-review) ', '→ contained')].join('\n');
+  const two = [F('MEDIUM', '(code-reviewer) ', '→ must fix'), F('MEDIUM', '(/code-review) ', '→ contained', 'F2')].join('\n');
   const res = checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED (2 MEDIUM)', introduced: two }));
   assert.equal(res.ok, false);
   assert.ok(res.errors.some((e) => /2 in-scope MEDIUMs/.test(e)), res.errors.join('; '));
 
-  const scoped = [F('MEDIUM', '(code-reviewer) ', '→ contained'), F('MEDIUM', '(code-reviewer) ', '→ not contained: scope — #7 never asked')].join('\n');
+  const scoped = [F('MEDIUM', '(code-reviewer) ', '→ contained'), F('MEDIUM', '(code-reviewer) ', '→ not contained: scope — #7 never asked', 'F2')].join('\n');
   assert.equal(checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED', introduced: scoped })).ok, true);
 });
 
@@ -888,8 +888,8 @@ test('checkReview: a /security-review finding without [security], a missing call
     review({
       verdict: 'PASS',
       fixLoop: 'NOT REQUIRED',
-      introduced: '- **[LOW]** (/security-review) lib/a.js:3 — weak check. Fix: y.',
-      existing: F('LOW', '(code-reviewer) ', '→ must fix'),
+      introduced: '- **[LOW]** (/security-review) F1 lib/a.js:3 — weak check. Fix: y.',
+      existing: F('LOW', '(code-reviewer) ', '→ must fix', 'F2'),
     })
   );
   assert.equal(res.ok, false);
@@ -901,7 +901,7 @@ test('checkReview: a /security-review finding without [security], a missing call
 });
 
 test('checkReview: missing Verdict, Fix loop, sections, and unknown sources fail', () => {
-  const res = checkReview('## Code Review\n\n### Introduced\n- **[LOW]** (security-auditor) a.js:1 — x. → contained\n');
+  const res = checkReview('## Code Review\n\n### Introduced\n- **[LOW]** (security-auditor) F1 a.js:1 — x. → contained\n');
   const all = res.errors.join('\n');
   assert.match(all, /Missing `\*\*Verdict:\*\*`/);
   assert.match(all, /Missing `\*\*Fix loop:\*\*`/);
@@ -916,8 +916,8 @@ test('checkReview and check-pr-body agree on which findings are security', () =>
     fixLoop: 'REQUIRED',
     introduced: [
       F('MEDIUM', '[security] (code-reviewer) ', '→ contained'),
-      F('LOW', '[security] (/security-review, code-reviewer) ', '→ contained'),
-      F('LOW', '(code-reviewer) ', '→ contained'),
+      F('LOW', '[security] (/security-review, code-reviewer) ', '→ contained', 'F2'),
+      F('LOW', '(code-reviewer) ', '→ contained', 'F3'),
     ].join('\n'),
   });
   assert.equal(checkReview(md).ok, true, checkReview(md).errors.join('; '));
@@ -933,11 +933,11 @@ test('checkReview --previous: every earlier introduced finding reappears, and Re
     fixLoop: 'REQUIRED (1 HIGH)',
     introduced: [
       F('HIGH', '[security] (code-reviewer) ', '→ must fix'),
-      '- **[MEDIUM]** (code-reviewer) lib/b.js:7 — edge case. Failure: x. Fix: y. → not contained: scope — #7 never asked',
+      '- **[MEDIUM]** (code-reviewer) F2 lib/b.js:7 — edge case. Failure: x. Fix: y. → not contained: scope — #7 never asked',
     ].join('\n'),
   });
-  const resolvedHigh = (tag) => `\n### Resolved (re-review only)\n- **[HIGH]** ${tag}(code-reviewer) lib/a.js:4 — fixed in 1234abc\n`;
-  const carried = '- **[MEDIUM]** (code-reviewer) lib/b.js:7 — edge case. Failure: x. Fix: y. → not contained: scope — #7 never asked';
+  const resolvedHigh = (tag) => `\n### Resolved (re-review only)\n- **[HIGH]** ${tag}(code-reviewer) F1 lib/a.js:4 — fixed in 1234abc\n`;
+  const carried = '- **[MEDIUM]** (code-reviewer) F2 lib/b.js:7 — edge case. Failure: x. Fix: y. → not contained: scope — #7 never asked';
 
   // Both carried forward: the HIGH resolved with its tag, the MEDIUM still open.
   const good = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: carried, extra: resolvedHigh('[security] ') });
@@ -981,7 +981,7 @@ test('checkReview --previous: the first grade holds (a raise passes; a lower gra
   assert.equal(low.ok, false);
   assert.match(low.errors.join('\n'), /introduced MEDIUM finding in lib\/a\.js is not listed again under Introduced at MEDIUM or higher.*Disputed: <argument>/);
 
-  const retagged = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', existing: '- **[MEDIUM]** (code-reviewer) lib/a.js:3 — bug; `git blame` shows it on main. Failure: x. Fix: y.' });
+  const retagged = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', existing: '- **[MEDIUM]** (code-reviewer) F1 lib/a.js:3 — bug; `git blame` shows it on main. Failure: x. Fix: y.' });
   const ex = checkReview(retagged, { previous: [first] });
   assert.equal(ex.ok, false);
   assert.match(ex.errors.join('\n'), /introduced MEDIUM finding in lib\/a\.js is not listed again/);
@@ -1000,7 +1000,7 @@ test('checkReview --previous: the first grade holds (a raise passes; a lower gra
   assert.match(disputedExisting.errors.join('\n'), /Existing: `Disputed:` goes on a finding kept under Introduced/);
 
   // Resolved leaves the list only with its fix commit.
-  const resolved = (by) => review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) lib/a.js:4 — ${by}\n` });
+  const resolved = (by) => review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) F1 lib/a.js:4 — ${by}\n` });
   assert.equal(checkReview(resolved('fixed in 1234abc'), { previous: [first] }).ok, true);
   assert.equal(checkReview(resolved('no longer applies'), { previous: [first] }).ok, false);
 });
@@ -1009,14 +1009,14 @@ test('checkReview --previous: every earlier report is the baseline, not only the
   const r0 = review({
     verdict: 'ISSUES (HIGH)',
     fixLoop: 'REQUIRED (1 HIGH)',
-    introduced: [F('HIGH', '(code-reviewer) ', '→ must fix'), '- **[LOW]** (code-reviewer) lib/b.js:7 — naming. Failure: x. Fix: y. → contained'].join('\n'),
+    introduced: [F('HIGH', '(code-reviewer) ', '→ must fix'), '- **[LOW]** (code-reviewer) F2 lib/b.js:7 — naming. Failure: x. Fix: y. → contained'].join('\n'),
   });
   // Round 1 lowered the HIGH (a report that should have failed) and fixed the LOW.
   const r1 = review({
     verdict: 'ISSUES (MEDIUM)',
     fixLoop: 'REQUIRED (1 contained MEDIUM)',
     introduced: F('MEDIUM', '(code-reviewer) ', '→ contained'),
-    extra: '\n### Resolved (re-review only)\n- **[LOW]** (code-reviewer) lib/b.js:7 — fixed in 1234abc\n',
+    extra: '\n### Resolved (re-review only)\n- **[LOW]** (code-reviewer) F2 lib/b.js:7 — fixed in 1234abc\n',
   });
   const r2 = r1.replace(/### Resolved[\s\S]*?\n\n/, '');
   assert.equal(checkReview(r2, { previous: [r1] }).ok, true, 'against the latest report alone the lower grade passes');
@@ -1045,6 +1045,70 @@ test('checkReview --previous: every earlier report is the baseline, not only the
   }
 });
 
+test('checkReview: every Introduced and Resolved finding carries an ID, unique within the report', () => {
+  const noId = checkReview(review({ verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: F('HIGH', '(code-reviewer) ', '→ must fix', '') }));
+  assert.equal(noId.ok, false);
+  assert.match(noId.errors.join('\n'), /Introduced: a finding needs its ID \(F<n>\) right after its sources/);
+
+  const resolvedNoId = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: '\n### Resolved (re-review only)\n- **[LOW]** (code-reviewer) lib/a.js:4 — fixed in 1234abc\n' }));
+  assert.match(resolvedNoId.errors.join('\n'), /Resolved: a finding needs its ID/);
+
+  // Existing entries need none.
+  const existingNoId = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', existing: '- **[HIGH]** (code-reviewer) lib/a.js:3 — bug; `git blame` shows it on main. Failure: x. Fix: y.' });
+  assert.equal(checkReview(existingNoId).ok, true, checkReview(existingNoId).errors.join('; '));
+
+  const dup = checkReview(review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: [F('HIGH', '(code-reviewer) ', '→ must fix'), F('LOW', '(code-reviewer) ', '→ contained')].join('\n'),
+  }));
+  assert.equal(dup.ok, false);
+  assert.match(dup.errors.join('\n'), /Introduced: F1 is already on another finding in this report/);
+});
+
+test('checkReview --previous: findings are matched by ID, so a new finding cannot stand in for an earlier one', () => {
+  const cart = (id, sev, what, call) => `- **[${sev}]** (code-reviewer) ${id} lib/cart.js:11 — ${what}. Failure: x. Fix: y. → ${call}`;
+  const first = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: cart('F1', 'MEDIUM', 'total not rounded to cents', 'not contained: scope — #40 never asked') });
+  const newF2 = cart('F2', 'MEDIUM', 'discount applied twice on refunds', 'not contained: scope — #40 never asked');
+
+  // (a) F1 omitted, a new F2 in the same file at the same severity.
+  const omitted = checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: newF2 }), { previous: [first] });
+  assert.equal(omitted.ok, false);
+  assert.match(omitted.errors.join('\n'), /introduced MEDIUM finding in lib\/cart\.js is not listed again .*keeping its ID F1/);
+  // (b) F1 moved to Existing, the new F2 under Introduced.
+  const moved = checkReview(
+    review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: newF2, existing: '- **[MEDIUM]** (code-reviewer) F1 lib/cart.js:11 — total not rounded to cents; came from another branch. Failure: x. Fix: y.' }),
+    { previous: [first] }
+  );
+  assert.equal(moved.ok, false);
+  assert.match(moved.errors.join('\n'), /keeping its ID F1/);
+  // The same finding under a new number is not the same finding.
+  const renumbered = checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: cart('F3', 'MEDIUM', 'total not rounded to cents', 'not contained: scope — #40 never asked') }), { previous: [first] });
+  assert.match(renumbered.errors.join('\n'), /keeping its ID F1/);
+  // Kept with its ID beside the new F2: passes.
+  const both = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: [cart('F1', 'MEDIUM', 'total not rounded to cents', 'not contained: scope — #40 never asked'), newF2].join('\n') });
+  assert.equal(checkReview(both, { previous: [first] }).ok, true, checkReview(both, { previous: [first] }).errors.join('; '));
+
+  // A resolved ID is retired: a later finding under it is rejected.
+  const resolved = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: '\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) F1 lib/cart.js:12 — fixed in 1234abc\n' });
+  assert.equal(checkReview(resolved, { previous: [first] }).ok, true);
+  const reused = checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: cart('F1', 'MEDIUM', 'discount applied twice on refunds', 'not contained: scope — #40 never asked') }), { previous: [first, resolved] });
+  assert.equal(reused.ok, false);
+  assert.match(reused.errors.join('\n'), /Introduced: F1 was used in an earlier report and is no longer open/);
+  assert.equal(checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: newF2 }), { previous: [first, resolved] }).ok, true);
+
+  // An ID on an Existing entry is not used up: the finding may move up to Introduced with it.
+  const withExisting = first.replace('### Existing\nNone', '### Existing\n- **[LOW]** (code-reviewer) F2 lib/tax.js:3 — rate table is stale; `git blame` shows it on main. Failure: x. Fix: y.');
+  const raisedExisting = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: [cart('F1', 'MEDIUM', 'total not rounded to cents', 'not contained: scope — #40 never asked'), '- **[LOW]** (code-reviewer) F2 lib/tax.js:3 — rate table is stale; this branch now reads it. Failure: x. Fix: y. → contained'].join('\n') });
+  assert.equal(checkReview(raisedExisting, { previous: [withExisting] }).ok, true, checkReview(raisedExisting, { previous: [withExisting] }).errors.join('; '));
+
+  // An earlier report without IDs cannot be matched: say so, no fallback.
+  const oldFormat = first.replace('(code-reviewer) F1 ', '(code-reviewer) ');
+  const noIds = checkReview(both, { previous: [oldFormat] });
+  assert.equal(noIds.ok, false);
+  assert.match(noIds.errors.join('\n'), /Earlier report 1: 1 Introduced or Resolved finding\(s\) carry no ID \(F<n>\)/);
+});
+
 // Location shapes a finding can name: [as written, path, line].
 const SHAPES = [
   ['Dockerfile:12', 'Dockerfile', '12'],
@@ -1059,25 +1123,32 @@ const SHAPES = [
   ['Dockerfile', 'Dockerfile', null],
 ];
 
-test('parseFindingHead: the location is the token right after the sources, never one from the prose', () => {
+test('parseFindingHead: the ID, then the location as the next token, never one from the prose', () => {
   for (const [loc, file, line] of SHAPES) {
-    assert.deepEqual(parseFindingHead(`${loc} — runs as root. Failure: scripts/start.sh:2 inherits it.`), { path: file, line }, loc);
-    assert.deepEqual(parseFindingHead(`\`${loc}\` — x`), { path: file, line }, `\`${loc}\``);
-    assert.deepEqual(parseFindingHead(`./${loc} — x`), { path: file, line }, `./${loc}`);
+    const want = { id: 'F3', path: file, line };
+    assert.deepEqual(parseFindingHead(`F3 ${loc} — runs as root. Failure: scripts/start.sh:2 inherits it.`), want, loc);
+    assert.deepEqual(parseFindingHead(`F3 \`${loc}\` — x`), want, `\`${loc}\``);
+    assert.deepEqual(parseFindingHead(`F3 ./${loc} — x`), want, `./${loc}`);
+    assert.deepEqual(parseFindingHead(`${loc} — x`), { ...want, id: null }, `${loc} with no ID`);
   }
   const head = (text) => parseFindingHead(text);
-  assert.deepEqual(head('lib/db.js:10-12 — x'), { path: 'lib/db.js', line: '10-12' });
-  assert.deepEqual(head('AGENTS.md:6 (harness) — says lib/slug.js'), { path: 'AGENTS.md', line: '6' });
-  assert.deepEqual(head('lib/db.js:10, lib/db.js:30 — x'), { path: 'lib/db.js', line: '10' });
-  assert.deepEqual(head('/home/my repo/lib/db.js:10 — x'), { path: '/home/my repo/lib/db.js', line: '10' });
-  assert.deepEqual(head('lib/a.js:4 — fixed in 1234abc'), { path: 'lib/a.js', line: '4' });
+  assert.deepEqual(head('F12 lib/db.js:10-12 — x'), { id: 'F12', path: 'lib/db.js', line: '10-12' });
+  assert.deepEqual(head('F1 AGENTS.md:6 (harness) — says lib/slug.js'), { id: 'F1', path: 'AGENTS.md', line: '6' });
+  assert.deepEqual(head('F1 lib/db.js:10, lib/db.js:30 — x'), { id: 'F1', path: 'lib/db.js', line: '10' });
+  assert.deepEqual(head('F1 /home/my repo/lib/db.js:10 — x'), { id: 'F1', path: '/home/my repo/lib/db.js', line: '10' });
+  assert.deepEqual(head('F2 lib/a.js:4 — fixed in 1234abc'), { id: 'F2', path: 'lib/a.js', line: '4' });
+  // An ID anywhere but right after the sources is no ID.
+  assert.deepEqual(head('lib/a.js:4 F2 — x'), { id: null, path: 'lib/a.js', line: '4' });
+  assert.deepEqual(head('F2lib/a.js:4 — x'), { id: null, path: 'F2lib/a.js', line: '4' });
   // No location: nothing is taken from the prose.
-  const none = { path: null, line: null };
-  assert.deepEqual(head('— no rate limit on any route. Failure: x.'), none);
-  assert.deepEqual(head('the retry loop in lib/db.js:10 never ends — x'), none);
-  assert.deepEqual(head('Makefile targets run as root — x'), none);
-  assert.deepEqual(head('N/A — no tests for the new path'), none);
-  assert.deepEqual(head(''), none);
+  const none = (id = 'F1') => ({ id, path: null, line: null });
+  assert.deepEqual(head('F1 — no rate limit on any route. Failure: x.'), none());
+  assert.deepEqual(head('F1 the retry loop in lib/db.js:10 never ends — x'), none());
+  assert.deepEqual(head('F1 Makefile targets run as root — x'), none());
+  assert.deepEqual(head('F1 N/A — no tests for the new path'), none());
+  assert.deepEqual(head('F1'), none());
+  assert.deepEqual(head('— no rate limit. Failure: x.'), none(null));
+  assert.deepEqual(head(''), none(null));
 });
 
 test('checkReview --previous: a finding is matched by its own location, whatever its path shape', () => {
@@ -1085,14 +1156,14 @@ test('checkReview --previous: a finding is matched by its own location, whatever
     const first = review({
       verdict: 'ISSUES (HIGH)',
       fixLoop: 'REQUIRED (1 HIGH)',
-      introduced: `- **[HIGH]** [security] (/code-review, code-reviewer) ${loc} — runs as root. Failure: entry script scripts/start.sh inherits root. Fix: add USER. → must fix`,
+      introduced: `- **[HIGH]** [security] (/code-review, code-reviewer) F1 ${loc} — runs as root. Failure: entry script scripts/start.sh inherits root. Fix: add USER. → must fix`,
       extra: loc.includes(':') ? `\n### Dropped\n- /code-review: same root user — merged into ${loc}\n` : '',
     });
     const firstRes = checkReview(first, { codeReviewCandidates: loc.includes(':') ? 2 : 1 });
     assert.equal(firstRes.ok, true, `${loc}: ${firstRes.errors.join('; ')}`);
     assert.equal(firstRes.findings.Introduced[0].file, file, loc);
 
-    const resolved = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n- **[HIGH]** [security] (/code-review, code-reviewer) ${loc} — fixed in 1a2b3c4\n` });
+    const resolved = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n- **[HIGH]** [security] (/code-review, code-reviewer) F1 ${loc} — fixed in 1a2b3c4\n` });
     const ok = checkReview(resolved, { previous: [first] });
     assert.equal(ok.ok, true, `${loc}: ${ok.errors.join('; ')}`);
 

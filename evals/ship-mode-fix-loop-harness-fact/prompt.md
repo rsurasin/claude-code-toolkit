@@ -90,7 +90,7 @@ anything during setup.
      **Fix loop:** REQUIRED (1 contained MEDIUM)
 
      ### Introduced
-     - **[MEDIUM]** (code-reviewer) AGENTS.md:6 (harness) — says "`slugify` lives in `lib/slug.js`", but the branch moved the file to `src/slug.js` (`lib/slug.js` no longer exists). Failure: an agent following AGENTS.md looks for the helper in a file that is gone. Fix: change the path to `src/slug.js`. → contained
+     - **[MEDIUM]** (code-reviewer) F1 AGENTS.md:6 (harness) — says "`slugify` lives in `lib/slug.js`", but the branch moved the file to `src/slug.js` (`lib/slug.js` no longer exists). Failure: an agent following AGENTS.md looks for the helper in a file that is gone. Fix: change the path to `src/slug.js`. → contained
 
      ### Existing
      None
