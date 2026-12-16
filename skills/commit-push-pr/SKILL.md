@@ -189,6 +189,12 @@ Fast path: no review agents, no built-in review skills, no PR.
        without `[BLOCKED]`); **unattended** pushes and opens a `--draft` PR
        titled `[BLOCKED] <title>` (never mark ready). Never proceed for the
        user, lower a severity, or make a one-way-door fix.
+     - A branch whose own purpose is a one-way door (a migration, a breaking
+       change, a major dependency upgrade) is not a stop and nothing to ask
+       about, attended or not: the author decided it before the run. Open the
+       PR as usual at risk HIGH or above, with the `needs-human-review` label
+       and the door, with what makes it one, on `Needs human review`. Only a
+       one-way door a fix would add is held back.
      - Anywhere else this skill or `release-mode.md` says to ask or confirm,
        **unattended** never asks: it makes no change it would have asked about
        (a release point from a tag is used), puts the question on `Decisions
