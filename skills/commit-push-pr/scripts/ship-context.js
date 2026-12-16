@@ -599,7 +599,12 @@ function reviewBullets(text, name, errors) {
     // severity always starts a finding, since a report may be indented
     // as a whole and the section's first line has lost its indent.
     if (bullets.length > 0 && indent > margin && !/^(?:-|\*)\s+\*\*\[/.test(trimmed)) {
-      bullets[bullets.length - 1] += ` ${trimmed}`;
+      // A nested bullet that opens with a severity in another form or with
+      // a finding ID is a finding written in the wrong place or format,
+      // not a detail: joining it would hide it under the one above.
+      if (/^(?:-|\*)\s+[*_`[(]*(?:(?:CRITICAL|HIGH|MEDIUM|LOW)\b|F\d+[\]*_`)]*(?:[\s:]|$))/.test(trimmed)) {
+        errors.push(`${name}: a nested bullet opens with a severity or a finding ID; a finding starts its own bullet as "- **[SEVERITY]** ...", and a detail must not open with one: "${trimmed}"`);
+      } else bullets[bullets.length - 1] += ` ${trimmed}`;
     } else if (/^(?:-|\*)\s+/.test(trimmed)) {
       bullets.push(trimmed);
       margin = indent;

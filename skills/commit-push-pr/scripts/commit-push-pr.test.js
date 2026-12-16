@@ -1385,6 +1385,15 @@ test('checkReview: indented sub-bullets under a finding are part of it', () => {
     introduced: `${F('HIGH', '(code-reviewer) ', '→ must fix')}\n- a second entry with no severity`,
   }));
   assert.equal(margin.ok, false);
+  // A nested bullet that is a finding in the wrong format is rejected, not swallowed.
+  for (const nested of ['  - **HIGH** [security] F2 lib/b.js:2 — SQL built from request input. → contained', '  - [MEDIUM] (code-reviewer) F2 lib/b.js:1 — y. → contained', '  - HIGH: lib/c.js:9 drops the auth check → contained', '  - F2 lib/b.js:2 — another bug → contained']) {
+    const res = checkReview(review({ verdict: 'ISSUES (LOW)', fixLoop: 'NOT REQUIRED', introduced: `${F('LOW', '(code-reviewer) ', '→ contained')}\n${nested}` }));
+    assert.equal(res.ok, false, nested);
+    assert.match(res.errors.join('\n'), /a nested bullet opens with a severity or a finding ID/, nested);
+  }
+  // A detail that merely mentions a severity word or another finding passes.
+  const detail = checkReview(review({ verdict: 'ISSUES (LOW)', fixLoop: 'NOT REQUIRED', introduced: '- **[LOW]** (code-reviewer) F1 lib/a.js:3 — bug. Failure: x. Fix: y.\n  - Low traffic paths are not affected, unlike F9.\n  - High-volume callers hit it first.\n  - → contained' }));
+  assert.equal(detail.ok, true, detail.errors.join('; '));
   // In a section indented as a whole, each bullet is still its own finding.
   const two = `   ${F('HIGH', '(code-reviewer) ', '→ must fix')}\n   ${F('LOW', '(code-reviewer) ', '', 'F2')}\n     - a detail of the second\n     → contained`;
   const indented = checkReview(review({ verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: two }));
