@@ -190,4 +190,5 @@ finding line, since ship mode's scripts parse the line format below.
 `Verdict` is `PASS` only when no introduced finding remains (existing findings
 alone stay `PASS`). Omit `[security]` on non-security findings, and omit
 `→ ...` calls on standalone (non-ship) reviews. Write every location
-repo-relative (`src/api.py:6`), never as an absolute path.
+repo-relative (`src/api.py:6`), never as an absolute path. The report ends
+at `### Gaps`: no list of files read after it.
