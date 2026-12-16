@@ -922,12 +922,21 @@ function parseReviewFindings(reviewMarkdown, repoDir) {
     const next = /^#{1,3}\s+/m.exec(after);
     const text = next ? after.slice(0, next.index) : after;
     const bullets = [];
+    let margin = 0; // indent of the bullet that opened the current finding
     for (const raw of text.split(/\r?\n/)) {
       const trimmed = raw.trim();
       if (!trimmed) continue;
-      if (/^(?:-|\*)\s+/.test(trimmed)) bullets.push(trimmed);
-      else if (/^\s+/.test(raw) && bullets.length > 0) {
+      const indent = raw.length - raw.trimStart().length;
+      // A line indented deeper than its finding's bullet is part of the
+      // finding, a nested list of details included, unless it opens with a
+      // severity. Kept in step with reviewBullets in ship-context.js, so
+      // both scripts read the same text (fix commit, `Disputed:`, a
+      // reverted SHA) for a finding.
+      if (bullets.length > 0 && indent > margin && !/^(?:-|\*)\s+\*\*\[/.test(trimmed)) {
         bullets[bullets.length - 1] += ` ${trimmed}`;
+      } else if (/^(?:-|\*)\s+/.test(trimmed)) {
+        bullets.push(trimmed);
+        margin = indent;
       }
     }
     for (const line of bullets) {

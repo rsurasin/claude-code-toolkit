@@ -1340,6 +1340,29 @@ test('checkReview: the Verdict may carry emphasis, punctuation and a note', () =
   assert.equal(issues('PASS').ok, false);
 });
 
+test('sub-bullets: review-check and check-pr-body read the same text for a finding', () => {
+  const { parseReviewFindings, checkPrBody } = require(path.join(__dirname, '..', '..', 'pr-description', 'scripts', 'check-pr-body'));
+  const first = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED (F1)', introduced: `${F('MEDIUM', '(code-reviewer) ', '→ contained')}\n${F('LOW', '(code-reviewer) ', '→ contained', 'F2')}` });
+  const second = review({
+    verdict: 'ISSUES (LOW)',
+    fixLoop: 'NOT REQUIRED',
+    introduced: '- **[LOW]** (code-reviewer) F2 lib/a.js:3 — bug. Failure: x. Fix: y.\n  - Disputed: the caller already checks this.\n  - → contained',
+    extra: '\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) F1 lib/a.js:3 — the guard is back\n  - fixed in 1234abc\n',
+  });
+  const res = checkReview(second, { previous: [first] });
+  assert.equal(res.ok, true, res.errors.join('; '));
+  assert.equal(res.disputed, 1);
+  const parsed = parseReviewFindings(second);
+  assert.deepEqual(parsed.map((f) => [f.section, f.id, f.disputed]), [['Introduced', 'F2', true], ['Resolved', 'F1', false]]);
+  assert.match(parsed[1].text, /fixed in 1234abc/);
+  // The body check sees F1 as resolved: only the LOW is owed.
+  const body = checkPrBody('x', { repoDir: os.tmpdir(), reviewMarkdowns: [first, second] });
+  assert.ok(!body.errors.some((e) => /open introduced MEDIUM/.test(e)), body.errors.join('; '));
+  // Bullets indented as a group under their heading are still one finding each.
+  const indented = second.split('\n').map((l) => (/^(?:- |  - )/.test(l) ? `   ${l}` : l)).join('\n');
+  assert.deepEqual(parseReviewFindings(indented).map((f) => f.id), ['F2', 'F1']);
+});
+
 test('checkReview: indented sub-bullets under a finding are part of it', () => {
   const nested = [
     '- **[LOW]** (code-reviewer) F2 lib/b.js:7 — fixed in 1234abc. The new test covers it:',
