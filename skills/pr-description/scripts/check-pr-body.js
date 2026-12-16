@@ -961,7 +961,7 @@ function parseReviewFindings(reviewMarkdown, repoDir) {
  */
 function mentionsLocation(text, loc) {
   const escaped = loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![A-Za-z0-9_./-])${escaped}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`).test(text);
+  return new RegExp(`(?<![A-Za-z0-9_./-])(?:\\./)?${escaped}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`).test(text);
 }
 
 /** Whether `text` names one of `shas` (a 7+ hex digit SHA, short or long). */

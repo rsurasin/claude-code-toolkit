@@ -2070,6 +2070,14 @@ test('checkPrBody --review-file: a location written with ./ is matched without i
   const leaky = two.replace('## Testing', 'Fixes lib/db.js:10.\n\n## Testing');
   const res = checkPrBody(leaky, { repoDir: os.tmpdir(), reviewMarkdowns: [dotted] });
   assert.ok(res.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res.errors.join('; '));
+  // The body may write the ./ too, whichever way the report wrote it.
+  for (const report of [dotted, DB_REVIEW]) {
+    const dotBody = checkPrBody(two.replace('## Testing', 'Fixes ./lib/db.js:10.\n\n## Testing'), { repoDir: os.tmpdir(), reviewMarkdowns: [report] });
+    assert.ok(dotBody.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), dotBody.errors.join('; '));
+  }
+  // Another file that only ends in the same path is not a match.
+  const other = checkPrBody(two.replace('## Testing', 'Fixes ../lib/db.js:10 and vendor/lib/db.js:10.\n\n## Testing'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW] });
+  assert.ok(!other.errors.some((e) => /names the file:line/.test(e)), other.errors.join('; '));
 });
 
 // Location shapes a finding can name: [as written, path, line].
