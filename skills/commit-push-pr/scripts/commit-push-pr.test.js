@@ -1463,7 +1463,7 @@ test('getChangedLines: a diff.interHunkContext setting does not change the resul
 });
 
 test('checkReview: an empty section may read _None_, **None** or "No findings"', () => {
-  for (const none of ['_None_', '*None*', '**None**', 'None.', '- None', 'No findings.', 'No existing findings in this range.']) {
+  for (const none of ['_None_', '*None*', '**None**', 'None.', '- None', 'No findings.', 'No new findings.', '**No findings**']) {
     const res = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: none, existing: none }));
     assert.equal(res.ok, true, `${none}: ${res.errors.join('; ')}`);
   }
@@ -1473,6 +1473,13 @@ test('checkReview: an empty section may read _None_, **None** or "No findings"',
   );
   assert.equal(hidden.ok, false);
   assert.match(hidden.errors.join('\n'), /opens with "None" but lists entries after it/);
+  // A bullet that merely starts with "No" and mentions findings is not an empty section.
+  for (const line of ['- No rate limit on /login, so brute-force findings apply → must fix', '- No test covers the findings parser (HIGH, lib/b.js:2) → must fix']) {
+    assert.equal(checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: line })).ok, false, line);
+  }
+  // A finding written without its dash after "No findings." is still reported.
+  const dashless = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: `No findings.\n${F('HIGH', '(code-reviewer) ', '→ must fix').slice(2)}` }));
+  assert.equal(dashless.ok, false);
   // A word that only starts with "none" is not an empty section.
   assert.equal(checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: 'Nonexistent guard' })).ok, false);
 });
