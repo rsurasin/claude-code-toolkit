@@ -4,14 +4,14 @@ description: >
   Critically review an implementation plan in a fresh-context subagent before
   execution. Acts as a skeptical staff engineer checking edge cases,
   architecture, ordering, one-way doors, and testing, returning a
-  LOW/MEDIUM/HIGH/CRITICAL risk level matching pr-description.
+  LOW/MEDIUM/HIGH/CRITICAL risk level (pr-description's levels, adapted for
+  plans). Use when the user asks, right after Plan Mode produces a plan, or
+  proactively before executing a non-trivial or one-way-door plan.
 ---
 
 # Review Plan — Staff Engineer Critique
 
-Critique a plan before execution while changing course is cheap — when the user
-asks (`/review-plan`), right after Plan Mode, or proactively before non-trivial
-or one-way-door plans.
+Critique a plan before execution, while changing course is cheap.
 
 ## Independent Subagent Dispatch
 
