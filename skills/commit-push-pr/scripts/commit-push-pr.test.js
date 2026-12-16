@@ -1390,3 +1390,57 @@ test('ship-context CLI review-check: exit 0 on a clean report, 1 on a mismatch, 
   }
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('parseChangedLines: context lines in a fused hunk are skipped, not read as changes', () => {
+  const diff = [
+    'diff --git a/a.txt b/a.txt',
+    '--- a/a.txt',
+    '+++ b/a.txt',
+    '@@ -5,4 +5,4 @@',
+    '-five',
+    '+FIVE',
+    ' six',
+    ' seven',
+    '-eight',
+    '+EIGHT',
+    'diff --git a/b.txt b/b.txt',
+    '--- a/b.txt',
+    '+++ b/b.txt',
+    '@@ -3 +3 @@',
+    '-three',
+    '+THREE',
+  ].join('\n');
+  const changed = parseChangedLines(diff);
+  assert.deepEqual(changed.get('a.txt'), [[5, 5], [8, 8]]);
+  assert.deepEqual(changed.get('b.txt'), [[3, 3]]);
+});
+
+test('getChangedLines: a diff.interHunkContext setting does not change the result', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-ihc-'));
+  const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+  try {
+    git(['init', '-q', '-b', 'main']);
+    git(['config', 'user.email', 't@example.com']);
+    git(['config', 'user.name', 't']);
+    const lines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
+    fs.writeFileSync(path.join(tmp, 'a.txt'), lines.join('\n') + '\n');
+    fs.writeFileSync(path.join(tmp, 'b.txt'), lines.join('\n') + '\n');
+    git(['add', '.']);
+    git(['commit', '-qm', 'base']);
+    git(['checkout', '-qb', 'feat']);
+    const a = [...lines];
+    a[4] = 'FIVE';
+    a[7] = 'EIGHT';
+    const b = [...lines];
+    b[2] = 'THREE';
+    fs.writeFileSync(path.join(tmp, 'a.txt'), a.join('\n') + '\n');
+    fs.writeFileSync(path.join(tmp, 'b.txt'), b.join('\n') + '\n');
+    git(['commit', '-qam', 'change']);
+    git(['config', 'diff.interHunkContext', '3']);
+    const changed = getChangedLines(tmp, 'main');
+    assert.deepEqual(changed.get('a.txt'), [[5, 5], [8, 8]]);
+    assert.deepEqual(changed.get('b.txt'), [[3, 3]]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

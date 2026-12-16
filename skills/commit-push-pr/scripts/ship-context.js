@@ -862,16 +862,35 @@ function checkCarriedForward(previousMarkdowns, sections, errors) {
 }
 
 /**
- * Changed line ranges per file in the new side of `git diff -U0` output:
+ * Changed line ranges per file in the new side of unified `git diff` output:
  * Map<path, [[start, end], ...]>. A pure deletion changes no line there.
+ * Context lines are counted and skipped, so output wider than `-U0` (a
+ * user's `diff.interHunkContext` fuses nearby hunks) reads the same.
  */
 function parseChangedLines(diffOutput) {
   const changed = new Map();
   let file = null;
-  let left = 0; // content lines still to read in the current hunk
+  let oldLeft = 0; // old-side lines still to read in the current hunk
+  let newLeft = 0; // new-side lines still to read
+  let at = 0; // new-side number of the next line
   for (const line of String(diffOutput).split('\n')) {
-    if (left > 0) {
-      if (line[0] === '+' || line[0] === '-') left--;
+    if (oldLeft > 0 || newLeft > 0) {
+      if (line[0] === '-') {
+        oldLeft--;
+      } else if (line[0] === '+') {
+        newLeft--;
+        if (file) {
+          const ranges = changed.get(file);
+          const last = ranges[ranges.length - 1];
+          if (last && last[1] === at - 1) last[1] = at;
+          else ranges.push([at, at]);
+        }
+        at++;
+      } else if (line[0] === ' ' || line === '') {
+        oldLeft--;
+        newLeft--;
+        at++;
+      }
       continue;
     }
     if (line.startsWith('+++ ')) {
@@ -882,11 +901,9 @@ function parseChangedLines(diffOutput) {
     }
     const hunk = line.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (hunk) {
-      const removed = hunk[1] === undefined ? 1 : Number(hunk[1]);
-      const start = Number(hunk[2]);
-      const count = hunk[3] === undefined ? 1 : Number(hunk[3]);
-      left = removed + count;
-      if (file && count > 0) changed.get(file).push([start, start + count - 1]);
+      oldLeft = hunk[1] === undefined ? 1 : Number(hunk[1]);
+      newLeft = hunk[3] === undefined ? 1 : Number(hunk[3]);
+      at = Number(hunk[2]);
     }
   }
   return changed;
@@ -898,7 +915,7 @@ function getChangedLines(repoDir, baseBranch, headRef = 'HEAD') {
   const out = execFileSync(
     'git',
     [
-      '-c', 'core.quotePath=false', 'diff', '-U0', '-M', '--src-prefix=a/', '--dst-prefix=b/',
+      '-c', 'core.quotePath=false', 'diff', '-U0', '--inter-hunk-context=0', '-M', '--src-prefix=a/', '--dst-prefix=b/',
       '--no-color', '--no-ext-diff', '--end-of-options', `${baseBranch}...${headRef}`,
     ],
     { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 }
