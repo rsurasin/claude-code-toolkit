@@ -223,6 +223,7 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
     shipContext.extractNeedsHumanReview.toString(),
     prBody.extractNeedsHumanReview.toString()
   );
+  assert.equal(shipContext.carryRecord.toString(), prBody.carryRecord.toString());
 });
 
 test('ship-context: treats requirements.txt and CMakeLists.txt as code and handles nested/renamed harness files from subdir', () => {
@@ -945,8 +946,8 @@ test('checkReview --previous: every earlier introduced finding reappears, and Re
   const res = checkReview(bad, { previous });
   assert.equal(res.ok, false);
   const all = res.errors.join('\n');
-  assert.match(all, /1 introduced MEDIUM finding\(s\) in lib\/b\.js, but this report lists 0/);
-  assert.match(all, /1 introduced HIGH security finding\(s\) in lib\/a\.js, but this report lists 0 with `\[security\]`/);
+  assert.match(all, /introduced MEDIUM finding in lib\/b\.js is not listed again/);
+  assert.match(all, /introduced HIGH \[security\] finding in lib\/a\.js is not listed again under Introduced at HIGH or higher with `\[security\]`/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-prev-'));
   fs.writeFileSync(path.join(dir, 'prev.md'), previous);
@@ -964,6 +965,80 @@ test('checkReview --previous: every earlier introduced finding reappears, and Re
     console.error = err;
   }
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('checkReview --previous: the first grade holds (a raise passes; a lower grade or Existing fails)', () => {
+  const first = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED (1 contained MEDIUM)', introduced: F('MEDIUM', '(code-reviewer) ', '→ contained') });
+  const raised = review({ verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: F('HIGH', '(code-reviewer) ', '→ must fix') });
+  assert.equal(checkReview(raised, { previous: [first] }).ok, true, checkReview(raised, { previous: [first] }).errors.join('; '));
+
+  const lowered = review({ verdict: 'ISSUES (LOW)', fixLoop: 'NOT REQUIRED', introduced: F('LOW', '(code-reviewer) ', '→ not contained: scope — #7 never asked') });
+  const low = checkReview(lowered, { previous: [first] });
+  assert.equal(low.ok, false);
+  assert.match(low.errors.join('\n'), /introduced MEDIUM finding in lib\/a\.js is not listed again under Introduced at MEDIUM or higher.*Disputed: <argument>/);
+
+  const retagged = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', existing: '- **[MEDIUM]** (code-reviewer) lib/a.js:3 — bug; `git blame` shows it on main. Failure: x. Fix: y.' });
+  const ex = checkReview(retagged, { previous: [first] });
+  assert.equal(ex.ok, false);
+  assert.match(ex.errors.join('\n'), /introduced MEDIUM finding in lib\/a\.js is not listed again/);
+
+  // The dispute form: kept under Introduced at its grade, with the argument.
+  const disputed = review({
+    verdict: 'ISSUES (MEDIUM)',
+    fixLoop: 'REQUIRED (1 contained MEDIUM)',
+    introduced: F('MEDIUM', '(code-reviewer) ', 'Disputed: the author says this line came from another branch; git blame shows it in this branch. → contained'),
+  });
+  const d = checkReview(disputed, { previous: [first] });
+  assert.equal(d.ok, true, d.errors.join('; '));
+  assert.equal(d.disputed, 1);
+  // Disputed under Existing is no dispute: the grade moved.
+  const disputedExisting = checkReview(retagged.replace('Fix: y.', 'Fix: y. Disputed: came from main.'), { previous: [first] });
+  assert.match(disputedExisting.errors.join('\n'), /Existing: `Disputed:` goes on a finding kept under Introduced/);
+
+  // Resolved leaves the list only with its fix commit.
+  const resolved = (by) => review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) lib/a.js:4 — ${by}\n` });
+  assert.equal(checkReview(resolved('fixed in 1234abc'), { previous: [first] }).ok, true);
+  assert.equal(checkReview(resolved('no longer applies'), { previous: [first] }).ok, false);
+});
+
+test('checkReview --previous: every earlier report is the baseline, not only the latest', () => {
+  const r0 = review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: [F('HIGH', '(code-reviewer) ', '→ must fix'), '- **[LOW]** (code-reviewer) lib/b.js:7 — naming. Failure: x. Fix: y. → contained'].join('\n'),
+  });
+  // Round 1 lowered the HIGH (a report that should have failed) and fixed the LOW.
+  const r1 = review({
+    verdict: 'ISSUES (MEDIUM)',
+    fixLoop: 'REQUIRED (1 contained MEDIUM)',
+    introduced: F('MEDIUM', '(code-reviewer) ', '→ contained'),
+    extra: '\n### Resolved (re-review only)\n- **[LOW]** (code-reviewer) lib/b.js:7 — fixed in 1234abc\n',
+  });
+  const r2 = r1.replace(/### Resolved[\s\S]*?\n\n/, '');
+  assert.equal(checkReview(r2, { previous: [r1] }).ok, true, 'against the latest report alone the lower grade passes');
+  const res = checkReview(r2, { previous: [r0, r1] });
+  assert.equal(res.ok, false);
+  assert.match(res.errors.join('\n'), /introduced HIGH finding in lib\/a\.js/);
+  assert.doesNotMatch(res.errors.join('\n'), /lib\/b\.js/, 'a finding resolved in an earlier round is off the record');
+
+  const r2ok = review({ verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: F('HIGH', '(code-reviewer) ', '→ must fix') });
+  assert.equal(checkReview(r2ok, { previous: [r0, r1] }).ok, true, checkReview(r2ok, { previous: [r0, r1] }).errors.join('; '));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-rounds-'));
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    for (const [name, md] of Object.entries({ r0, r1, r2, r2ok })) fs.writeFileSync(path.join(dir, `${name}.md`), md);
+    const prev = ['--previous', path.join(dir, 'r0.md'), '--previous', path.join(dir, 'r1.md')];
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r2.md'), ...prev]), 1);
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r2ok.md'), ...prev]), 0);
+  } finally {
+    console.log = log;
+    console.error = err;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('checkReview --code-review-candidates: every candidate is a finding or a drop with an allowed reason', () => {

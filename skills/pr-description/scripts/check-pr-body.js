@@ -895,6 +895,7 @@ function parseReviewFindings(reviewMarkdown, repoDir) {
         severity: m[1],
         isSecurity: Boolean(m[2]) || sources.some((s) => SECURITY_SOURCES.has(s)),
         location,
+        disputed: /\bdisputed:\s*\S/i.test(m[4]),
         text: m[4],
       });
     }
@@ -924,38 +925,94 @@ function namesCommit(text, shas) {
 }
 
 /**
- * Count the open introduced findings per severity, security ones
- * (`security: true`) or the rest, walking the reports in run order (first
- * review, re-reviews, closing review). A fix round shifts line numbers, so
- * findings are matched by severity and file, not `path:LINE`. Per severity
- * and file, each report first closes as many open findings as it lists
- * entries of the same kind under Resolved or Existing (a re-review that
- * re-tags a finding existing takes it out of the introduced list), then
- * raises the open count to the entries it lists under Introduced (a re-review
- * lists every finding still open, so its count replaces, never adds to, the
- * earlier one). A Resolved entry without `[security]` closes no security
- * finding, and a security one closes no other finding. An entry that names a
+ * Carry the record of open introduced findings (first grades) through one
+ * report, in run order. Each record finding must reappear in its file (a fix
+ * shifts lines, so not `path:LINE`) under Introduced at the same or a higher
+ * severity, or under Resolved naming its fix commit, keeping `[security]`; an
+ * Existing entry or a lower grade matches nothing. The new record is the
+ * report's Introduced findings plus the unmatched ones at their grade: an
+ * unmatched one takes the place of an unmatched Introduced entry in its file
+ * (the same finding, graded lower), so it counts once, at the first grade.
+ * Kept in step with check-pr-body.js.
+ */
+function carryRecord(record, entries) {
+  const rank = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+  const pool = entries.filter(
+    (e) => e.section === 'Introduced' || (e.section === 'Resolved' && e.fixCommit)
+  );
+  const used = new Set();
+  const unmatched = [];
+  // Security findings first (only a security entry matches them), highest first;
+  // each takes the lowest entry that matches, leaving higher ones for the rest.
+  const order = [...record].sort(
+    (a, b) => Number(b.security) - Number(a.security) || rank[b.severity] - rank[a.severity]
+  );
+  for (const r of order) {
+    let best = null;
+    for (const e of pool) {
+      if (used.has(e) || e.file !== r.file || rank[e.severity] < rank[r.severity]) continue;
+      if (r.security && !e.security) continue;
+      if (
+        !best ||
+        rank[e.severity] < rank[best.severity] ||
+        (rank[e.severity] === rank[best.severity] && best.security && !e.security)
+      ) {
+        best = e;
+      }
+    }
+    if (best) used.add(best);
+    else unmatched.push(r);
+  }
+  const leftovers = [...unmatched];
+  const next = [];
+  for (const e of entries) {
+    if (e.section !== 'Introduced') continue;
+    const i = used.has(e) ? -1 : leftovers.findIndex((r) => r.file === e.file);
+    if (i < 0) {
+      next.push(e);
+    } else {
+      const r = leftovers.splice(i, 1)[0];
+      const severity = rank[r.severity] > rank[e.severity] ? r.severity : e.severity;
+      next.push({ ...e, severity, security: r.security || e.security });
+    }
+  }
+  return { record: [...next, ...leftovers], unmatched };
+}
+
+/**
+ * The open introduced findings after the run's reports, walked in run order
+ * (first review, re-reviews, closing review) with carryRecord: a finding's
+ * first grade holds until a report lists it under Resolved with its fix
+ * commit. A later Existing entry or a lower grade does not close it. A
+ * security finding with no location is left out. An entry that names a
  * reverted commit (`reverted`: SHAs of cleanup commits ship mode took back
  * after the closing review) is skipped: the revert removed the defect that
  * commit introduced, and reopened the finding it was fixing.
  */
-function countOpen(reviewMarkdowns, repoDir, { security, reverted = [] }) {
-  const open = new Map(); // `${severity}|${file}` -> open count
+function openFindings(reviewMarkdowns, repoDir, reverted = []) {
+  let record = [];
   for (const review of reviewMarkdowns) {
-    const introduced = new Map();
-    const closed = new Map();
-    for (const f of parseReviewFindings(review, repoDir)) {
-      if (f.isSecurity !== security || (security && !f.location)) continue;
-      if (namesCommit(f.text, reverted)) continue;
-      const key = `${f.severity}|${f.location ? f.location.split(':')[0] : ''}`;
-      if (f.section === 'Introduced') introduced.set(key, (introduced.get(key) || 0) + 1);
-      else closed.set(key, (closed.get(key) || 0) + 1);
-    }
-    for (const [key, n] of closed) open.set(key, Math.max(0, (open.get(key) || 0) - n));
-    for (const [key, n] of introduced) open.set(key, Math.max(open.get(key) || 0, n));
+    const entries = parseReviewFindings(review, repoDir)
+      .filter((f) => !(f.isSecurity && !f.location) && !namesCommit(f.text, reverted))
+      .map((f) => ({
+        section: f.section,
+        severity: f.severity,
+        security: f.isSecurity,
+        file: f.location ? f.location.split(':')[0] : '',
+        fixCommit: /\b[0-9a-f]{7,40}\b/i.test(f.text),
+        disputed: f.disputed,
+      }));
+    record = carryRecord(record, entries).record;
   }
+  return record;
+}
+
+/** Open introduced findings per severity, security ones or the rest (openFindings). */
+function countOpen(reviewMarkdowns, repoDir, { security, reverted = [] }) {
   const want = Object.fromEntries(Object.keys(SEVERITY_RANK).map((s) => [s, 0]));
-  for (const [key, n] of open) want[key.split('|')[0]] += n;
+  for (const f of openFindings(reviewMarkdowns, repoDir, reverted)) {
+    if (f.security === security) want[f.severity] += 1;
+  }
   return want;
 }
 
@@ -1008,6 +1065,14 @@ function checkReviewSecurity(markdown, reviewMarkdowns, context, errors) {
 
   if (context.unres.isNotReviewed) return;
   const reverted = context.revertedCommits || [];
+  if (
+    openFindings(reviewMarkdowns, context.repoDir, reverted).some((f) => f.disputed) &&
+    !/\bdisputed\b/i.test(context.nhrText || '')
+  ) {
+    errors.push(
+      'code-reviewer disputes the grade of an open introduced finding: say so on Needs human review ("disputed"), with its argument beside the Unresolved entry (a security one in the ship report only)'
+    );
+  }
   const want = countOpen(reviewMarkdowns, context.repoDir, { security: true, reverted });
   const wantOther = countOpen(reviewMarkdowns, context.repoDir, { security: false, reverted });
   for (const severity of Object.keys(SEVERITY_RANK)) {
@@ -1756,6 +1821,7 @@ module.exports = {
   extractNeedsHumanReview,
   parseAndCheckUnresolved,
   parseReviewFindings,
+  carryRecord,
   checkPrBody,
   main,
 };

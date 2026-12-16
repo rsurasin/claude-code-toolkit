@@ -148,9 +148,11 @@ finding line, since ship mode's scripts parse the line format below.
   contained on contract. A missing security control in added code is in
   scope; restoring documented behavior is not a contract change.
 - **Re-review / Closing review:** confirm prior findings in the code before
-  listing under Resolved (keep their `[security]` tag). On either, list every
-  finding of the previous report's Introduced again, at the same severity and
-  file, under Introduced, Existing, or Resolved. On a
+  listing under Resolved with the fix commit (keep their `[security]` tag). On
+  either, list every earlier report's Introduced finding again in its file,
+  under Resolved or under Introduced at the same or a higher severity: the
+  first grade stands, never lower and never Existing. To disagree, keep it
+  and add `Disputed: <argument>` before its `→` call. On a
   closing review of cleanup commits only, name the SHA of the cleanup commit
   introducing any defect in that finding, so ship mode can revert it.
 

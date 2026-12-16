@@ -351,7 +351,8 @@ shows its source, not the page).
    `code-reviewer` agent; on pure docs-only diffs, `code-reviewer` and repo
    Tests still run while inapplicable gates record `N/A — docs-only diff`
    without raising risk). `code-reviewer` grades findings cold, merges built-in
-   reports, and separates introduced vs existing findings; introduced findings
+   reports, and separates introduced vs existing findings (a re-review may
+   raise a finding's first grade, never lower it); introduced findings
    are fixed in at most 2 fix rounds + 1 LOW cleanup pass + 1 closing review.
    Hard stops (test already failing on base, `code-reviewer` failing twice, or
    after 2 rounds a branch-broken test or introduced CRITICAL/HIGH still open)

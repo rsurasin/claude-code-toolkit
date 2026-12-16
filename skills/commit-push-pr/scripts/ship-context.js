@@ -496,6 +496,8 @@ const REVIEW_FINDING_RE =
 const REVIEW_FILE_RE =
   /((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+|[A-Za-z0-9_-]+\.[A-Za-z0-9]+(?=:\d))/;
 
+const DISPUTED_RE = /\bdisputed:\s*\S/i;
+
 /** Text under `### <name>` (the heading may carry a note), or null. */
 function reviewSection(markdown, name) {
   const heading = new RegExp(`^###\\s+${name}\\b[^\\n]*$`, 'm').exec(markdown);
@@ -577,12 +579,19 @@ function checkReview(markdown, options = {}) {
       if (name === 'Existing' && /(?:→|->)\s*(?:must fix|contained|not contained)\b/i.test(m[4])) {
         errors.push(`Existing: an existing finding carries no \`→\` call: "${line}"`);
       }
+      const disputed = DISPUTED_RE.test(m[4]);
+      if (disputed && name !== 'Introduced') {
+        errors.push(`${name}: \`Disputed:\` goes on a finding kept under Introduced at its grade: "${line}"`);
+      }
       const file = m[4].match(REVIEW_FILE_RE);
       sections[name].push({
+        section: name,
         severity: m[1],
         security: Boolean(m[2]),
         sources,
         call,
+        disputed,
+        fixCommit: /\b[0-9a-f]{7,40}\b/i.test(m[4]),
         line,
         file: file ? file[1].replace(/^(?:\.\/)+/, '') : '',
       });
@@ -635,8 +644,9 @@ function checkReview(markdown, options = {}) {
     }
   }
 
-  if (options.previous) {
-    checkCarriedForward(options.previous, sections, errors);
+  const previous = [].concat(options.previous || []);
+  if (previous.length > 0) {
+    checkCarriedForward(previous, sections, errors);
   }
 
   // A Dropped entry is a drop with one of the two reasons code-reviewer
@@ -681,43 +691,90 @@ function checkReview(markdown, options = {}) {
     introduced: introduced.length,
     existing: sections.Existing.length,
     resolved: sections.Resolved.length,
+    disputed: introduced.filter((f) => f.disputed).length,
     findings: sections,
     errors,
   };
 }
 
 /**
- * A re-review or closing review must list every finding the previous report
- * listed under Introduced again, under Introduced, Existing or Resolved, at
- * the same severity and file (a fix shifts lines, so not `path:LINE`), and
- * keep `[security]` on each security one, so check-pr-body.js counts it
- * open or closed instead of the finding dropping out of the PR.
+ * Carry the record of open introduced findings (first grades) through one
+ * report, in run order. Each record finding must reappear in its file (a fix
+ * shifts lines, so not `path:LINE`) under Introduced at the same or a higher
+ * severity, or under Resolved naming its fix commit, keeping `[security]`; an
+ * Existing entry or a lower grade matches nothing. The new record is the
+ * report's Introduced findings plus the unmatched ones at their grade: an
+ * unmatched one takes the place of an unmatched Introduced entry in its file
+ * (the same finding, graded lower), so it counts once, at the first grade.
+ * Kept in step with check-pr-body.js.
  */
-function checkCarriedForward(previousMarkdown, sections, errors) {
-  const prev = checkReview(previousMarkdown).findings.Introduced;
-  const now = [...sections.Introduced, ...sections.Existing, ...sections.Resolved];
-  const count = (list, sev, file, security) =>
-    list.filter((f) => f.severity === sev && f.file === file && (!security || f.security)).length;
-  const seen = new Set();
-  for (const f of prev) {
-    const key = `${f.severity}|${f.file}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const where = f.file || 'no file';
-    const want = count(prev, f.severity, f.file, false);
-    const have = count(now, f.severity, f.file, false);
-    if (have < want) {
-      errors.push(
-        `Previous report: ${want} introduced ${f.severity} finding(s) in ${where}, but this report lists ${have} under Introduced, Existing or Resolved (list every earlier finding again): "${f.line}"`
-      );
+function carryRecord(record, entries) {
+  const rank = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+  const pool = entries.filter(
+    (e) => e.section === 'Introduced' || (e.section === 'Resolved' && e.fixCommit)
+  );
+  const used = new Set();
+  const unmatched = [];
+  // Security findings first (only a security entry matches them), highest first;
+  // each takes the lowest entry that matches, leaving higher ones for the rest.
+  const order = [...record].sort(
+    (a, b) => Number(b.security) - Number(a.security) || rank[b.severity] - rank[a.severity]
+  );
+  for (const r of order) {
+    let best = null;
+    for (const e of pool) {
+      if (used.has(e) || e.file !== r.file || rank[e.severity] < rank[r.severity]) continue;
+      if (r.security && !e.security) continue;
+      if (
+        !best ||
+        rank[e.severity] < rank[best.severity] ||
+        (rank[e.severity] === rank[best.severity] && best.security && !e.security)
+      ) {
+        best = e;
+      }
     }
-    const wantSec = count(prev, f.severity, f.file, true);
-    const haveSec = count(now, f.severity, f.file, true);
-    if (wantSec > 0 && have >= want && haveSec < wantSec) {
-      errors.push(
-        `Previous report: ${wantSec} introduced ${f.severity} security finding(s) in ${where}, but this report lists ${haveSec} with \`[security]\` (keep the tag, also under Resolved): "${f.line}"`
-      );
+    if (best) used.add(best);
+    else unmatched.push(r);
+  }
+  const leftovers = [...unmatched];
+  const next = [];
+  for (const e of entries) {
+    if (e.section !== 'Introduced') continue;
+    const i = used.has(e) ? -1 : leftovers.findIndex((r) => r.file === e.file);
+    if (i < 0) {
+      next.push(e);
+    } else {
+      const r = leftovers.splice(i, 1)[0];
+      const severity = rank[r.severity] > rank[e.severity] ? r.severity : e.severity;
+      next.push({ ...e, severity, security: r.security || e.security });
     }
+  }
+  return { record: [...next, ...leftovers], unmatched };
+}
+
+/**
+ * A re-review or closing review is checked against the record built from
+ * every earlier report of the run (first review first), so the first grade
+ * holds across rounds: a severity may rise, never fall, and an introduced
+ * finding never becomes existing. It leaves only as Resolved with its fix
+ * commit. A reviewer that disagrees keeps the grade and writes
+ * `Disputed: <argument>` on the finding, for the human to decide.
+ */
+function checkCarriedForward(previousMarkdowns, sections, errors) {
+  let record = [];
+  for (const md of previousMarkdowns) {
+    const f = checkReview(md).findings;
+    record = carryRecord(record, [...f.Introduced, ...f.Existing, ...f.Resolved]).record;
+  }
+  const { unmatched } = carryRecord(record, [
+    ...sections.Introduced,
+    ...sections.Existing,
+    ...sections.Resolved,
+  ]);
+  for (const f of unmatched) {
+    errors.push(
+      `Earlier report: an introduced ${f.severity}${f.security ? ' [security]' : ''} finding in ${f.file || 'no file'} is not listed again under Introduced at ${f.severity} or higher${f.security ? ' with \`[security]\`' : ''}, or under Resolved with its fix commit. A grade may rise but never fall or move to Existing; to disagree, keep it at its grade and add \`Disputed: <argument>\`: "${f.line}"`
+    );
   }
 }
 
@@ -730,9 +787,9 @@ function printHelp() {
   node ship-context.js diff-info --base <ref> [--head <ref>] [--repo <dir>] [--json]
 
   # Check a code-reviewer report's invariants (exit 1 on a mismatch: re-dispatch the reviewer):
-  # --previous <path>: the run's previous code-reviewer report (re-reviews and the closing review)
+  # --previous <path>: an earlier code-reviewer report of the run (repeatable, in run order, first review first)
   # --code-review-candidates <n>: how many candidates the /code-review report given to the reviewer had
-  node ship-context.js review-check --review-file <path> [--previous <path>] [--code-review-candidates <n>] [--json]
+  node ship-context.js review-check --review-file <path> [--previous <path> ...] [--code-review-candidates <n>] [--json]
 `);
 }
 
@@ -902,7 +959,7 @@ function main(argv) {
 
   if (subcmd === 'review-check') {
     let reviewFile = null;
-    let previousFile = null;
+    const previousFiles = [];
     let codeReviewCandidates = null;
     try {
       for (let i = 0; i < rest.length; i++) {
@@ -912,7 +969,7 @@ function main(argv) {
           reviewFile = requireFlagValue(rest, i, '--review-file');
           i++;
         } else if (a === '--previous') {
-          previousFile = requireFlagValue(rest, i, '--previous');
+          previousFiles.push(requireFlagValue(rest, i, '--previous'));
           i++;
         } else if (a === '--code-review-candidates') {
           const n = requireFlagValue(rest, i, '--code-review-candidates');
@@ -935,19 +992,21 @@ function main(argv) {
       console.error(`Error: file not found: ${reviewFile}`);
       return 2;
     }
-    if (previousFile && !fs.existsSync(previousFile)) {
-      console.error(`Error: file not found: ${previousFile}`);
-      return 2;
+    for (const prev of previousFiles) {
+      if (!fs.existsSync(prev)) {
+        console.error(`Error: file not found: ${prev}`);
+        return 2;
+      }
     }
     const res = checkReview(fs.readFileSync(reviewFile, 'utf8'), {
-      previous: previousFile ? fs.readFileSync(previousFile, 'utf8') : null,
+      previous: previousFiles.map((f) => fs.readFileSync(f, 'utf8')),
       codeReviewCandidates,
     });
     if (json) {
       console.log(JSON.stringify(res, null, 2));
     } else if (res.ok) {
       console.log(
-        `OK: code-reviewer report passed (Fix loop: ${res.fixLoop}, ${res.introduced} introduced, ${res.existing} existing)`
+        `OK: code-reviewer report passed (Fix loop: ${res.fixLoop}, ${res.introduced} introduced, ${res.existing} existing, ${res.disputed} disputed)`
       );
     } else {
       console.log(`MISMATCH: ${res.errors.length} code-reviewer report violation(s):`);
@@ -987,5 +1046,6 @@ module.exports = {
   computePrFlags,
   inspectDiff,
   checkReview,
+  carryRecord,
   main,
 };

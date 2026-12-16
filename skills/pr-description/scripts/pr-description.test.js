@@ -1771,7 +1771,8 @@ None
   const ok = checkPrBody(listed, { repoDir: os.tmpdir(), reviewMarkdowns: [report] });
   assert.equal(ok.ok, true, ok.errors.join('; '));
 
-  // A re-review that resolves it, or re-tags it existing, closes it.
+  // A re-review that resolves it closes it; one that re-tags it existing does
+  // not: the first grade stands until the finding is fixed.
   const reReview = (section) => `## Code Review — 1 file
 **Verdict:** PASS
 **Fix loop:** NOT REQUIRED
@@ -1785,10 +1786,55 @@ ${section === 'Existing' ? '- **[HIGH]** (code-reviewer) lib/total.js:8 — tota
 ### Resolved (re-review only)
 ${section === 'Resolved' ? '- **[HIGH]** (code-reviewer) lib/total.js:9 — fixed in 1234abc' : 'None'}
 `;
-  for (const section of ['Resolved', 'Existing']) {
-    const res = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report, reReview(section)] });
-    assert.equal(res.ok, true, `${section}: ${res.errors.join('; ')}`);
-  }
+  const fixed = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report, reReview('Resolved')] });
+  assert.equal(fixed.ok, true, fixed.errors.join('; '));
+  const retagged = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report, reReview('Existing')] });
+  assert.ok(
+    retagged.errors.some((e) => /1 open introduced HIGH finding\(s\) that are not security findings, but Unresolved findings lists 0/.test(e)),
+    retagged.errors.join('; ')
+  );
+  const stillListed = checkPrBody(listed, { repoDir: os.tmpdir(), reviewMarkdowns: [report, reReview('Existing')] });
+  assert.equal(stillListed.ok, true, stillListed.errors.join('; '));
+});
+
+test('checkPrBody --review-file: the first grade holds across reports; a raise counts once; a dispute goes on Needs human review', () => {
+  const report = (sev, extra = '') => `## Code Review — 1 file
+**Verdict:** ISSUES (${sev})
+**Fix loop:** REQUIRED
+
+### Introduced
+- **[${sev}]** (code-reviewer) lib/total.js:8 — total ignores refunds. Failure: x. Fix: y. ${extra}→ must fix
+
+### Existing
+None
+`;
+  const body = (sev, nhr = `Unresolved ${sev} finding`) =>
+    buildPrBody({
+      riskLevel: 'HIGH (findings)',
+      gates: allPassGates({ 'Code review': `ISSUES (${sev})` }),
+      needsHumanReview: nhr,
+      unresolved: `- [${sev}] (code-reviewer) \`lib/total.js:8\` — total ignores refunds — stopped after 2 fix rounds`,
+    });
+  const opts = (reviews) => ({ repoDir: os.tmpdir(), reviewMarkdowns: reviews });
+
+  // Raised MEDIUM -> HIGH: one open HIGH, no MEDIUM left over.
+  const raised = checkPrBody(body('HIGH'), opts([report('MEDIUM'), report('HIGH')]));
+  assert.equal(raised.ok, true, raised.errors.join('; '));
+
+  // Lowered HIGH -> MEDIUM: still one open HIGH, at the first grade.
+  const lowered = checkPrBody(body('MEDIUM'), opts([report('HIGH'), report('MEDIUM')]));
+  assert.ok(
+    lowered.errors.some((e) => /1 open introduced HIGH finding\(s\) that are not security findings, but Unresolved findings lists 0/.test(e)),
+    lowered.errors.join('; ')
+  );
+  assert.equal(checkPrBody(body('HIGH'), opts([report('HIGH'), report('MEDIUM')])).ok, true);
+
+  // A disputed open finding must be named on Needs human review.
+  const disputed = [report('HIGH'), report('HIGH', 'Disputed: the author says main has this line; git blame shows this branch. ')];
+  const silent = checkPrBody(body('HIGH'), opts(disputed));
+  assert.ok(silent.errors.some((e) => /disputes the grade of an open introduced finding/.test(e)), silent.errors.join('; '));
+  const named = checkPrBody(body('HIGH', 'Unresolved HIGH finding, its introduced tag disputed by the reviewer'), opts(disputed));
+  assert.equal(named.ok, true, named.errors.join('; '));
 });
 
 test('checkPrBody --reverted: a reverted cleanup commit leaves the count, and its LOW comes back', () => {

@@ -70,7 +70,9 @@ When renaming or changing a component, grep its name across `skills/`,
   own branch inline: the authoring session has a stake in how much work the
   findings create. `code-reviewer` grades cold in one pass; ship mode checks
   each report with `ship-context.js review-check` and re-dispatches it once on
-  a mismatch, never editing its list. Ship mode runs at
+  a mismatch, never editing its list. The script, not a second grader, holds
+  each finding's first grade: a re-review may raise it, never lower it or
+  re-tag it existing; a disagreement reaches the human as `Disputed:`. Ship mode runs at
   most 2 fix rounds + 1 cleanup pass for contained LOWs + 1 closing review
   (which can only revert cleanup commits). Unbounded rounds did not converge:
   every fix raised new minor findings. Don't raise the round count. Hard

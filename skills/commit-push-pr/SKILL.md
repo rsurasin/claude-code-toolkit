@@ -105,7 +105,7 @@ Fast path: no review agents, no built-in review skills, no PR.
      any `/code-review` report it got:
      ```bash
      node <skill-dir>/scripts/ship-context.js review-check --review-file <file> \
-       [--code-review-candidates <n>]
+       [--previous <earlier report> ...] [--code-review-candidates <n>]
      ```
      Also confirm every `/security-review` finding is in its report, tagged
      `[security]`, at no lower severity, and that a `/security-review` or
@@ -149,7 +149,7 @@ Fast path: no review agents, no built-in review skills, no PR.
      3. Commit fixes atomically (`fix(<scope>): ...`), re-run `diff-info`,
         Tests, Runtime verification, any built-in gate that raised a fixed
         finding, and `code-reviewer` (re-review mode, its report checked as
-        in Step 3 plus `--previous <its previous report>`). Give every
+        in Step 3 plus each earlier report as `--previous`, in run order). Give every
         re-review and the closing review the same range, issue snapshot and
         review cutoff (read back from the `context.md` AUDIT line), every
         earlier report, the fix commits, the re-run built-in reports, and any
@@ -195,7 +195,10 @@ Fast path: no review agents, no built-in review skills, no PR.
      `awaiting author decision`, `author chose to proceed`, `stopped after 2
      fix rounds`, `cleanup fix not confirmed`, `found by the closing review`,
      `not attempted: run stopped at <hard stop>`, or `- not reviewed:
-     independent review failed twice` when review failed twice). Record
+     independent review failed twice` when review failed twice). A finding
+     the reviewer marks `Disputed:` keeps its grade: end its entry with
+     `; disputed: <argument>` (a security one's only in the ship report) and
+     say `disputed` on `Needs human review`. Record
      `not contained` items under `context.md` `## Plan Changes`. Unfixed
      security findings (every finding tagged `[security]`, whatever its
      source) appear in the PR only as severity, sources, and
