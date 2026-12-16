@@ -44,7 +44,8 @@ and list it under Gaps.
    snapshot, `plan.md`, `tasks.md` (excluding `## Review Fixes` and
    `## Release Steps`), and `context.md` `## Decisions` timestamped before the
    review cutoff (`## Plan Changes` and `AUDIT` entries are never scope). Never
-   leak `.claude/dev/` paths or task IDs into finding reasons.
+   name a task file's path or a task ID anywhere in the report, Gaps
+   included: cite a decision by its title and date.
 
 ## 2. Single-Pass Review
 
