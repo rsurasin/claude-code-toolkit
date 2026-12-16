@@ -1323,6 +1323,10 @@ test('checkReview --code-review-candidates: every candidate is a finding or a dr
   const ok = checkReview(review({ ...base, extra: dropped("can't happen: lib/a.js:3 holds the row lock") }), { codeReviewCandidates: 3 });
   assert.equal(ok.ok, true, ok.errors.join('; '));
 
+  // A typographic apostrophe reads the same.
+  const curly = checkReview(review({ ...base, extra: dropped('can’t happen: lib/a.js:3 holds the row lock') }), { codeReviewCandidates: 3 });
+  assert.equal(curly.ok, true, curly.errors.join('; '));
+
   // "intended behavior" is no drop reason, so that candidate is unaccounted for.
   const bad = checkReview(review({ ...base, extra: dropped('intended behavior') }), { codeReviewCandidates: 3 });
   assert.equal(bad.ok, false);
