@@ -730,7 +730,10 @@ function checkReview(markdown, options = {}) {
   if (verdictMatch) {
     const verdict = verdictMatch[1].trim();
     const expected = highest ? `ISSUES (${highest})` : 'PASS';
-    if (!new RegExp(`^${expected.replace(/[()]/g, '\\$&')}(?:\\s|$)`).test(verdict)) {
+    // The verdict may be wrapped in emphasis or backticks and followed by
+    // punctuation and a note ("PASS. No findings.").
+    const stated = verdict.replace(/^[`*_]+/, '');
+    if (!new RegExp(`^${expected.replace(/[()]/g, '\\$&')}(?:[\\s.,;:\`*_—–-]|$)`).test(stated)) {
       errors.push(`\`**Verdict:**\` says "${verdict}", but the Introduced findings make it "${expected}"`);
     }
   }

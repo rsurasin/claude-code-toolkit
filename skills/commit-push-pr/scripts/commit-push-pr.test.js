@@ -1324,6 +1324,22 @@ test('checkReview: a section that opens with "None" and then lists findings is r
   assert.equal(note.ok, true, note.errors.join('; '));
 });
 
+test('checkReview: the Verdict may carry emphasis, punctuation and a note', () => {
+  const pass = (verdict) => checkReview(review({ verdict, fixLoop: 'NOT REQUIRED' }));
+  for (const v of ['PASS', 'PASS.', 'PASS. No findings.', '`PASS`', '**PASS**', 'PASS — existing findings only', 'PASS (existing findings only)']) {
+    assert.equal(pass(v).ok, true, `${v}: ${pass(v).errors.join('; ')}`);
+  }
+  for (const v of ['PASSED', 'ISSUES (LOW)', 'PASSING with notes']) {
+    assert.equal(pass(v).ok, false, v);
+  }
+  const issues = (verdict) => checkReview(review({ verdict, fixLoop: 'REQUIRED (1 HIGH)', introduced: F('HIGH', '(code-reviewer) ', '→ must fix') }));
+  for (const v of ['ISSUES (HIGH)', '**ISSUES (HIGH)**', 'ISSUES (HIGH). One must-fix finding.']) {
+    assert.equal(issues(v).ok, true, `${v}: ${issues(v).errors.join('; ')}`);
+  }
+  assert.equal(issues('ISSUES (MEDIUM)').ok, false);
+  assert.equal(issues('PASS').ok, false);
+});
+
 test('checkReview: indented sub-bullets under a finding are part of it', () => {
   const nested = [
     '- **[LOW]** (code-reviewer) F2 lib/b.js:7 — fixed in 1234abc. The new test covers it:',
