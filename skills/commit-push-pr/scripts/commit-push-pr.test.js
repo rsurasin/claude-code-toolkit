@@ -1288,6 +1288,12 @@ test('checkReview --base: an Existing finding on a line the branch changed fails
     const other = checkReview(existing('/mnt/other/checkout/lib/a.js:3'), { changedLines: shapeLines, repoRoot: tmp });
     assert.ok(other.errors.some((e) => e.includes('is on a line this branch changed')), other.errors.join('; '));
     assert.equal(checkReview(existing(`${tmp}/lib/a.js`), { changedLines: shapeLines, repoRoot: tmp }).ok, false, 'absolute path, no line');
+    // Outside the checkout, a bare file name or a different folder is not the changed file.
+    for (const loc of ['/usr/lib/node_modules/foo/Dockerfile:12', '/mnt/other/checkout/docs/a.js:3', '/mnt/other/Dockerfile']) {
+      const res = checkReview(existing(loc), { changedLines: shapeLines, repoRoot: tmp });
+      assert.equal(res.ok, true, `${loc}: ${res.errors.join('; ')}`);
+    }
+    assert.equal(checkReview(existing('/repo/sub/a.js:3'), { changedLines: shapeLines }).ok, true, 'no repo root given');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

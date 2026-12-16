@@ -941,8 +941,10 @@ function getChangedLines(repoDir, baseBranch, headRef = 'HEAD') {
 /**
  * The key of `changedLines` a report location names. A repo-relative path
  * is looked up as written. An absolute path loses the repo root, or, when
- * it lies outside the checkout, is matched by its longest tail that is a
- * changed file.
+ * it lies outside the checkout (another clone, the root through a link), is
+ * matched by its longest tail of two or more segments that is a changed
+ * file. A bare file name is no match: `/usr/lib/foo/index.js` is not the
+ * repo's `index.js`.
  */
 function changedFileFor(file, changedLines, repoRoot) {
   if (!path.isAbsolute(file)) return changedLines.has(file) ? file : null;
@@ -952,7 +954,7 @@ function changedFileFor(file, changedLines, repoRoot) {
     return changedLines.has(rel) ? rel : null;
   }
   const parts = file.split('/').filter(Boolean);
-  for (let i = 1; i < parts.length; i++) {
+  for (let i = 1; i < parts.length - 1; i++) {
     const tail = parts.slice(i).join('/');
     if (changedLines.has(tail)) return tail;
   }
