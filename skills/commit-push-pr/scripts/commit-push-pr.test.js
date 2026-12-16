@@ -1140,6 +1140,12 @@ test('parseFindingHead: the ID, then the location as the next token, never one f
   assert.deepEqual(head('F1 lib/db.js:10, lib/db.js:30 — x'), { id: 'F1', path: 'lib/db.js', line: '10' });
   assert.deepEqual(head('F1 /home/my repo/lib/db.js:10 — x'), { id: 'F1', path: '/home/my repo/lib/db.js', line: '10' });
   assert.deepEqual(head('F2 lib/a.js:4 — fixed in 1234abc'), { id: 'F2', path: 'lib/a.js', line: '4' });
+  // A column, wrapping marks or trailing punctuation never cost the line.
+  for (const loc of ['lib/db.js:2:5', 'lib/db.js:2:', '**lib/db.js:2**', 'lib/db.js:2.', '(lib/db.js:2)', '[lib/db.js:2]', '"lib/db.js:2"', '`lib/db.js:2:5`', '**lib/db.js:2**.']) {
+    assert.deepEqual(head(`F1 ${loc} — x`), { id: 'F1', path: 'lib/db.js', line: '2' }, loc);
+  }
+  assert.deepEqual(head('F1 app/(shop)/[id]/page.tsx:3:14 — x'), { id: 'F1', path: 'app/(shop)/[id]/page.tsx', line: '3' });
+  assert.deepEqual(head('F1 (shop)/[id]:4 — x'), { id: 'F1', path: '(shop)/[id]', line: '4' });
   // An ID anywhere but right after the sources is no ID.
   assert.deepEqual(head('lib/a.js:4 F2 — x'), { id: null, path: 'lib/a.js', line: '4' });
   assert.deepEqual(head('F2lib/a.js:4 — x'), { id: null, path: 'F2lib/a.js', line: '4' });

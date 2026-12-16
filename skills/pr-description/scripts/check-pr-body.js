@@ -811,7 +811,9 @@ const REVIEW_FINDING_RE =
  * leading `./` dropped. A token without a `/` or a `:LINE` counts only when
  * the ` — ` separator follows it (a marker such as `(harness)` may sit
  * between), so a finding with no location never takes a word of its prose.
- * An absolute path runs to the separator, so it may hold a space.
+ * An absolute path runs to the separator, so it may hold a space. Wrapping
+ * `*`, quotes, `()` or `[]`, trailing punctuation and a `:COL` after the
+ * line are dropped, so `**lib/db.js:2**` and `lib/db.js:2:5` keep line 2.
  * Kept in step with ship-context.js.
  */
 function parseFindingHead(text) {
@@ -837,10 +839,16 @@ function parseFindingHead(text) {
       after = rest.slice(token.length);
     }
   }
-  token = token.replace(/[,;]+$/, '');
+  for (let prev = null; prev !== token; ) {
+    prev = token;
+    token = token
+      .replace(/[,;:.]+$/, '')
+      .replace(/^\*+|\*+$/g, '')
+      .replace(/^\(([^()]*)\)$|^\[([^[\]]*)\]$|^"([^"]*)"$|^'([^']*)'$/, (_, a, b, c, d) => a ?? b ?? c ?? d);
+  }
   if (!token || /^(?:n\/a|none|-+)$/i.test(token)) return none;
-  if (!sep.test(after) && !/\/|:\d+(?:-\d+)?$/.test(token)) return none;
-  const m = token.match(/^(.+?)(?::(\d+(?:-\d+)?))?$/);
+  if (!sep.test(after) && !/\/|:\d+(?:-\d+)?(?::\d+)?$/.test(token)) return none;
+  const m = token.match(/^(.+?)(?::(\d+(?:-\d+)?)(?::\d+)?)?$/);
   const file = m[1].replace(/^(?:\.\/)+/, '');
   return file ? { id, path: file, line: m[2] || null } : none;
 }
