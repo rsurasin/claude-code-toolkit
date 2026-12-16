@@ -744,7 +744,7 @@ function checkReview(markdown, options = {}) {
     const body = line.replace(/^(?:-|\*)\s+/, '');
     const style = body.match(/^`?style\s*\(([^)]+)\)`?:\s+.+?(?:—|--|-)\s*no project rule\b/i);
     const merged = body.match(/^`?\/code-review`?:\s+.+?(?:—|--|-)\s*merged into\s+`?([^\s`:]+):\d+/i);
-    if (/^`?\/code-review`?:\s+.+?(?:—|--|-)\s*can['’]t happen:\s*\S/.test(body)) {
+    if (/^`?\/code-review`?:\s+.+?(?:—|--|-)\s*can['’]t happen:\s*\S/i.test(body)) {
       droppedCodeReview++;
     } else if (style) {
       if (style[1].includes('/code-review')) droppedCodeReview++;

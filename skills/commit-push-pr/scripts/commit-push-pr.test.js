@@ -1348,6 +1348,8 @@ test('checkReview --code-review-candidates: every candidate is a finding or a dr
 
   // A typographic apostrophe reads the same.
   const curly = checkReview(review({ ...base, extra: dropped('can’t happen: lib/a.js:3 holds the row lock') }), { codeReviewCandidates: 3 });
+  const capital = checkReview(review({ ...base, extra: dropped("Can't happen: lib/a.js:3 holds the row lock") }), { codeReviewCandidates: 3 });
+  assert.equal(capital.ok, true, capital.errors.join('; '));
   assert.equal(curly.ok, true, curly.errors.join('; '));
 
   // "intended behavior" is no drop reason, so that candidate is unaccounted for.
