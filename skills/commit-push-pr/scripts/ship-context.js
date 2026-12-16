@@ -559,9 +559,19 @@ function reviewSection(markdown, name) {
   return (next ? after.slice(0, next.index) : after).trim();
 }
 
-/** Bullets of a section (wrapped lines joined), or [] for "None". */
+/**
+ * Bullets of a section (wrapped lines joined), or [] for "None". A section
+ * that opens with "None" and then lists bullets is an error, and its
+ * bullets are still read.
+ */
 function reviewBullets(text, name, errors) {
-  if (!text || /^(?:[-*]\s+)?_?none\b/i.test(text)) return [];
+  if (!text) return [];
+  if (/^(?:[-*]\s+)?_?none\b/i.test(text)) {
+    const rest = text.replace(/^[^\n]*\n?/, '');
+    if (!/^\s*[-*]\s+/m.test(rest)) return [];
+    errors.push(`${name}: the section opens with "None" but lists entries after it; write the entries alone, or "None" alone`);
+    text = rest;
+  }
   const bullets = [];
   for (const raw of text.split(/\r?\n/)) {
     const trimmed = raw.trim();

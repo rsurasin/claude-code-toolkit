@@ -1290,6 +1290,17 @@ test('checkReview --base: an Existing finding on a line the branch changed fails
   }
 });
 
+test('checkReview: a section that opens with "None" and then lists findings is rejected, and the findings are read', () => {
+  const high = F('HIGH', '[security] (code-reviewer) ', '→ must fix');
+  const res = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: `None in the cleanup commits.\n${high}` }));
+  assert.equal(res.ok, false);
+  assert.equal(res.introduced, 1);
+  assert.match(res.errors.join('\n'), /Introduced: the section opens with "None" but lists entries after it/);
+  // "None" with a note and no entries is still an empty section.
+  const note = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: 'None in the cleanup commits.\nNothing else changed.' }));
+  assert.equal(note.ok, true, note.errors.join('; '));
+});
+
 test('checkReview: [security] after the sources or the ID is rejected', () => {
   const base = { verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)' };
   const afterId = '- **[HIGH]** (code-reviewer) F1 [security] lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';
