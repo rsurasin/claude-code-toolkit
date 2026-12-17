@@ -394,3 +394,18 @@ test('CLI render prints the markdown report', () => {
   assert.match(r.out, /\| Code review \(built-in\) \| NOT RUN \|/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('runState carries existing findings, dropped candidates and gaps that a re-review leaves out', () => {
+  const r1 = valid(report([
+    finding({ id: 'F1', status: 'existing', severity: 'CRITICAL', security: true, call: undefined, file: 'lib/b.js', line: 1 }),
+    finding({ id: 'F2', severity: 'HIGH', call: undefined }),
+  ], { gaps: ['semgrep not installed'] }));
+  const r2 = valid(report([
+    finding({ id: 'F2', status: 'resolved', severity: 'HIGH', call: undefined, fix_commit: 'c1c1c1c' }),
+  ], { kind: 're-review' }));
+  const st = rr.runState([r1, r2]);
+  assert.deepStrictEqual(st.existing.map((f) => [f.id, f.severity]), [['F1', 'CRITICAL']]);
+  assert.deepStrictEqual(st.resolved.map((f) => f.id), ['F2']);
+  assert.deepStrictEqual(st.gaps, ['semgrep not installed']);
+  assert.deepStrictEqual(st.open, []);
+});

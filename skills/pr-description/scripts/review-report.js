@@ -533,15 +533,28 @@ function loadReport(file, options = {}) {
 function runState(reports, reverted = []) {
   let state = {};
   for (const r of reports) state = carryRecord(state, r, reverted);
-  const last = reports[reports.length - 1] || { findings: [], dropped: [], gaps: [] };
+  // A re-review lists earlier introduced findings again, but not always the
+  // existing ones, dropped candidates or gaps: carry each finding by ID from
+  // its latest mention, and keep every report's dropped and gaps entries.
+  const latest = new Map();
+  for (const r of reports) for (const f of r.findings) latest.set(f.id, f);
+  const union = (key) => {
+    const seen = new Set();
+    return reports.flatMap((r) => r[key] || []).filter((x) => {
+      const k = JSON.stringify(x);
+      return seen.has(k) ? false : (seen.add(k), true);
+    });
+  };
   const steering = reports.flatMap((r) => r.findings.filter((f) => f.steering));
+  const openIds = new Set((state.record || []).map((f) => f.id));
+  const carried = [...latest.values()].filter((f) => !openIds.has(f.id));
   return {
     open: state.record || [],
-    existing: last.findings.filter((f) => f.status === 'existing'),
-    resolved: last.findings.filter((f) => f.status === 'resolved' && !sameCommit(f.fix_commit, reverted)),
+    existing: carried.filter((f) => f.status === 'existing'),
+    resolved: carried.filter((f) => f.status === 'resolved' && !sameCommit(f.fix_commit, reverted)),
     steering,
-    dropped: last.dropped,
-    gaps: last.gaps,
+    dropped: union('dropped'),
+    gaps: union('gaps'),
   };
 }
 
