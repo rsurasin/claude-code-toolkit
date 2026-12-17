@@ -179,6 +179,22 @@ function buildBody(input, reports, options = {}) {
     const p = parseResult(rows[gate] || '', gate);
     if (!p.valid) errors.push(`gate "${gate}": ${p.error}`);
   }
+  if (mode !== 'standalone') {
+    for (const gate of BUILTIN_GATES) {
+      const rec = gateRecord(input, gate);
+      if (rec && rec !== 'ran' && !/^(?:NOT RUN|N\/A)/.test(rec)) {
+        errors.push(`input: gates["${gate}"].result is "${rec}": in ship and release mode a built-in that ran is "ran" (its row comes from the reports), else NOT RUN or N/A`);
+      }
+    }
+  } else {
+    // A reviewing gate's ISSUES row needs a finding behind it at that severity.
+    for (const gate of ['Code review', ...BUILTIN_GATES]) {
+      const p = parseResult(rows[gate] || '', gate);
+      if (!p.valid || p.status !== 'ISSUES') continue;
+      const backed = extras.some((f) => f.severity === p.severity && f.sources.some((src) => SOURCE_TO_GATE[src] === gate));
+      if (!backed) errors.push(`gate "${gate}" reads ${rows[gate]} but "findings" has no ${p.severity} finding from that gate; list it`);
+    }
+  }
 
   // Docs-only N/A needs a docs-only diff; harness files go on Needs human review.
   let harnessFiles = [];
@@ -186,6 +202,9 @@ function buildBody(input, reports, options = {}) {
     const p = parseResult(rows[g] || '', g);
     return p.valid && p.status === 'N/A' && p.inapplicable;
   });
+  if (mode === 'release' && inapplicable.length > 0) {
+    errors.push(`${inapplicable.join(', ')}: a release always runs in full gate scope, so "N/A — docs-only diff" is not allowed`);
+  }
   if (options.base) {
     try {
       const entries = getChangedEntries(options.repoDir, options.base, options.head || 'HEAD');

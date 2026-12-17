@@ -70,7 +70,9 @@ description: >
   from this Claude Code version) or `ran` (its row then comes from the
   reports). Never invent evidence: fill it from what actually ran.
 - `findings`: unfixed findings from `tests`, `verify` or
-  `runtime-verification`, each `{ "severity", "sources", "what", "location",
+  `runtime-verification` (in `standalone` mode also from `code-reviewer`,
+  `/code-review` or `/security-review`, one for every reviewing row that
+  reads `ISSUES`), each `{ "severity", "sources", "what", "location",
   "reason" }` (`security: true` for a security one, shown in the private
   form).
 - `reasons`: the reason for each open reviewer finding the script can't

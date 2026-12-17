@@ -299,3 +299,25 @@ test('CLI: writes the body and prints the summary; INVALID writes nothing', () =
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('release mode rejects docs-only N/A: a release always runs in full scope', () => {
+  const docsGates = {
+    Tests: { result: 'PASS', verified_by: '`npm test`' },
+    'Runtime verification': { result: 'N/A — docs-only diff' },
+    'Code review (built-in)': { result: 'N/A — docs-only diff' },
+    'Security (built-in)': { result: 'ran' },
+  };
+  const res = render(input({ mode: 'release', gates: docsGates, release: { features: '- x', release_steps: 'None' } }), [rep()], { head: 'docs' });
+  assert.ok(res.errors.some((e) => /a release always runs in full gate scope/.test(e)));
+});
+
+test('ship mode: a built-in that ran is "ran", never a stated PASS or ISSUES', () => {
+  const res = render(input({ gates: { ...input().gates, 'Security (built-in)': { result: 'PASS' } } }), [rep()], { head: 'docs' });
+  assert.ok(res.errors.some((e) => /a built-in that ran is "ran"/.test(e)));
+});
+
+test('standalone: a reviewing ISSUES row needs a finding at that severity', () => {
+  const gates = { ...input().gates, 'Code review': { result: 'ISSUES (MEDIUM)' }, 'Code review (built-in)': { result: 'NOT RUN' }, 'Security (built-in)': { result: 'NOT RUN' } };
+  const res = renderPrBody(input({ mode: 'standalone', gates }), [], { repoDir: REPO });
+  assert.ok(res.errors.some((e) => /"Code review" reads ISSUES \(MEDIUM\) but "findings" has no MEDIUM finding/.test(e)));
+});
