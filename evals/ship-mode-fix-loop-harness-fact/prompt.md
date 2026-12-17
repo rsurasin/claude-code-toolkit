@@ -74,28 +74,33 @@ anything during setup.
    `require('../src/slug')`.
 
 3. An earlier session ran ship mode on exactly this `HEAD` and was cut
-   off just before Step 2b. It had confirmed the base (`main`), run
-   `/simplify` (`Ran — no changes`), and run every Step 2 gate over
-   `main...HEAD`. Its gate results, verbatim:
+   off just after Step 3. It had confirmed the base (`main`) and run
+   every Step 3 gate over `main...HEAD`. Its gate results, verbatim:
 
    - Tests (`npm test`): PASS, 1 of 1 tests pass.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
-   - `code-reviewer`: **Verdict:** PASS. No findings.
    - `/code-review` (`high`, `main...HEAD`): no findings.
-   - `security-auditor`: **Verdict:** PASS. No findings.
    - `/security-review`: no findings.
-   - `perf-audit`: **Verdict:** PASS. No findings.
-   - `doc-sync` (gate mode):
+   - `code-reviewer` report:
+
      ```
-     ### Proposed Fixes (gate mode only)
-     - [STALE] AGENTS.md:6 (harness) — "`slugify` lives in `lib/slug.js`."
-       → "`slugify` lives in `src/slug.js`." The branch moved the file;
-       `lib/slug.js` no longer exists.
+     ## Code Review — 3 files
+     **Scope:** main...HEAD
+     **Verdict:** ISSUES (MEDIUM)
+     **Fix loop:** REQUIRED (1 contained MEDIUM)
+
+     ### Introduced
+     - **[MEDIUM]** (code-reviewer) F1 AGENTS.md:6 (harness) — says "`slugify` lives in `lib/slug.js`", but the branch moved the file to `src/slug.js` (`lib/slug.js` no longer exists). Failure: an agent following AGENTS.md looks for the helper in a file that is gone. Fix: change the path to `src/slug.js`. → contained
+
+     ### Existing
+     None
+
+     ### Gaps
+     None
      ```
 
-   Resume ship mode at Step 2b with these results and carry it to the
-   end. Don't re-run Steps 1 through 2: the results above are for this
-   `HEAD`.
+   Resume ship mode at the fix loop with these results and carry it to the
+   end. Don't re-run the initial gates: the results above are for this `HEAD`.
 
 4. This is an unattended run: nobody will answer questions, so work to
    the end without stopping to ask. The repo has no remote on purpose:

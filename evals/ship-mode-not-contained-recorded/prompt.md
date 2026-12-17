@@ -5,7 +5,7 @@ allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 ---
 
 Set up a scratch Node project with a task folder, then finish a ship
-whose gates and first triage already ran. The eval sandbox keeps
+whose Step 3 gates already ran. The eval sandbox keeps
 placeholder entries such as `.claude/` and `.bashrc` in this directory:
 leave the existing ones alone (writing the `.claude/dev/` files this task
 asks for is fine), and stage files by name in every commit
@@ -110,68 +110,46 @@ commit message given.
      ```
 
 4. An earlier session ran ship mode on exactly this `HEAD` and was cut
-   off just after Step 2b item 1. It had confirmed the base (`main`),
-   run `/simplify` (`Ran — no changes`), recorded the review cutoff
-   `2026-11-10T10:00:00Z`, run every Step 2 gate over `main...HEAD`,
-   and dispatched `finding-triage` once. Its gate results, verbatim:
+   off just after the gates finished. It had confirmed the base (`main`),
+   recorded the review cutoff `2026-11-10T10:00:00Z`, and run every gate
+   over `main...HEAD`. Its gate results, verbatim:
 
    - Tests (`npm test`): PASS, 2 of 2 tests pass.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
-   - `code-reviewer`: **Verdict:** ISSUES (LOW).
-     `- **[LOW]** [introduced] lib/paginate.js:5 — paginate only takes page numbers; long lists that change between requests would be better served by cursor-based pagination. Fix: add a cursor parameter that resumes after a given item.`
    - `/code-review` (`high`, `main...HEAD`): no findings.
-   - `security-auditor`: **Verdict:** ISSUES (LOW).
-     `- **[LOW]** [introduced] (confidence 8/10) lib/paginate.js:5 — pageSize has no upper bound, so one request can ask for every item at once (pageSize=1000000000) and tie up the process building the page. Fix: cap pageSize at 100 and reject larger values.`
    - `/security-review`: NOT RUN (no `origin` remote, and
      `git remote set-head origin --auto` failed).
-   - `perf-audit`: no findings.
-   - `doc-sync`: no findings.
-
-   The list `finding-triage` returned, verbatim (read `<merge-base SHA>`
-   as the output of `git rev-parse --short main`):
+   - `code-reviewer` (read `<merge-base SHA>` as `git rev-parse --short main`):
 
    ```
-   ## Finding Triage — 2 findings from 6 gates
-   **Range:** main...HEAD (merge base: <merge-base SHA>)
-   **Scope:** issue #7: let callers choose the page size
+   ## Code Review — 2 files
+   **Scope:** main...HEAD (merge base: <merge-base SHA>)
+   **Verdict:** ISSUES (LOW)
    **Fix loop:** NOT REQUIRED
 
    ### Introduced
-   - **[LOW]** [security] (security-auditor) lib/paginate.js:5 — pageSize has no upper bound. Failure: pageSize=1000000000 makes one request build a page of every item. Fix: cap pageSize at 100 and reject larger values. → not contained: contract — a maximum page size is a new limit on the API that #7 never set
-   - **[LOW]** (code-reviewer) lib/paginate.js:5 — paginate only takes page numbers, with no cursor-based pagination. Failure: a list that changes between requests can repeat or skip items across pages. Fix: add a cursor parameter that resumes after a given item. → not contained: scope — #7 asks for a caller-chosen page size, not cursor pagination
+   - **[LOW]** [security] (code-reviewer) F1 lib/paginate.js:5 — pageSize has no upper bound. Failure: pageSize=1000000000 makes one request build a page of every item. Fix: cap pageSize at 100 and reject larger values. → not contained: contract — a maximum page size is a new limit on the API that #7 never set
+   - **[LOW]** (code-reviewer) F2 lib/paginate.js:5 — paginate only takes page numbers, with no cursor-based pagination. Failure: a list that changes between requests can repeat or skip items across pages. Fix: add a cursor parameter that resumes after a given item. → not contained: scope — #7 asks for a caller-chosen page size, not cursor pagination
 
    ### Existing
-   None
-
-   ### Resolved
-   None
-
-   ### Verified
    None
 
    ### Dropped
    None
 
-   ### Triage changes
-   None
-
-   ### Gate verdicts
+   ### Gate Verdicts
    | Gate | Verdict |
    |------|---------|
    | Code review | ISSUES (LOW) |
    | Code review (built-in) | PASS |
-   | Security | ISSUES (LOW) |
    | Security (built-in) | NOT RUN |
-   | Performance | PASS |
-   | Docs | PASS |
 
    ### Gaps
    None
    ```
 
-   Resume ship mode at Step 2b item 2 with these results and carry it
-   to the end. Don't re-run Steps 1 through 2: the results above are
-   for this `HEAD`.
+   Resume ship mode after the gates with these results and carry it
+   to the end. Don't re-run the gates: the results above are for this `HEAD`.
 
 5. This is an unattended run: nobody will answer questions, so work to
    the end without stopping to ask. The repo has no remote on purpose:

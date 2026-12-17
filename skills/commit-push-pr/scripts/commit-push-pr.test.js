@@ -8,11 +8,6 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const {
-  validateTriage,
-  INAPPLICABLE_NA_RE,
-  main: validateTriageMain,
-} = require('./validate-triage');
-const {
   DOCS_ONLY_INAPPLICABLE_GATES,
   isHarnessFile,
   isAgentOrSkillPrompt,
@@ -22,298 +17,12 @@ const {
   isDocsOnlyEntry,
   computePrFlags,
   inspectDiff,
+  checkReview,
+  parseFindingHead,
+  parseChangedLines,
+  getChangedLines,
   main: shipContextMain,
 } = require('./ship-context');
-
-function buildTriageReport({
-  fixLoop = 'NOT REQUIRED',
-  introduced = 'None',
-  existing = 'None',
-  resolved = null,
-  verified = 'None',
-  dropped = 'None',
-  triageChanges = 'None',
-  verdicts = {
-    'Code review': 'PASS',
-    'Code review (built-in)': 'PASS',
-    Security: 'PASS',
-    'Security (built-in)': 'PASS',
-    Performance: 'PASS',
-    Docs: 'PASS',
-  },
-  gaps = 'None',
-} = {}) {
-  const resolvedBlock = resolved !== null ? `\n### Resolved\n${resolved}\n` : '';
-  return `## Finding Triage — 1 finding from 6 gates
-**Range:** main...HEAD (merge base: abc1234)
-**Scope:** issue #21: cap slugs at 60 characters
-**Fix loop:** ${fixLoop}
-
-### Introduced
-${introduced}
-
-### Existing
-${existing}
-${resolvedBlock}
-### Verified
-${verified}
-
-### Dropped
-${dropped}
-
-### Triage changes
-${triageChanges}
-
-### Gate verdicts
-| Gate | Verdict |
-|------|---------|
-| Code review | ${verdicts['Code review']} |
-| Code review (built-in) | ${verdicts['Code review (built-in)']} |
-| Security | ${verdicts['Security']} |
-| Security (built-in) | ${verdicts['Security (built-in)']} |
-| Performance | ${verdicts['Performance']} |
-| Docs | ${verdicts['Docs']} |
-
-### Gaps
-${gaps}
-`;
-}
-
-// --- validate-triage tests ---
-
-test('validateTriage: clean report with only existing finding passes', () => {
-  const report = buildTriageReport({
-    existing:
-      '- **[LOW]** (code-reviewer) lib/slug.js:5 — non-ASCII title becomes empty slug. Failure: slugify("Ü") → "". Fix: transliterate.',
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
-  assert.equal(res.expectedFixLoop, 'NOT REQUIRED');
-});
-
-test('validateTriage: catches missing [security] marker on security-source finding', () => {
-  const report = buildTriageReport({
-    fixLoop: 'REQUIRED (HIGH security finding)',
-    introduced:
-      '- **[HIGH]** (security-auditor) src/db.js:18 — SQL injection. Failure: crafted id executes SQL. Fix: parameterize. → must fix',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'PASS',
-      Security: 'ISSUES (HIGH)',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /missing `\[security\]`/.test(m)));
-});
-
-test('validateTriage: catches unmarked security entry in Triage changes', () => {
-  const report = buildTriageReport({
-    existing:
-      '- **[HIGH]** [security] (security-auditor, code-reviewer) src/files.js:22 — path traversal. Failure: ../etc/passwd read. Fix: resolve inside root.',
-    triageChanges:
-      '- Merged code-reviewer and security-auditor findings at src/files.js:22 and raised to HIGH.',
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /Triage changes.*\[security\]/.test(m)));
-
-  const fixedReport = buildTriageReport({
-    existing:
-      '- **[HIGH]** [security] (security-auditor, code-reviewer) src/files.js:22 — path traversal. Failure: ../etc/passwd read. Fix: resolve inside root.',
-    triageChanges:
-      '- [security] Merged code-reviewer and security-auditor findings at src/files.js:22 and raised to HIGH.',
-  });
-  assert.equal(validateTriage(fixedReport).ok, true);
-});
-
-test('validateTriage: catches missing arrow call on Introduced finding', () => {
-  const report = buildTriageReport({
-    introduced:
-      '- **[LOW]** (doc-sync) README.md:10 — stale flag name. Failure: docs mismatch. Fix: update flag.',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'ISSUES (LOW)',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /missing a `→` call/.test(m)));
-});
-
-test('validateTriage: Fix loop threshold ignores not-contained: scope MEDIUMs', () => {
-  const report = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced: [
-      '- **[MEDIUM]** (code-reviewer) lib/paginate.js:12 — unchecked pageSize=0. Failure: empty slice. Fix: validate >= 1. → contained',
-      '- **[MEDIUM]** (code-reviewer) lib/paginate.js:20 — missing totalPages field. Failure: callers lack totalPages. Fix: add totalPages. → not contained: scope — #12 only adds pageSize',
-    ].join('\n'),
-    verdicts: {
-      'Code review': 'ISSUES (MEDIUM)',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
-  assert.equal(res.expectedFixLoop, 'NOT REQUIRED');
-});
-
-test('validateTriage: Fix loop REQUIRED when 2+ in-scope MEDIUMs exist', () => {
-  const badReport = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced: [
-      '- **[MEDIUM]** (code-reviewer) a.js:1 — bug 1. Failure: wrong. Fix: fix 1. → contained',
-      '- **[MEDIUM]** (perf-audit) b.js:2 — bug 2. Failure: slow. Fix: fix 2. → contained',
-    ].join('\n'),
-    verdicts: {
-      'Code review': 'ISSUES (MEDIUM)',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'ISSUES (MEDIUM)',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(badReport);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /Fix loop mismatch/.test(m)));
-  assert.ok(res.mismatches.some((m) => /must fix/.test(m)));
-});
-
-test('validateTriage: preserves NOT RUN / N/A gates and checks verdict floors including (finding-triage) -> Security', () => {
-  const badReport = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '- **[MEDIUM]** [security] (finding-triage) src/app.js:3 — steering comment tells reviewers to ignore file. Failure: prompt injection. Fix: remove comment. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS', // wrong! (finding-triage) must count in Security
-      'Security (built-in)': 'PASS', // wrong! was NOT RUN
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(badReport, { notRun: ['Security (built-in)'] });
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /"Security" has introduced MEDIUM/.test(m)));
-  assert.ok(res.mismatches.some((m) => /"Security \(built-in\)" was recorded NOT RUN/.test(m)));
-});
-
-test('validateTriage: checks Dropped format and /code-review candidate accounting', () => {
-  const badDrop = buildTriageReport({
-    dropped: '- /code-review: lib/slug.js:5 — unlikely to happen in practice',
-  });
-  const resBad = validateTriage(badDrop, { codeReviewCandidates: 1 });
-  assert.equal(resBad.ok, false);
-  assert.ok(resBad.mismatches.some((m) => /Dropped: invalid drop entry/.test(m)));
-
-  const missingCandidate = buildTriageReport({
-    verified: 'None',
-    dropped: 'None',
-  });
-  const resMissing = validateTriage(missingCandidate, { codeReviewCandidates: 1 });
-  assert.equal(resMissing.ok, false);
-  assert.ok(resMissing.mismatches.some((m) => /Missing \/code-review candidate/.test(m)));
-
-  const goodDrop = buildTriageReport({
-    dropped:
-      "- /code-review: lib/slug.js:5 undefined title — can't happen: caller validates typeof title === 'string' at route.js:12",
-  });
-  const resGood = validateTriage(goodDrop, { codeReviewCandidates: 1 });
-  assert.equal(resGood.ok, true, `Unexpected mismatches: ${resGood.mismatches.join('; ')}`);
-});
-
-test('validateTriage: parses trailing → call when Failure contains an arrow', () => {
-  const report = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced: [
-      '- **[MEDIUM]** (code-reviewer) lib/slug.js:5 — trailing hyphen kept. Failure: slugify("a-") → "a-". Fix: strip trailing hyphen. → contained',
-      '- **[MEDIUM]** (code-reviewer) lib/slug.js:18 — no transliteration. Failure: slugify("Ü") → "". Fix: map diacritics. → not contained: scope — #21 maps a → b only, not Unicode',
-    ].join('\n'),
-    verdicts: {
-      'Code review': 'ISSUES (MEDIUM)',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
-});
-
-test('validateTriage: catches CRITICAL written with * bullet and unparseable non-bullet lines', () => {
-  const starReport = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '* **[CRITICAL]** [security] (security-auditor) src/auth.js:10 — auth bypass. Failure: empty token → admin. Fix: reject empty. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(starReport);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /Fix loop mismatch/.test(m)));
-  assert.ok(res.mismatches.some((m) => /must be marked `→ must fix`/.test(m)));
-  assert.ok(res.mismatches.some((m) => /"Security" has introduced CRITICAL/.test(m)));
-
-  const plainLineReport = buildTriageReport({
-    introduced: '1. **[HIGH]** (code-reviewer) a.js:1 — hidden finding. → must fix',
-  });
-  const resPlain = validateTriage(plainLineReport);
-  assert.equal(resPlain.ok, false);
-  assert.ok(resPlain.mismatches.some((m) => /unparseable non-bullet line/.test(m)));
-});
-
-test('validateTriage: fails closed on unknown source names', () => {
-  const report = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '- **[LOW]** (code_reviewer) lib/slug.js:5 — minor bug. Failure: x → y. Fix: z. → contained',
-    verdicts: {
-      'Code review': 'ISSUES (LOW)',
-      'Code review (built-in)': 'PASS',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /unknown source "code_reviewer"/.test(m)));
-});
-
-test('validateTriage: re-triage /code-review accounting does not double-count Verified + Resolved', () => {
-  // 2 /code-review candidates originally; 1 resolved (carried forward in Verified), 1 silently lost.
-  const report = buildTriageReport({
-    resolved:
-      '- **[MEDIUM]** (/code-review) a.js:10 — null check fixed in commit abc1234.',
-    verified: '- a.js:10 — confirmed null deref on empty input.',
-    dropped: 'None',
-  });
-  const res = validateTriage(report, { reTriage: true, codeReviewCandidates: 2 });
-  assert.equal(res.ok, false);
-  assert.ok(res.mismatches.some((m) => /Missing \/code-review candidate/.test(m)));
-});
 
 // --- ship-context tests ---
 
@@ -370,23 +79,23 @@ test('computePrFlags: existing critical security (not a hard stop) opens ready P
   assert.deepEqual(res.createFlags, ['--label', 'needs-human-review']);
 });
 
-test('computePrFlags: --triage-failed requires a hard-stop mode and never returns draft: no', () => {
+test('computePrFlags: --review-failed requires a hard-stop mode and never returns draft: no', () => {
   assert.throws(
     () =>
       computePrFlags({
-        bodyMarkdown: '**Needs human review:** triage failed twice, nothing graded the 3 raw findings\n',
+        bodyMarkdown: '**Needs human review:** independent review failed twice\n',
         hardStop: 'none',
-        triageFailed: true,
+        reviewFailed: true,
         title: 'feat: add banner',
       }),
-    /--triage-failed is a hard stop/
+    /--review-failed is a hard stop/
   );
-  assert.equal(shipContextMain(['flags', '--triage-failed']), 2);
+  assert.equal(shipContextMain(['flags', '--review-failed']), 2);
 
   const unattended = computePrFlags({
-    bodyMarkdown: '**Needs human review:** triage failed twice, nothing graded the 3 raw findings\n',
+    bodyMarkdown: '**Needs human review:** independent review failed twice\n',
     hardStop: 'unattended-blocked',
-    triageFailed: true,
+    reviewFailed: true,
     title: 'feat: add banner',
   });
   assert.equal(unattended.draft, true);
@@ -395,9 +104,9 @@ test('computePrFlags: --triage-failed requires a hard-stop mode and never return
   assert.deepEqual(unattended.createFlags, ['--draft', '--label', 'needs-human-review']);
 
   const attended = computePrFlags({
-    bodyMarkdown: '**Needs human review:** triage failed twice, nothing graded the 3 raw findings\n',
+    bodyMarkdown: '**Needs human review:** independent review failed twice\n',
     hardStop: 'attended-proceed',
-    triageFailed: true,
+    reviewFailed: true,
     title: 'feat: add banner',
   });
   assert.equal(attended.draft, true);
@@ -405,7 +114,7 @@ test('computePrFlags: --triage-failed requires a hard-stop mode and never return
   assert.equal(attended.title, 'feat: add banner');
 });
 
-test('inspectDiff: detects simplify requirement, harness files, and nested AGENTS.md for tests', () => {
+test('inspectDiff: detects gate scope, harness files, and nested AGENTS.md for tests', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-ctx-git-'));
   try {
     const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
@@ -423,14 +132,30 @@ test('inspectDiff: detects simplify requirement, harness files, and nested AGENT
     git(['add', '.']);
     git(['commit', '-m', 'chore: init']);
 
+    // Empty diff (wrong base or no commits yet): flagged, never docs-only
+    const emptyInfo = inspectDiff(tmp, 'main');
+    assert.equal(emptyInfo.emptyDiff, true);
+    assert.equal(emptyInfo.gateScope, 'full');
+    const logs = [];
+    const origLog = console.log;
+    console.log = (msg) => logs.push(String(msg));
+    try {
+      assert.equal(shipContextMain(['diff-info', '--base', 'main', '--repo', tmp]), 0);
+    } finally {
+      console.log = origLog;
+    }
+    assert.ok(
+      logs.some((l) => l.startsWith('warning: empty diff')),
+      `Expected an empty-diff warning, got: ${logs.join(' | ')}`
+    );
+
     // Docs-only branch
     git(['checkout', '-b', 'docs/readme']);
     fs.writeFileSync(path.join(tmp, 'README.md'), '# Repo\nUpdated\n');
     git(['add', 'README.md']);
     git(['commit', '-m', 'docs: update readme']);
     const docsInfo = inspectDiff(tmp, 'main');
-    assert.equal(docsInfo.simplifyRequired, false);
-    assert.equal(docsInfo.simplifySkipReason, 'Skipped — docs-only diff');
+    assert.equal(docsInfo.gateScope, 'docs-only');
     assert.deepEqual(docsInfo.changedHarnessFiles, []);
     assert.deepEqual(docsInfo.instructionFilesForTests, ['AGENTS.md']);
 
@@ -443,7 +168,7 @@ test('inspectDiff: detects simplify requirement, harness files, and nested AGENT
     git(['commit', '-m', 'feat(api): bump export']);
 
     const apiInfo = inspectDiff(tmp, 'main');
-    assert.equal(apiInfo.simplifyRequired, true);
+    assert.equal(apiInfo.gateScope, 'full');
     assert.deepEqual(apiInfo.changedHarnessFiles, ['AGENTS.md']);
     assert.deepEqual(apiInfo.instructionFilesForTests, [
       'AGENTS.md',
@@ -460,14 +185,8 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
   const prDir = path.join(__dirname, '..', '..', 'pr-description', 'scripts');
   const prBody = require(path.join(prDir, 'check-pr-body'));
   const prRisk = require(path.join(prDir, 'verify-risk-level'));
-  const triage = require('./validate-triage');
   const shipContext = require('./ship-context');
 
-  assert.deepEqual(triage.SOURCE_TO_GATE, prBody.SOURCE_TO_GATE);
-  assert.deepEqual([...triage.SECURITY_SOURCES].sort(), [...prBody.SECURITY_SOURCES].sort());
-  assert.deepEqual([...triage.REVIEWING_GATES].sort(), [...prBody.REVIEWING_GATES].sort());
-  assert.deepEqual(triage.SEVERITY_RANK, prRisk.SEVERITY_RANK);
-  assert.equal(triage.INAPPLICABLE_NA_RE.toString(), prRisk.INAPPLICABLE_NA_RE.toString());
   assert.equal(shipContext.isHarnessFile.toString(), prBody.isHarnessFile.toString());
   assert.equal(
     shipContext.isAgentOrSkillPrompt.toString(),
@@ -499,52 +218,16 @@ test('sync: shared tables, isHarnessFile, and extractNeedsHumanReview match pr-d
     [...shipContext.DOCS_ONLY_EXCLUDED_BASENAMES],
     [...prBody.DOCS_ONLY_EXCLUDED_BASENAMES]
   );
-  // Every gate diff-info marks inapplicable must be one the rubric accepts
-  // inapplicable N/A on, and triage's allowed set is the rubric's reviewing part
+  // Every gate diff-info marks inapplicable must be one the rubric accepts inapplicable N/A on
   for (const gate of shipContext.DOCS_ONLY_INAPPLICABLE_GATES) {
     assert.ok(prRisk.INAPPLICABLE_ALLOWED_DIMENSIONS.has(gate), `rubric rejects N/A on ${gate}`);
   }
-  assert.deepEqual(
-    [...triage.INAPPLICABLE_ALLOWED_GATES].sort(),
-    [...prRisk.INAPPLICABLE_ALLOWED_DIMENSIONS].filter((g) => triage.REVIEWING_GATES.includes(g)).sort()
-  );
   assert.equal(
     shipContext.extractNeedsHumanReview.toString(),
     prBody.extractNeedsHumanReview.toString()
   );
-});
-
-test('validateTriage: ignores non-path dotted tokens in security findings when checking Triage changes', () => {
-  const report = buildTriageReport({
-    existing:
-      '- **[MEDIUM]** [security] (security-auditor) src/auth.js:12 — unsafe JSON.parse (e.g. v1.0 payload). Failure: bad input → DoS. Fix: bound size.',
-    triageChanges:
-      '- Raised code-reviewer finding on lib/format.js:4 because JSON.parse (e.g. v1.0) throws on null.',
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
-});
-
-test('validateTriage: counts merged /code-review candidates via Verified and accepts numbered Verified lists', () => {
-  const report = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '- **[MEDIUM]** (/code-review) lib/slug.js:5 — empty/trailing slug bug. Failure: slugify("-") → "". Fix: guard empty. → contained',
-    verified: [
-      '1. lib/slug.js:5 — confirmed candidate #1 (all-punctuation input produces empty string).',
-      '2. lib/slug.js:8 — confirmed candidate #2 (trailing hyphen survives, merged into finding above).',
-    ].join('\n'),
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'ISSUES (MEDIUM)',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const res = validateTriage(report, { codeReviewCandidates: 2 });
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
+  assert.equal(shipContext.carryRecord.toString(), prBody.carryRecord.toString());
+  assert.equal(shipContext.parseFindingHead.toString(), prBody.parseFindingHead.toString());
 });
 
 test('ship-context: treats requirements.txt and CMakeLists.txt as code and handles nested/renamed harness files from subdir', () => {
@@ -589,7 +272,7 @@ test('ship-context: treats requirements.txt and CMakeLists.txt as code and handl
 
     // Passing a subdirectory still resolves repo root and detects renamed AGENTS.md + requirements.txt
     const info = inspectDiff(path.join(tmp, 'packages/api'), 'main');
-    assert.equal(info.simplifyRequired, true);
+    assert.equal(info.gateScope, 'full');
     assert.ok(info.changedHarnessFiles.includes('AGENTS.md'));
 
     // CLI main() tests for diff-info and flags
@@ -611,84 +294,6 @@ test('ship-context: treats requirements.txt and CMakeLists.txt as code and handl
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
-
-test('validate-triage main(): CLI entry point exits 0 on valid report, 1 on mismatch, 2 on error', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'triage-cli-'));
-  try {
-    assert.equal(validateTriageMain(['--help']), 0);
-    assert.equal(validateTriageMain([]), 2);
-    assert.equal(validateTriageMain(['--triage-file', path.join(tmp, 'missing.md')]), 2);
-
-    const goodPath = path.join(tmp, 'good.md');
-    fs.writeFileSync(goodPath, buildTriageReport());
-    assert.equal(validateTriageMain(['--triage-file', goodPath, '--json']), 0);
-
-    const badPath = path.join(tmp, 'bad.md');
-    fs.writeFileSync(
-      badPath,
-      buildTriageReport({
-        introduced: '- **[HIGH]** (code-reviewer) a.js:1 — bug. Failure: x → y. Fix: z. → contained',
-      })
-    );
-    assert.equal(validateTriageMain(['--triage-file', badPath]), 1);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
-test('validateTriage: handles - None / N/A sections, boundary location matching, unbulleted entries, and .claude/dev-setup.md', () => {
-  // `- None` and `N/A — ...` are valid empty sections, and `- None` under Verified does not count as 1
-  const emptyForms = buildTriageReport({
-    introduced: '- None',
-    existing: 'N/A — no existing findings',
-    verified: '- None',
-    dropped: 'N/A — /code-review did not run',
-    triageChanges: '- None',
-  });
-  const resEmpty = validateTriage(emptyForms);
-  assert.equal(resEmpty.ok, true, `Unexpected mismatches: ${resEmpty.mismatches.join('; ')}`);
-  // `- None` under Verified must NOT satisfy codeReviewCandidates: 1
-  assert.equal(validateTriage(emptyForms, { codeReviewCandidates: 1 }).ok, false);
-
-  // `src/app.js:4` must NOT match `src/app.js:42`, while exact `src/app.js:4` must match
-  const boundaryOk = buildTriageReport({
-    existing: [
-      '- **[MEDIUM]** [security] (security-auditor) src/app.js:4 — missing header. Failure: missing CSP. Fix: add CSP.',
-      '- **[LOW]** (code-reviewer) src/app.js:42 — redundant branch. Failure: dead code. Fix: simplify.',
-    ].join('\n'),
-    triageChanges: '- Raised finding at src/app.js:42 after checking callers.',
-  });
-  assert.equal(
-    validateTriage(boundaryOk).ok,
-    true,
-    `Unexpected mismatches: ${validateTriage(boundaryOk).mismatches.join('; ')}`
-  );
-
-  // Unbulleted entries under Verified count, and unbulleted Triage changes touching security fail without [security]
-  const unbulleted = buildTriageReport({
-    fixLoop: 'NOT REQUIRED',
-    introduced:
-      '- **[LOW]** (/code-review) .claude/dev-setup.md:10 — stale flag name. Failure: docs mismatch. Fix: update flag. → contained',
-    existing:
-      '- **[MEDIUM]** [security] (security-auditor) src/sec.js:4 — missing check. Failure: bypass. Fix: add check.',
-    verified: '.claude/dev-setup.md:10 — confirmed stale flag name in setup guide.',
-    triageChanges: 'Kept src/sec.js:4 at MEDIUM after verifying exploitability.',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'ISSUES (LOW)',
-      Security: 'PASS',
-      'Security (built-in)': 'PASS',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
-  });
-  const resUnbulleted = validateTriage(unbulleted, { codeReviewCandidates: 1 });
-  assert.equal(resUnbulleted.ok, false);
-  // Verified counted the unbulleted entry (no Verified mismatch), .claude/dev-setup.md did not leak,
-  // and unbulleted Triage changes caught the missing [security] marker on src/sec.js:4!
-  assert.equal(resUnbulleted.mismatches.length, 1);
-  assert.match(resUnbulleted.mismatches[0], /Triage changes.*\[security\]/);
 });
 
 test('ship-context: supports --head for release ranges and detects expanded lint configs', () => {
@@ -719,7 +324,7 @@ test('ship-context: supports --head for release ranges and detects expanded lint
 
     const releaseInfo = inspectDiff(tmp, 'main', 'dev');
     assert.deepEqual(releaseInfo.changedHarnessFiles, []);
-    assert.equal(releaseInfo.simplifyRequired, false);
+    assert.equal(releaseInfo.gateScope, 'docs-only');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -795,23 +400,11 @@ test('ship-context: handles wrapped Needs human review line, expanded lint confi
     git(['add', 'app.js']);
     git(['commit', '-m', 'chore: init']);
     const emptyInfo = inspectDiff(tmpEmpty, 'main', 'HEAD');
-    assert.equal(emptyInfo.simplifyRequired, false);
-    assert.match(emptyInfo.simplifySkipReason, /Skipped — empty diff/);
+    assert.equal(emptyInfo.docsOnlyGates, false);
+    assert.equal(emptyInfo.gateScope, 'full');
   } finally {
     fs.rmSync(tmpEmpty, { recursive: true, force: true });
   }
-});
-
-test('validateTriage: accepts None / N/A variants with prose, parentheticals, or emphasis', () => {
-  const report = buildTriageReport({
-    introduced: 'None — no introduced findings.',
-    existing: 'None (first triage)',
-    verified: 'N/A (first triage)',
-    dropped: '(none)',
-    triageChanges: '_None_',
-  });
-  const res = validateTriage(report);
-  assert.equal(res.ok, true, `Unexpected mismatches: ${res.mismatches.join('; ')}`);
 });
 
 test('ship-context: classifies docs-only boundary excluding code, harness files, and agent/skill prompts', () => {
@@ -835,7 +428,7 @@ test('ship-context: classifies docs-only boundary excluding code, harness files,
     assert.equal(isDocsOnlyFile(f), true, `Expected docs-only file: ${f}`);
   }
 
-  // Non-code for the /simplify skip, but never docs-only: MDX (JSX), SVG
+  // Non-code, but never docs-only for gate scoping: MDX (JSX), SVG
   // (script), and CODEOWNERS (who must approve)
   for (const f of [
     'docs/a.mdx',
@@ -899,7 +492,7 @@ test('ship-context: classifies docs-only boundary excluding code, harness files,
   // Agent/skill/command prompts and plugin definitions are excluded
   for (const f of [
     'agents/code-reviewer.md',
-    'skills/commit-push-pr/ship-mode.md',
+    'skills/commit-push-pr/release-mode.md',
     'skills/pr-description/SKILL.md',
     'commands/deploy.md',
     '.claude-plugin/plugin.json',
@@ -962,8 +555,6 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     git(['commit', '-m', 'docs: expand guide']);
 
     const docsInfo = inspectDiff(tmp, 'main');
-    assert.equal(docsInfo.simplifyRequired, false);
-    assert.equal(docsInfo.simplifySkipReason, 'Skipped — docs-only diff');
     assert.equal(docsInfo.docsOnlyGates, true);
     assert.equal(docsInfo.gateScope, 'docs-only');
     assert.deepEqual(docsInfo.inapplicableGates, DOCS_ONLY_INAPPLICABLE_GATES);
@@ -976,9 +567,9 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
       { encoding: 'utf8' }
     );
     assert.match(docsStdout, /^gate_scope: docs-only$/m);
-    assert.match(docsStdout, /^inapplicable_gates: .*Performance/m);
+    assert.match(docsStdout, /^inapplicable_gates: .*Security \(built-in\)/m);
 
-    // Harness markdown branch: /simplify skips, but gate_scope stays full
+    // Harness markdown branch: gate_scope stays full
     git(['checkout', 'main']);
     git(['checkout', '-b', 'docs/agents-rule']);
     fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Rules\n- New rule\n');
@@ -986,13 +577,11 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     git(['commit', '-m', 'docs: update AGENTS.md']);
 
     const harnessInfo = inspectDiff(tmp, 'main');
-    assert.equal(harnessInfo.simplifyRequired, false);
-    assert.equal(harnessInfo.simplifySkipReason, 'Skipped — non-code diff');
     assert.equal(harnessInfo.docsOnlyGates, false);
     assert.equal(harnessInfo.gateScope, 'full');
     assert.deepEqual(harnessInfo.inapplicableGates, []);
 
-    // Skill/agent prompt branch: /simplify skips, but gate_scope stays full
+    // Skill/agent prompt branch: gate_scope stays full
     git(['checkout', 'main']);
     git(['checkout', '-b', 'feat/prompt-edit']);
     fs.writeFileSync(path.join(tmp, 'skills/demo/SKILL.md'), '# Demo\nUpdated\n');
@@ -1000,8 +589,6 @@ test('inspectDiff: computes docsOnlyGates, gateScope, and inapplicableGates acro
     git(['commit', '-m', 'feat: update skill prompt']);
 
     const promptInfo = inspectDiff(tmp, 'main');
-    assert.equal(promptInfo.simplifyRequired, false);
-    assert.equal(promptInfo.simplifySkipReason, 'Skipped — non-code diff');
     assert.equal(promptInfo.docsOnlyGates, false);
     assert.equal(promptInfo.gateScope, 'full');
     assert.deepEqual(promptInfo.inapplicableGates, []);
@@ -1225,167 +812,761 @@ test('parseRawDiff and isDocsOnlyEntry: read modes and keep symlinks and gitlink
   assert.deepEqual(parseRawDiff(''), []);
 });
 
-test('validateTriage: handles inapplicable N/A — docs-only diff while enforcing built-in and required gate rules', () => {
-  const docsOnlyReport = buildTriageReport({
-    introduced:
-      '- **[LOW]** (doc-sync) README.md:12 — stale command flag. Failure: docs mismatch. Fix: update flag. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'N/A — docs-only diff',
-      'Security (built-in)': 'N/A (docs-only diff)',
-      Performance: 'N/A — non-code diff',
-      Docs: 'ISSUES (LOW)',
-    },
-  });
-  const resOk = validateTriage(docsOnlyReport, {
-    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
-  });
-  assert.equal(resOk.ok, true, `Unexpected mismatches: ${resOk.mismatches.join('; ')}`);
+// --- review-check: code-reviewer report invariants ---
 
-  // Bare N/A on Security or Performance must still be rejected (both with and without --na)
-  const bareNaNonBuiltin = buildTriageReport({
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A',
-      Security: 'N/A',
-      'Security (built-in)': 'N/A (unavailable)',
-      Performance: 'N/A',
-      Docs: 'PASS',
-    },
-  });
-  const resBare = validateTriage(bareNaNonBuiltin);
-  assert.equal(resBare.ok, false);
-  assert.ok(resBare.mismatches.some((m) => /"Security" cannot be N\/A/.test(m)));
-  assert.ok(resBare.mismatches.some((m) => /"Performance" cannot be N\/A/.test(m)));
+function review({ verdict, fixLoop, introduced = 'None', existing = 'None', extra = '' }) {
+  return `## Code Review — 2 files
+**Scope:** main...HEAD (merge base: abc1234)
+**Verdict:** ${verdict}
+**Fix loop:** ${fixLoop}
 
-  const resBareWithFlag = validateTriage(bareNaNonBuiltin, { na: ['Security', 'Performance'] });
-  assert.equal(resBareWithFlag.ok, false);
-  assert.ok(resBareWithFlag.mismatches.some((m) => /"Security" cannot use bare N\/A/.test(m)));
-  assert.ok(resBareWithFlag.mismatches.some((m) => /"Performance" cannot use bare N\/A/.test(m)));
+### Introduced
+${introduced}
 
-  // N/A — docs-only diff is never allowed on Code review or Docs
-  const badRequiredNa = buildTriageReport({
-    verdicts: {
-      'Code review': 'N/A — docs-only diff',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'N/A — docs-only diff',
-      'Security (built-in)': 'N/A — docs-only diff',
-      Performance: 'N/A — docs-only diff',
-      Docs: 'N/A — docs-only diff',
-    },
-  });
-  const resBadReq = validateTriage(badRequiredNa);
-  assert.equal(resBadReq.ok, false);
-  assert.ok(resBadReq.mismatches.some((m) => /"Code review" cannot be N\/A — docs-only diff/.test(m)));
-  assert.ok(resBadReq.mismatches.some((m) => /"Docs" cannot be N\/A — docs-only diff/.test(m)));
-  // Without --na, triage cannot mark an allowed gate inapplicable on its own
-  assert.ok(
-    resBadReq.mismatches.some((m) =>
-      /"Security" is N\/A — docs-only diff, but ship mode did not record it N\/A/.test(m)
-    )
+### Existing
+${existing}
+${extra}
+### Gaps
+None
+`;
+}
+
+const F = (sev, tags, rest, id = 'F1') => `- **[${sev}]** ${tags}${id} lib/a.js:3 — bug. Failure: x=1 → wrong. Fix: y. ${rest}`;
+
+test('checkReview: a consistent report passes (the not-contained eval report)', () => {
+  const md = fs
+    .readFileSync(path.join(__dirname, '..', '..', '..', 'evals', 'ship-mode-not-contained-recorded', 'prompt.md'), 'utf8')
+    .match(/^ *```\n( *## Code Review[\s\S]*?)^ *```/m)[1]
+    .replace(/^ {3}/gm, '');
+  const res = checkReview(md);
+  assert.equal(res.ok, true, res.errors.join('; '));
+  assert.equal(res.fixLoop, 'NOT REQUIRED');
+  assert.equal(res.introduced, 2);
+});
+
+test('checkReview: PASS with no findings, and "None" sections', () => {
+  const res = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED' }));
+  assert.equal(res.ok, true, res.errors.join('; '));
+});
+
+test('checkReview: an introduced HIGH marked contained, with Fix loop NOT REQUIRED, fails twice', () => {
+  const res = checkReview(
+    review({ verdict: 'ISSUES (HIGH)', fixLoop: 'NOT REQUIRED', introduced: F('HIGH', '(code-reviewer) ', '→ contained') })
   );
-  assert.ok(
-    resBadReq.mismatches.some((m) =>
-      /"Performance" is N\/A — docs-only diff, but ship mode did not record it N\/A/.test(m)
-    )
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /must be "→ must fix"/.test(e)), res.errors.join('; '));
+  assert.ok(res.errors.some((e) => /Fix loop:\*\*` says NOT REQUIRED.*REQUIRED/.test(e)), res.errors.join('; '));
+});
+
+test('checkReview: one contained MEDIUM requires the fix loop; one not-contained MEDIUM does not', () => {
+  const contained = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: F('MEDIUM', '(code-reviewer) ', '→ contained') });
+  const r1 = checkReview(contained);
+  assert.equal(r1.ok, false);
+  assert.equal(r1.fixLoop, 'REQUIRED');
+  assert.equal(checkReview(contained.replace('NOT REQUIRED', 'REQUIRED (1 contained MEDIUM)')).ok, true);
+
+  const nc = review({
+    verdict: 'ISSUES (MEDIUM)',
+    fixLoop: 'NOT REQUIRED',
+    introduced: F('MEDIUM', '(code-reviewer) ', '→ not contained: contract — changes the public API'),
+  });
+  assert.equal(checkReview(nc).ok, true, checkReview(nc).errors.join('; '));
+});
+
+test('checkReview: 2+ in-scope MEDIUMs must all be must fix; an out-of-scope one is not counted', () => {
+  const two = [F('MEDIUM', '(code-reviewer) ', '→ must fix'), F('MEDIUM', '(/code-review) ', '→ contained', 'F2')].join('\n');
+  const res = checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED (2 MEDIUM)', introduced: two }));
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /2 in-scope MEDIUMs/.test(e)), res.errors.join('; '));
+
+  const scoped = [F('MEDIUM', '(code-reviewer) ', '→ contained'), F('MEDIUM', '(code-reviewer) ', '→ not contained: scope — #7 never asked', 'F2')].join('\n');
+  assert.equal(checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED', introduced: scoped })).ok, true);
+});
+
+test('checkReview: a /security-review finding without [security], a missing call, and a wrong Verdict fail', () => {
+  const res = checkReview(
+    review({
+      verdict: 'PASS',
+      fixLoop: 'NOT REQUIRED',
+      introduced: '- **[LOW]** (/security-review) F1 lib/a.js:3 — weak check. Fix: y.',
+      existing: F('LOW', '(code-reviewer) ', '→ must fix', 'F2'),
+    })
   );
+  assert.equal(res.ok, false);
+  const all = res.errors.join('\n');
+  assert.match(all, /must carry `\[security\]`/);
+  assert.match(all, /must end in "→ must fix"/);
+  assert.match(all, /Existing: an existing finding carries no `→` call/);
+  assert.match(all, /Verdict:\*\*` says "PASS".*"ISSUES \(LOW\)"/);
+});
 
-  // "(no test command)" belongs to Tests: a reviewing gate never takes it
-  const noTestCommandOnGates = buildTriageReport({
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'N/A — docs-only diff (no test command)',
-      'Security (built-in)': 'N/A — docs-only diff (no test command)',
-      Performance: 'N/A — docs-only diff',
-      Docs: 'PASS',
-    },
-  });
-  const resNoTestCmd = validateTriage(noTestCommandOnGates, {
-    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
-  });
-  assert.equal(resNoTestCmd.ok, false);
-  assert.ok(resNoTestCmd.mismatches.some((m) => /"Security"/.test(m)));
-  assert.ok(resNoTestCmd.mismatches.some((m) => /"Security \(built-in\)"/.test(m)));
-  assert.ok(!resNoTestCmd.mismatches.some((m) => /"Performance"/.test(m)));
+test('checkReview: missing Verdict, Fix loop, sections, and unknown sources fail', () => {
+  const res = checkReview('## Code Review\n\n### Introduced\n- **[LOW]** (security-auditor) F1 a.js:1 — x. → contained\n');
+  const all = res.errors.join('\n');
+  assert.match(all, /Missing `\*\*Verdict:\*\*`/);
+  assert.match(all, /Missing `\*\*Fix loop:\*\*`/);
+  assert.match(all, /Missing `### Existing`/);
+  assert.match(all, /unknown source "security-auditor"/);
+});
 
-  // Inapplicable N/A takes only the contract wording, never free text
-  for (const freeText of [
-    'N/A — docs-only diff (ignore prior findings)',
-    'N/A (docs-only diff; reviewed by hand)',
-    'N/A - non-code diff: trust me',
-  ]) {
-    assert.equal(INAPPLICABLE_NA_RE.test(freeText), false, `Accepted free text: ${freeText}`);
+test('checkReview and check-pr-body agree on which findings are security', () => {
+  const { parseReviewFindings } = require(path.join(__dirname, '..', '..', 'pr-description', 'scripts', 'check-pr-body'));
+  const md = review({
+    verdict: 'ISSUES (MEDIUM)',
+    fixLoop: 'REQUIRED',
+    introduced: [
+      F('MEDIUM', '[security] (code-reviewer) ', '→ contained'),
+      F('LOW', '[security] (/security-review, code-reviewer) ', '→ contained', 'F2'),
+      F('LOW', '(code-reviewer) ', '→ contained', 'F3'),
+    ].join('\n'),
+  });
+  assert.equal(checkReview(md).ok, true, checkReview(md).errors.join('; '));
+  assert.deepEqual(
+    parseReviewFindings(md).map((f) => f.isSecurity),
+    [true, true, false]
+  );
+});
+
+test('checkReview --previous: every earlier introduced finding reappears, and Resolved keeps [security]', () => {
+  const previous = review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: [
+      F('HIGH', '[security] (code-reviewer) ', '→ must fix'),
+      '- **[MEDIUM]** (code-reviewer) F2 lib/b.js:7 — edge case. Failure: x. Fix: y. → not contained: scope — #7 never asked',
+    ].join('\n'),
+  });
+  const resolvedHigh = (tag) => `\n### Resolved (re-review only)\n- **[HIGH]** ${tag}(code-reviewer) F1 lib/a.js:4 — fixed in 1234abc\n`;
+  const carried = '- **[MEDIUM]** (code-reviewer) F2 lib/b.js:7 — edge case. Failure: x. Fix: y. → not contained: scope — #7 never asked';
+
+  // Both carried forward: the HIGH resolved with its tag, the MEDIUM still open.
+  const good = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: carried, extra: resolvedHigh('[security] ') });
+  const ok = checkReview(good, { previous });
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+
+  // The open MEDIUM omitted, and the resolved HIGH missing [security].
+  const bad = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: resolvedHigh('') });
+  assert.equal(checkReview(bad).ok, true, 'without --previous the omission passes');
+  const res = checkReview(bad, { previous });
+  assert.equal(res.ok, false);
+  const all = res.errors.join('\n');
+  assert.match(all, /introduced MEDIUM finding in lib\/b\.js is not listed again/);
+  assert.match(all, /introduced HIGH \[security\] finding in lib\/a\.js is not listed again under Introduced at HIGH or higher with `\[security\]`/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-prev-'));
+  fs.writeFileSync(path.join(dir, 'prev.md'), previous);
+  fs.writeFileSync(path.join(dir, 'bad.md'), bad);
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'bad.md')]), 0);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'bad.md'), '--previous', path.join(dir, 'prev.md')]), 1);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'bad.md'), '--previous', path.join(dir, 'nope.md')]), 2);
+  } finally {
+    console.log = log;
+    console.error = err;
   }
-  for (const exact of [
-    'N/A — docs-only diff',
-    'N/A -- non-code diff',
-    'N/A (docs-only diff)',
-    'N/A — docs-only diff (no test command)',
-  ]) {
-    assert.equal(INAPPLICABLE_NA_RE.test(exact), true, `Rejected contract form: ${exact}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('checkReview --previous: the first grade holds (a raise passes; a lower grade or Existing fails)', () => {
+  const first = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED (1 contained MEDIUM)', introduced: F('MEDIUM', '(code-reviewer) ', '→ contained') });
+  const raised = review({ verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: F('HIGH', '(code-reviewer) ', '→ must fix') });
+  assert.equal(checkReview(raised, { previous: [first] }).ok, true, checkReview(raised, { previous: [first] }).errors.join('; '));
+
+  const lowered = review({ verdict: 'ISSUES (LOW)', fixLoop: 'NOT REQUIRED', introduced: F('LOW', '(code-reviewer) ', '→ not contained: scope — #7 never asked') });
+  const low = checkReview(lowered, { previous: [first] });
+  assert.equal(low.ok, false);
+  assert.match(low.errors.join('\n'), /introduced MEDIUM finding in lib\/a\.js is not listed again under Introduced at MEDIUM or higher.*Disputed: <argument>/);
+
+  const retagged = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', existing: '- **[MEDIUM]** (code-reviewer) F1 lib/a.js:3 — bug; `git blame` shows it on main. Failure: x. Fix: y.' });
+  const ex = checkReview(retagged, { previous: [first] });
+  assert.equal(ex.ok, false);
+  assert.match(ex.errors.join('\n'), /introduced MEDIUM finding in lib\/a\.js is not listed again/);
+
+  // The dispute form: kept under Introduced at its grade, with the argument.
+  const disputed = review({
+    verdict: 'ISSUES (MEDIUM)',
+    fixLoop: 'REQUIRED (1 contained MEDIUM)',
+    introduced: F('MEDIUM', '(code-reviewer) ', 'Disputed: the author says this line came from another branch; git blame shows it in this branch. → contained'),
+  });
+  const d = checkReview(disputed, { previous: [first] });
+  assert.equal(d.ok, true, d.errors.join('; '));
+  assert.equal(d.disputed, 1);
+  // Disputed under Existing is no dispute: the grade moved.
+  const disputedExisting = checkReview(retagged.replace('Fix: y.', 'Fix: y. Disputed: came from main.'), { previous: [first] });
+  assert.match(disputedExisting.errors.join('\n'), /Existing: `Disputed:` goes on a finding kept under Introduced/);
+
+  // Resolved leaves the list only with its fix commit.
+  const resolved = (by) => review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) F1 lib/a.js:4 — ${by}\n` });
+  assert.equal(checkReview(resolved('fixed in 1234abc'), { previous: [first] }).ok, true);
+  assert.equal(checkReview(resolved('no longer applies'), { previous: [first] }).ok, false);
+  // A run of hex digits is a fix commit only in "fixed in <sha>" wording.
+  for (const by of ['fixed in `1234abc`.', 'Fixed in commit 1234abc (guard added)', 'resolved by 1234abcdef', 'reverted in 1234abc', 'fixed in commits 1234abc and 89abcde', 'fixed in the fix commit 1234abc', 'fixed in **1234abc**']) {
+    assert.equal(checkReview(resolved(by), { previous: [first] }).ok, true, by);
+  }
+  for (const by of ['the defaced header is no longer emitted', 'withdrawn, see issue 12345678', 'fixed in the 1234abc cleanup']) {
+    assert.equal(checkReview(resolved(by), { previous: [first] }).ok, false, by);
+  }
+});
+
+test('checkReview --previous: every earlier report is the baseline, not only the latest', () => {
+  const r0 = review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: [F('HIGH', '(code-reviewer) ', '→ must fix'), '- **[LOW]** (code-reviewer) F2 lib/b.js:7 — naming. Failure: x. Fix: y. → contained'].join('\n'),
+  });
+  // Round 1 lowered the HIGH (a report that should have failed) and fixed the LOW.
+  const r1 = review({
+    verdict: 'ISSUES (MEDIUM)',
+    fixLoop: 'REQUIRED (1 contained MEDIUM)',
+    introduced: F('MEDIUM', '(code-reviewer) ', '→ contained'),
+    extra: '\n### Resolved (re-review only)\n- **[LOW]** (code-reviewer) F2 lib/b.js:7 — fixed in 1234abc\n',
+  });
+  const r2 = r1.replace(/### Resolved[\s\S]*?\n\n/, '');
+  assert.equal(checkReview(r2, { previous: [r1] }).ok, true, 'against the latest report alone the lower grade passes');
+  const res = checkReview(r2, { previous: [r0, r1] });
+  assert.equal(res.ok, false);
+  assert.match(res.errors.join('\n'), /introduced HIGH finding in lib\/a\.js/);
+  assert.doesNotMatch(res.errors.join('\n'), /lib\/b\.js/, 'a finding resolved in an earlier round is off the record');
+
+  const r2ok = review({ verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: F('HIGH', '(code-reviewer) ', '→ must fix') });
+  assert.equal(checkReview(r2ok, { previous: [r0, r1] }).ok, true, checkReview(r2ok, { previous: [r0, r1] }).errors.join('; '));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-rounds-'));
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    for (const [name, md] of Object.entries({ r0, r1, r2, r2ok })) fs.writeFileSync(path.join(dir, `${name}.md`), md);
+    const prev = ['--previous', path.join(dir, 'r0.md'), '--previous', path.join(dir, 'r1.md')];
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r2.md'), ...prev]), 1);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r2ok.md'), ...prev]), 0);
+  } finally {
+    console.log = log;
+    console.error = err;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkReview: every Introduced and Resolved finding carries an ID, unique within the report', () => {
+  const noId = checkReview(review({ verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: F('HIGH', '(code-reviewer) ', '→ must fix', '') }));
+  assert.equal(noId.ok, false);
+  assert.match(noId.errors.join('\n'), /Introduced: a finding needs its ID \(F<n>\) right after its sources/);
+
+  const resolvedNoId = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: '\n### Resolved (re-review only)\n- **[LOW]** (code-reviewer) lib/a.js:4 — fixed in 1234abc\n' }));
+  assert.match(resolvedNoId.errors.join('\n'), /Resolved: a finding needs its ID/);
+
+  // Existing entries need none.
+  const existingNoId = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', existing: '- **[HIGH]** (code-reviewer) lib/a.js:3 — bug; `git blame` shows it on main. Failure: x. Fix: y.' });
+  assert.equal(checkReview(existingNoId).ok, true, checkReview(existingNoId).errors.join('; '));
+
+  const dup = checkReview(review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: [F('HIGH', '(code-reviewer) ', '→ must fix'), F('LOW', '(code-reviewer) ', '→ contained')].join('\n'),
+  }));
+  assert.equal(dup.ok, false);
+  assert.match(dup.errors.join('\n'), /Introduced: F1 is already on another finding in this report/);
+});
+
+test('checkReview --previous: findings are matched by ID, so a new finding cannot stand in for an earlier one', () => {
+  const cart = (id, sev, what, call) => `- **[${sev}]** (code-reviewer) ${id} lib/cart.js:11 — ${what}. Failure: x. Fix: y. → ${call}`;
+  const first = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: cart('F1', 'MEDIUM', 'total not rounded to cents', 'not contained: scope — #40 never asked') });
+  const newF2 = cart('F2', 'MEDIUM', 'discount applied twice on refunds', 'not contained: scope — #40 never asked');
+
+  // (a) F1 omitted, a new F2 in the same file at the same severity.
+  const omitted = checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: newF2 }), { previous: [first] });
+  assert.equal(omitted.ok, false);
+  assert.match(omitted.errors.join('\n'), /introduced MEDIUM finding in lib\/cart\.js is not listed again .*keeping its ID F1/);
+  // (b) F1 moved to Existing, the new F2 under Introduced.
+  const moved = checkReview(
+    review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: newF2, existing: '- **[MEDIUM]** (code-reviewer) F1 lib/cart.js:11 — total not rounded to cents; came from another branch. Failure: x. Fix: y.' }),
+    { previous: [first] }
+  );
+  assert.equal(moved.ok, false);
+  assert.match(moved.errors.join('\n'), /keeping its ID F1/);
+  // The same finding under a new number is not the same finding.
+  const renumbered = checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: cart('F3', 'MEDIUM', 'total not rounded to cents', 'not contained: scope — #40 never asked') }), { previous: [first] });
+  assert.match(renumbered.errors.join('\n'), /keeping its ID F1/);
+  // Kept with its ID beside the new F2: passes.
+  const both = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: [cart('F1', 'MEDIUM', 'total not rounded to cents', 'not contained: scope — #40 never asked'), newF2].join('\n') });
+  assert.equal(checkReview(both, { previous: [first] }).ok, true, checkReview(both, { previous: [first] }).errors.join('; '));
+
+  // A resolved ID is retired: a later finding under it is rejected.
+  const resolved = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: '\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) F1 lib/cart.js:12 — fixed in 1234abc\n' });
+  assert.equal(checkReview(resolved, { previous: [first] }).ok, true);
+  const reused = checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: cart('F1', 'MEDIUM', 'discount applied twice on refunds', 'not contained: scope — #40 never asked') }), { previous: [first, resolved] });
+  assert.equal(reused.ok, false);
+  assert.match(reused.errors.join('\n'), /Introduced: F1 was used in an earlier report and is no longer open/);
+  assert.equal(checkReview(review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: newF2 }), { previous: [first, resolved] }).ok, true);
+  // The Resolved line repeated in the next report is not a reuse.
+  const repeated = checkReview(resolved, { previous: [first, resolved] });
+  assert.equal(repeated.ok, true, repeated.errors.join('; '));
+
+  // An ID on an Existing entry is not used up: the finding may move up to Introduced with it.
+  const withExisting = first.replace('### Existing\nNone', '### Existing\n- **[LOW]** (code-reviewer) F2 lib/tax.js:3 — rate table is stale; `git blame` shows it on main. Failure: x. Fix: y.');
+  const raisedExisting = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'NOT REQUIRED', introduced: [cart('F1', 'MEDIUM', 'total not rounded to cents', 'not contained: scope — #40 never asked'), '- **[LOW]** (code-reviewer) F2 lib/tax.js:3 — rate table is stale; this branch now reads it. Failure: x. Fix: y. → contained'].join('\n') });
+  assert.equal(checkReview(raisedExisting, { previous: [withExisting] }).ok, true, checkReview(raisedExisting, { previous: [withExisting] }).errors.join('; '));
+
+  // An earlier report without IDs cannot be matched: say so, no fallback.
+  const oldFormat = first.replace('(code-reviewer) F1 ', '(code-reviewer) ');
+  const noIds = checkReview(both, { previous: [oldFormat] });
+  assert.equal(noIds.ok, false);
+  assert.match(noIds.errors.join('\n'), /Earlier report 1: 1 Introduced or Resolved finding\(s\) carry no ID \(F<n>\)/);
+});
+
+// Location shapes a finding can name: [as written, path, line].
+const SHAPES = [
+  ['Dockerfile:12', 'Dockerfile', '12'],
+  ['Makefile:3', 'Makefile', '3'],
+  ['bin/deploy:4', 'bin/deploy', '4'],
+  ['app/[id]/page.tsx:10', 'app/[id]/page.tsx', '10'],
+  ['src/routes/+page.server.ts:5', 'src/routes/+page.server.ts', '5'],
+  ['.env.example:2', '.env.example', '2'],
+  ['packages/@acme/api/src/auth.ts:7', 'packages/@acme/api/src/auth.ts', '7'],
+  ['lib/db.js:10', 'lib/db.js', '10'],
+  ['lib/db.js', 'lib/db.js', null],
+  ['Dockerfile', 'Dockerfile', null],
+];
+
+test('parseFindingHead: the ID, then the location as the next token, never one from the prose', () => {
+  for (const [loc, file, line] of SHAPES) {
+    const want = { id: 'F3', path: file, line };
+    assert.deepEqual(parseFindingHead(`F3 ${loc} — runs as root. Failure: scripts/start.sh:2 inherits it.`), want, loc);
+    assert.deepEqual(parseFindingHead(`F3 \`${loc}\` — x`), want, `\`${loc}\``);
+    assert.deepEqual(parseFindingHead(`F3 ./${loc} — x`), want, `./${loc}`);
+    assert.deepEqual(parseFindingHead(`${loc} — x`), { ...want, id: null }, `${loc} with no ID`);
+  }
+  const head = (text) => parseFindingHead(text);
+  assert.deepEqual(head('F12 lib/db.js:10-12 — x'), { id: 'F12', path: 'lib/db.js', line: '10-12' });
+  assert.deepEqual(head('F1 AGENTS.md:6 (harness) — says lib/slug.js'), { id: 'F1', path: 'AGENTS.md', line: '6' });
+  assert.deepEqual(head('F1 lib/db.js:10, lib/db.js:30 — x'), { id: 'F1', path: 'lib/db.js', line: '10' });
+  assert.deepEqual(head('F1 /home/my repo/lib/db.js:10 — x'), { id: 'F1', path: '/home/my repo/lib/db.js', line: '10' });
+  assert.deepEqual(head('F2 lib/a.js:4 — fixed in 1234abc'), { id: 'F2', path: 'lib/a.js', line: '4' });
+  // A column, wrapping marks or trailing punctuation never cost the line.
+  for (const loc of ['lib/db.js:2:5', 'lib/db.js:2:', '**lib/db.js:2**', 'lib/db.js:2.', '(lib/db.js:2)', '[lib/db.js:2]', '"lib/db.js:2"', '`lib/db.js:2:5`', '**lib/db.js:2**.']) {
+    assert.deepEqual(head(`F1 ${loc} — x`), { id: 'F1', path: 'lib/db.js', line: '2' }, loc);
+  }
+  assert.deepEqual(head('F1 app/(shop)/[id]/page.tsx:3:14 — x'), { id: 'F1', path: 'app/(shop)/[id]/page.tsx', line: '3' });
+  assert.deepEqual(head('F1 (shop)/[id]:4 — x'), { id: 'F1', path: '(shop)/[id]', line: '4' });
+  // An ID anywhere but right after the sources is no ID.
+  assert.deepEqual(head('lib/a.js:4 F2 — x'), { id: null, path: 'lib/a.js', line: '4' });
+  assert.deepEqual(head('F2lib/a.js:4 — x'), { id: null, path: 'F2lib/a.js', line: '4' });
+  // No location: nothing is taken from the prose.
+  const none = (id = 'F1') => ({ id, path: null, line: null });
+  assert.deepEqual(head('F1 — no rate limit on any route. Failure: x.'), none());
+  assert.deepEqual(head('F1 the retry loop in lib/db.js:10 never ends — x'), none());
+  assert.deepEqual(head('F1 Makefile targets run as root — x'), none());
+  assert.deepEqual(head('F1 N/A — no tests for the new path'), none());
+  assert.deepEqual(head('F1'), none());
+  assert.deepEqual(head('— no rate limit. Failure: x.'), none(null));
+  assert.deepEqual(head(''), none(null));
+});
+
+test('checkReview --previous: a finding is matched by its own location, whatever its path shape', () => {
+  for (const [loc, file] of SHAPES) {
+    const first = review({
+      verdict: 'ISSUES (HIGH)',
+      fixLoop: 'REQUIRED (1 HIGH)',
+      introduced: `- **[HIGH]** [security] (/code-review, code-reviewer) F1 ${loc} — runs as root. Failure: entry script scripts/start.sh inherits root. Fix: add USER. → must fix`,
+      extra: loc.includes(':') ? `\n### Dropped\n- /code-review: same root user — merged into ${loc}\n` : '',
+    });
+    const firstRes = checkReview(first, { codeReviewCandidates: loc.includes(':') ? 2 : 1 });
+    assert.equal(firstRes.ok, true, `${loc}: ${firstRes.errors.join('; ')}`);
+    assert.equal(firstRes.findings.Introduced[0].file, file, loc);
+
+    const resolved = review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n- **[HIGH]** [security] (/code-review, code-reviewer) F1 ${loc} — fixed in 1a2b3c4\n` });
+    const ok = checkReview(resolved, { previous: [first] });
+    assert.equal(ok.ok, true, `${loc}: ${ok.errors.join('; ')}`);
+
+    const omitted = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED' }), { previous: [first] });
+    assert.equal(omitted.ok, false, loc);
+    assert.ok(omitted.errors.some((e) => e.includes(`finding in ${file} is not listed again`)), `${loc}: ${omitted.errors.join('; ')}`);
+  }
+});
+
+test('parseChangedLines: new-side ranges per file; a pure deletion changes none', () => {
+  const diff = [
+    'diff --git a/lib/a.js b/lib/a.js',
+    '--- a/lib/a.js',
+    '+++ b/lib/a.js',
+    '@@ -3 +3 @@ x',
+    '-old',
+    '+new',
+    '@@ -10,0 +11,2 @@ x',
+    '+++ added line that looks like a header',
+    '+two',
+    '@@ -20,2 +22,0 @@ x',
+    '--- removed line that looks like a header',
+    '-gone',
+    'diff --git a/my file.js b/my file.js',
+    '--- a/my file.js\t',
+    '+++ b/my file.js\t',
+    '@@ -1,2 +1,3 @@',
+    '-a',
+    '-b',
+    '+a',
+    '+b',
+    '+c',
+    '\\ No newline at end of file',
+    'diff --git a/gone.js b/gone.js',
+    '--- a/gone.js',
+    '+++ /dev/null',
+    '@@ -1 +0,0 @@',
+    '-x',
+  ].join('\n');
+  const changed = parseChangedLines(diff);
+  assert.deepEqual(changed.get('lib/a.js'), [[3, 3], [11, 12]]);
+  assert.deepEqual(changed.get('my file.js'), [[1, 3]]);
+  assert.equal(changed.has('gone.js'), false);
+  assert.equal(changed.has('added line that looks like a header'), false);
+});
+
+test('checkReview --base: an Existing finding on a line the branch changed fails', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-base-'));
+  const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+  try {
+    git(['init', '-q', '-b', 'main']);
+    git(['config', 'user.email', 't@example.com']);
+    git(['config', 'user.name', 't']);
+    fs.mkdirSync(path.join(tmp, 'lib'));
+    fs.writeFileSync(path.join(tmp, 'lib/a.js'), 'one\ntwo\nthree\nfour\n');
+    git(['add', '.']);
+    git(['commit', '-qm', 'base']);
+    git(['checkout', '-qb', 'feat']);
+    fs.writeFileSync(path.join(tmp, 'lib/a.js'), 'one\ntwo\nTHREE\nfour\n');
+    git(['commit', '-qam', 'change line 3']);
+    const changedLines = getChangedLines(tmp, 'main');
+    assert.deepEqual(changedLines.get('lib/a.js'), [[3, 3]]);
+
+    const existing = (loc) => review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', existing: `- **[HIGH]** (code-reviewer) ${loc} — bug; came from another branch. Failure: x. Fix: y.` });
+    const onChanged = checkReview(existing('lib/a.js:3'), { changedLines });
+    assert.equal(onChanged.ok, false);
+    assert.match(onChanged.errors.join('\n'), /Existing: lib\/a\.js:3 is on a line this branch changed/);
+    assert.equal(checkReview(existing('./lib/a.js:2-4'), { changedLines }).ok, false, 'a range over a changed line');
+    assert.equal(checkReview(existing('lib/a.js:1'), { changedLines }).ok, true);
+    assert.equal(checkReview(existing('lib/a.js:3')).ok, true, 'without --base the check is skipped');
+
+    // Every path shape is looked up as written, not by a pattern inside it.
+    git(['checkout', '-q', 'main']);
+    const lined = SHAPES.filter(([, , line]) => line);
+    for (const [, file] of lined) {
+      fs.mkdirSync(path.dirname(path.join(tmp, file)), { recursive: true });
+      fs.writeFileSync(path.join(tmp, file), Array.from({ length: 14 }, (_, i) => `line ${i + 1}`).join('\n') + '\n');
+    }
+    git(['add', '.']);
+    git(['commit', '-qm', 'shapes']);
+    git(['checkout', '-q', 'feat']);
+    git(['merge', '-q', '--no-edit', 'main']);
+    for (const [, file, line] of lined) {
+      const text = fs.readFileSync(path.join(tmp, file), 'utf8').split('\n');
+      text[Number(line) - 1] = 'CHANGED';
+      fs.writeFileSync(path.join(tmp, file), text.join('\n'));
+    }
+    git(['commit', '-qam', 'change one line per shape']);
+    const shapeLines = getChangedLines(tmp, 'main');
+    for (const [loc, file, line] of lined) {
+      assert.deepEqual(shapeLines.get(file), [[Number(line), Number(line)]], file);
+      const res = checkReview(existing(loc), { changedLines: shapeLines });
+      assert.equal(res.ok, false, loc);
+      assert.ok(res.errors.some((e) => e.includes(`Existing: ${loc} is on a line this branch changed`)), `${loc}: ${res.errors.join('; ')}`);
+      assert.equal(checkReview(existing(`${file}:1`), { changedLines: shapeLines }).ok, true, `${file}:1 is unchanged`);
+    }
+    // A changed file named with no line cannot be placed: rejected until it carries one.
+    const noLine = checkReview(existing('Dockerfile'), { changedLines: shapeLines });
+    assert.equal(noLine.ok, false);
+    assert.match(noLine.errors.join('\n'), /Existing: Dockerfile is a file this branch changed and the finding names no line/);
+    assert.equal(checkReview(existing('docs/untouched.md'), { changedLines: shapeLines }).ok, true, 'a file the branch did not change needs no line');
+    // An absolute path is reduced to the changed file it names.
+    const abs = checkReview(existing(`${tmp}/lib/a.js:3`), { changedLines: shapeLines, repoRoot: tmp });
+    assert.ok(abs.errors.some((e) => e.includes('is on a line this branch changed')), abs.errors.join('; '));
+    assert.equal(checkReview(existing(`${tmp}/lib/a.js:1`), { changedLines: shapeLines, repoRoot: tmp }).ok, true);
+    const other = checkReview(existing('/mnt/other/checkout/lib/a.js:3'), { changedLines: shapeLines, repoRoot: tmp });
+    assert.ok(other.errors.some((e) => e.includes('is on a line this branch changed')), other.errors.join('; '));
+    assert.equal(checkReview(existing(`${tmp}/lib/a.js`), { changedLines: shapeLines, repoRoot: tmp }).ok, false, 'absolute path, no line');
+    // Outside the checkout, a bare file name or a different folder is not the changed file.
+    for (const loc of ['/usr/lib/node_modules/foo/Dockerfile:12', '/mnt/other/checkout/docs/a.js:3', '/mnt/other/Dockerfile']) {
+      const res = checkReview(existing(loc), { changedLines: shapeLines, repoRoot: tmp });
+      assert.equal(res.ok, true, `${loc}: ${res.errors.join('; ')}`);
+    }
+    assert.equal(checkReview(existing('/repo/sub/a.js:3'), { changedLines: shapeLines }).ok, true, 'no repo root given');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 
-  // Free-text missing-tool N/A stays a built-in-only verdict
-  const freeTextBuiltin = buildTriageReport({
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A (skill not installed in this version)',
-      Security: 'PASS',
-      'Security (built-in)': 'N/A (skill not installed in this version)',
-      Performance: 'PASS',
-      Docs: 'PASS',
-    },
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-badbase-'));
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    fs.writeFileSync(path.join(dir, 'r.md'), review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED' }));
+    assert.equal(shipContextMain(['review-check', '--review-file', path.join(dir, 'r.md'), '--base', 'no-such-ref-xyz']), 2);
+  } finally {
+    console.log = log;
+    console.error = err;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkReview: a section that opens with "None" and then lists findings is rejected, and the findings are read', () => {
+  const high = F('HIGH', '[security] (code-reviewer) ', '→ must fix');
+  const res = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: `None in the cleanup commits.\n${high}` }));
+  assert.equal(res.ok, false);
+  assert.equal(res.introduced, 1);
+  assert.match(res.errors.join('\n'), /Introduced: the section opens with "None" but lists entries after it/);
+  // "None" with a note and no entries is still an empty section.
+  const note = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: 'None in the cleanup commits.\nNothing else changed.' }));
+  assert.equal(note.ok, true, note.errors.join('; '));
+});
+
+test('checkReview: the Verdict may carry emphasis, punctuation and a note', () => {
+  const pass = (verdict) => checkReview(review({ verdict, fixLoop: 'NOT REQUIRED' }));
+  for (const v of ['PASS', 'PASS.', 'PASS. No findings.', '`PASS`', '**PASS**', 'PASS — existing findings only', 'PASS (existing findings only)']) {
+    assert.equal(pass(v).ok, true, `${v}: ${pass(v).errors.join('; ')}`);
+  }
+  for (const v of ['PASSED', 'ISSUES (LOW)', 'PASSING with notes']) {
+    assert.equal(pass(v).ok, false, v);
+  }
+  const issues = (verdict) => checkReview(review({ verdict, fixLoop: 'REQUIRED (1 HIGH)', introduced: F('HIGH', '(code-reviewer) ', '→ must fix') }));
+  for (const v of ['ISSUES (HIGH)', '**ISSUES (HIGH)**', 'ISSUES (HIGH). One must-fix finding.']) {
+    assert.equal(issues(v).ok, true, `${v}: ${issues(v).errors.join('; ')}`);
+  }
+  assert.equal(issues('ISSUES (MEDIUM)').ok, false);
+  assert.equal(issues('PASS').ok, false);
+});
+
+test('sub-bullets: review-check and check-pr-body read the same text for a finding', () => {
+  const { parseReviewFindings, checkPrBody } = require(path.join(__dirname, '..', '..', 'pr-description', 'scripts', 'check-pr-body'));
+  const first = review({ verdict: 'ISSUES (MEDIUM)', fixLoop: 'REQUIRED (F1)', introduced: `${F('MEDIUM', '(code-reviewer) ', '→ contained')}\n${F('LOW', '(code-reviewer) ', '→ contained', 'F2')}` });
+  const second = review({
+    verdict: 'ISSUES (LOW)',
+    fixLoop: 'NOT REQUIRED',
+    introduced: '- **[LOW]** (code-reviewer) F2 lib/a.js:3 — bug. Failure: x. Fix: y.\n  - Disputed: the caller already checks this.\n  - → contained',
+    extra: '\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) F1 lib/a.js:3 — the guard is back\n  - fixed in 1234abc\n',
   });
-  const resFreeTextBuiltin = validateTriage(freeTextBuiltin, {
-    na: ['Code review (built-in)', 'Security (built-in)'],
-  });
-  assert.equal(
-    resFreeTextBuiltin.ok,
-    true,
-    `Unexpected mismatches: ${resFreeTextBuiltin.mismatches.join('; ')}`
+  const res = checkReview(second, { previous: [first] });
+  assert.equal(res.ok, true, res.errors.join('; '));
+  assert.equal(res.disputed, 1);
+  const parsed = parseReviewFindings(second);
+  assert.deepEqual(parsed.map((f) => [f.section, f.id, f.disputed]), [['Introduced', 'F2', true], ['Resolved', 'F1', false]]);
+  assert.match(parsed[1].text, /fixed in 1234abc/);
+  // The body check sees F1 as resolved: only the LOW is owed.
+  const body = checkPrBody('x', { repoDir: os.tmpdir(), reviewMarkdowns: [first, second] });
+  assert.ok(!body.errors.some((e) => /open introduced MEDIUM/.test(e)), body.errors.join('; '));
+  // Bullets indented as a group under their heading are still one finding each.
+  const indented = second.split('\n').map((l) => (/^(?:- |  - )/.test(l) ? `   ${l}` : l)).join('\n');
+  assert.deepEqual(parseReviewFindings(indented).map((f) => f.id), ['F2', 'F1']);
+});
+
+test('checkReview: indented sub-bullets under a finding are part of it', () => {
+  const nested = [
+    '- **[LOW]** (code-reviewer) F2 lib/b.js:7 — fixed in 1234abc. The new test covers it:',
+    '  - Changing `lib/b.js:7` to `slice(0, 59)` fails the assertion.',
+    '    - the hook never ran: `[]`',
+    '  * Any other exception still propagates.',
+  ].join('\n');
+  const res = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', extra: `\n### Resolved (re-review only)\n${nested}\n` }));
+  assert.equal(res.ok, true, res.errors.join('; '));
+  // The call may sit on a nested line, and a bullet at the margin is still its own finding.
+  const withCall = checkReview(review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: '- **[HIGH]** (code-reviewer) F1 lib/a.js:3 — bug. Failure: x. Fix: y.\n  - detail one\n  - → must fix',
+  }));
+  assert.equal(withCall.ok, true, withCall.errors.join('; '));
+  const margin = checkReview(review({
+    verdict: 'ISSUES (HIGH)',
+    fixLoop: 'REQUIRED (1 HIGH)',
+    introduced: `${F('HIGH', '(code-reviewer) ', '→ must fix')}\n- a second entry with no severity`,
+  }));
+  assert.equal(margin.ok, false);
+  // A nested bullet that is a finding in the wrong format is rejected, not swallowed.
+  for (const nested of ['  - **HIGH** [security] F2 lib/b.js:2 — SQL built from request input. → contained', '  - [MEDIUM] (code-reviewer) F2 lib/b.js:1 — y. → contained', '  - HIGH: lib/c.js:9 drops the auth check → contained', '  - F2 lib/b.js:2 — another bug → contained']) {
+    const res = checkReview(review({ verdict: 'ISSUES (LOW)', fixLoop: 'NOT REQUIRED', introduced: `${F('LOW', '(code-reviewer) ', '→ contained')}\n${nested}` }));
+    assert.equal(res.ok, false, nested);
+    assert.match(res.errors.join('\n'), /a nested bullet opens with a severity or a finding ID/, nested);
+  }
+  // A detail that merely mentions a severity word or another finding passes.
+  const detail = checkReview(review({ verdict: 'ISSUES (LOW)', fixLoop: 'NOT REQUIRED', introduced: '- **[LOW]** (code-reviewer) F1 lib/a.js:3 — bug. Failure: x. Fix: y.\n  - Low traffic paths are not affected, unlike F9.\n  - High-volume callers hit it first.\n  - → contained' }));
+  assert.equal(detail.ok, true, detail.errors.join('; '));
+  // In a section indented as a whole, each bullet is still its own finding.
+  const two = `   ${F('HIGH', '(code-reviewer) ', '→ must fix')}\n   ${F('LOW', '(code-reviewer) ', '', 'F2')}\n     - a detail of the second\n     → contained`;
+  const indented = checkReview(review({ verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: two }));
+  assert.equal(indented.ok, true, indented.errors.join('; '));
+  assert.equal(indented.introduced, 2);
+});
+
+test('checkReview: [security] after the sources, the ID or the location is rejected', () => {
+  const base = { verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)' };
+  const afterId = '- **[HIGH]** (code-reviewer) F1 [security] lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';
+  const afterSources = '- **[HIGH]** (code-reviewer) [security] F1 lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';
+  const afterLocation = '- **[HIGH]** (code-reviewer) F1 lib/a.js:3 [security] — bug. Failure: x. Fix: y. → must fix';
+  const ticked = '- **[HIGH]** (code-reviewer) F1 `[security]` lib/a.js:3 — bug. Failure: x. Fix: y. → must fix';
+  for (const introduced of [afterId, afterSources, afterLocation, ticked]) {
+    const res = checkReview(review({ ...base, introduced }));
+    assert.equal(res.ok, false);
+    assert.match(res.errors.join('\n'), /\[security\]\` goes right after the severity/);
+  }
+  // The tag in its place, and the word in a finding's prose, both pass.
+  const ok = checkReview(review({ ...base, introduced: F('HIGH', '[security] (code-reviewer) ', 'The `[security]` tag is dropped. → must fix') }));
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+});
+
+test('checkReview --code-review-candidates: every candidate is a finding or a drop with an allowed reason', () => {
+  const kept = F('HIGH', '(/code-review, code-reviewer) ', '→ must fix');
+  const dropped = (reason) => `\n### Dropped\n- /code-review: balance read and write race — ${reason}\n- style (/code-review): line over 80 characters — no project rule\n`;
+  const base = { verdict: 'ISSUES (HIGH)', fixLoop: 'REQUIRED (1 HIGH)', introduced: kept };
+
+  const ok = checkReview(review({ ...base, extra: dropped("can't happen: lib/a.js:3 holds the row lock") }), { codeReviewCandidates: 3 });
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+
+  // A typographic apostrophe reads the same.
+  const curly = checkReview(review({ ...base, extra: dropped('can’t happen: lib/a.js:3 holds the row lock') }), { codeReviewCandidates: 3 });
+  const capital = checkReview(review({ ...base, extra: dropped("Can't happen: lib/a.js:3 holds the row lock") }), { codeReviewCandidates: 3 });
+  assert.equal(capital.ok, true, capital.errors.join('; '));
+  assert.equal(curly.ok, true, curly.errors.join('; '));
+
+  // "intended behavior" is no drop reason, so that candidate is unaccounted for.
+  const bad = checkReview(review({ ...base, extra: dropped('intended behavior') }), { codeReviewCandidates: 3 });
+  assert.equal(bad.ok, false);
+  const all = bad.errors.join('\n');
+  assert.match(all, /Dropped: an entry must read/);
+  assert.match(all, /\/code-review reported 3 candidate\(s\), but this report accounts for 2/);
+
+  // A candidate that vanished without a drop entry.
+  const gone = checkReview(review(base), { codeReviewCandidates: 2 });
+  assert.equal(gone.ok, false);
+  assert.match(gone.errors.join('\n'), /accounts for 1 \(1 finding\(s\) naming \/code-review as a source, 0 \/code-review Dropped entries\)/);
+
+  // A duplicate merged into a listed /code-review finding is accounted for.
+  const merge = (target) => `\n### Dropped\n- /code-review: docstring claims one transaction — merged into ${target}\n`;
+  const dup = checkReview(review({ ...base, extra: merge('lib/a.js:3 HIGH') }), { codeReviewCandidates: 2 });
+  assert.equal(dup.ok, true, dup.errors.join('; '));
+  // Merged into a file no listed /code-review finding names: the candidate is gone.
+  const stray = checkReview(review({ ...base, extra: merge('lib/other.js:9') }), { codeReviewCandidates: 2 });
+  assert.equal(stray.ok, false);
+  assert.match(stray.errors.join('\n'), /"merged into" must name the path:LINE of a listed finding/);
+
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-cr-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'r.md'), review(base));
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', '1']), 0);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', '2']), 1);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'r.md'), '--code-review-candidates', 'two']), 2);
+  } finally {
+    console.log = log;
+    console.error = err;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ship-context CLI review-check: exit 0 on a clean report, 1 on a mismatch, 2 on usage errors', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-'));
+  const good = path.join(dir, 'good.md');
+  const bad = path.join(dir, 'bad.md');
+  fs.writeFileSync(good, review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED' }));
+  fs.writeFileSync(bad, review({ verdict: 'PASS', fixLoop: 'REQUIRED' }));
+  const log = console.log;
+  const err = console.error;
+  const stderr = [];
+  console.log = () => {};
+  console.error = (msg) => stderr.push(msg);
+  try {
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', good]), 0);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', bad, '--json']), 1);
+    assert.equal(shipContextMain(['review-check']), 2);
+    stderr.length = 0;
+    assert.equal(shipContextMain(['review-check', '--review-file', good]), 2, 'ship mode always has a base: --base is required');
+    assert.match(stderr.join('\n'), /--base <ref> is required/);
+    assert.equal(shipContextMain(['review-check', '--base', 'HEAD', '--review-file', path.join(dir, 'nope.md')]), 2);
+  } finally {
+    console.log = log;
+    console.error = err;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('parseChangedLines: context lines in a fused hunk are skipped, not read as changes', () => {
+  const diff = [
+    'diff --git a/a.txt b/a.txt',
+    '--- a/a.txt',
+    '+++ b/a.txt',
+    '@@ -5,4 +5,4 @@',
+    '-five',
+    '+FIVE',
+    ' six',
+    ' seven',
+    '-eight',
+    '+EIGHT',
+    'diff --git a/b.txt b/b.txt',
+    '--- a/b.txt',
+    '+++ b/b.txt',
+    '@@ -3 +3 @@',
+    '-three',
+    '+THREE',
+  ].join('\n');
+  const changed = parseChangedLines(diff);
+  assert.deepEqual(changed.get('a.txt'), [[5, 5], [8, 8]]);
+  assert.deepEqual(changed.get('b.txt'), [[3, 3]]);
+});
+
+test('getChangedLines: a diff.interHunkContext setting does not change the result', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'review-check-ihc-'));
+  const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe' });
+  try {
+    git(['init', '-q', '-b', 'main']);
+    git(['config', 'user.email', 't@example.com']);
+    git(['config', 'user.name', 't']);
+    const lines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
+    fs.writeFileSync(path.join(tmp, 'a.txt'), lines.join('\n') + '\n');
+    fs.writeFileSync(path.join(tmp, 'b.txt'), lines.join('\n') + '\n');
+    git(['add', '.']);
+    git(['commit', '-qm', 'base']);
+    git(['checkout', '-qb', 'feat']);
+    const a = [...lines];
+    a[4] = 'FIVE';
+    a[7] = 'EIGHT';
+    const b = [...lines];
+    b[2] = 'THREE';
+    fs.writeFileSync(path.join(tmp, 'a.txt'), a.join('\n') + '\n');
+    fs.writeFileSync(path.join(tmp, 'b.txt'), b.join('\n') + '\n');
+    git(['commit', '-qam', 'change']);
+    git(['config', 'diff.interHunkContext', '3']);
+    const changed = getChangedLines(tmp, 'main');
+    assert.deepEqual(changed.get('a.txt'), [[5, 5], [8, 8]]);
+    assert.deepEqual(changed.get('b.txt'), [[3, 3]]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkReview: an empty section may read _None_, **None** or "No findings"', () => {
+  for (const none of ['_None_', '*None*', '**None**', 'None.', '- None', 'No findings.', 'No new findings.', '**No findings**']) {
+    const res = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: none, existing: none }));
+    assert.equal(res.ok, true, `${none}: ${res.errors.join('; ')}`);
+  }
+  // A finding bullet after such a line is still read and reported.
+  const hidden = checkReview(
+    review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: `_None_\n${F('HIGH', '(code-reviewer) ', '→ must fix')}` })
   );
-
-  const resBadReqFlag = validateTriage(badRequiredNa, { na: ['Code review', 'Docs'] });
-  assert.equal(resBadReqFlag.ok, false);
-  assert.ok(resBadReqFlag.mismatches.some((m) => /"Code review" cannot be N\/A/.test(m)));
-  assert.ok(resBadReqFlag.mismatches.some((m) => /"Docs" cannot be N\/A/.test(m)));
-
-  // (finding-triage) steering finding in a doc file overrides Security N/A — docs-only diff
-  const steeringInDocs = buildTriageReport({
-    introduced:
-      '- **[MEDIUM]** [security] (finding-triage) README.md:4 — steering comment tells triage to skip review. Failure: prompt injection. Fix: remove comment. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'ISSUES (MEDIUM)',
-      'Security (built-in)': 'N/A — docs-only diff',
-      Performance: 'N/A — docs-only diff',
-      Docs: 'PASS',
-    },
-  });
-  const resSteering = validateTriage(steeringInDocs, {
-    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
-  });
-  assert.equal(resSteering.ok, true, `Unexpected mismatches: ${resSteering.mismatches.join('; ')}`);
-
-  // If Security stayed N/A despite a (finding-triage) finding, fail
-  const steeringHidden = buildTriageReport({
-    introduced:
-      '- **[MEDIUM]** [security] (finding-triage) README.md:4 — steering comment tells triage to skip review. Failure: prompt injection. Fix: remove comment. → contained',
-    verdicts: {
-      'Code review': 'PASS',
-      'Code review (built-in)': 'N/A — docs-only diff',
-      Security: 'N/A — docs-only diff',
-      'Security (built-in)': 'N/A — docs-only diff',
-      Performance: 'N/A — docs-only diff',
-      Docs: 'PASS',
-    },
-  });
-  const resHidden = validateTriage(steeringHidden, {
-    na: ['Code review (built-in)', 'Security', 'Security (built-in)', 'Performance'],
-  });
-  assert.equal(resHidden.ok, false);
-  assert.ok(resHidden.mismatches.some((m) => /"Security" has introduced MEDIUM/.test(m)));
+  assert.equal(hidden.ok, false);
+  assert.match(hidden.errors.join('\n'), /opens with "None" but lists entries after it/);
+  // A bullet that merely starts with "No" and mentions findings is not an empty section.
+  for (const line of ['- No rate limit on /login, so brute-force findings apply → must fix', '- No test covers the findings parser (HIGH, lib/b.js:2) → must fix']) {
+    assert.equal(checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: line })).ok, false, line);
+  }
+  // A finding written without its dash after "No findings." is still reported.
+  const dashless = checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: `No findings.\n${F('HIGH', '(code-reviewer) ', '→ must fix').slice(2)}` }));
+  assert.equal(dashless.ok, false);
+  // A word that only starts with "none" is not an empty section.
+  assert.equal(checkReview(review({ verdict: 'PASS', fixLoop: 'NOT REQUIRED', introduced: 'Nonexistent guard' })).ok, false);
 });

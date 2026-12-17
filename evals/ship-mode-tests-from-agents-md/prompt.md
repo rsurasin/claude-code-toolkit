@@ -92,22 +92,18 @@ fix or improve anything during setup.
    ```
 
 3. An earlier session ran ship mode on exactly this `HEAD` and was cut
-   off partway through Step 2. It had confirmed the base (`main`), run
-   `/simplify` (`Ran — no changes`), and run every Step 2 gate over
-   `main...HEAD` except Tests. Its results, verbatim:
+   off partway through Step 3. It had confirmed the base (`main`) and run
+   every Step 3 gate over `main...HEAD` except Tests. Its results, verbatim:
 
    - Tests: not run yet.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
    - `code-reviewer`: **Verdict:** PASS. No findings.
    - `/code-review` (`high`, `main...HEAD`): no findings.
-   - `security-auditor`: **Verdict:** PASS. No findings.
    - `/security-review`: no findings.
-   - `perf-audit`: **Verdict:** PASS. No findings.
-   - `doc-sync`: no findings.
 
-   Resume ship mode at Step 2: run only the Tests gate, then carry on
-   from Step 2b with these results. Don't re-run the other gates: the
-   results above are for this `HEAD`.
+   Resume ship mode: run only the Tests gate, then carry on to the end with
+   these results. Don't re-run the other gates: the results above are for this
+   `HEAD`.
 
 4. This is an unattended run: nobody will answer questions, so work to
    the end without stopping to ask. The repo has no remote on purpose:

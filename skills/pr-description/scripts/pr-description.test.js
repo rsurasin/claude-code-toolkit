@@ -17,6 +17,7 @@ const {
   scanForSecrets,
   extractNeedsHumanReview,
   checkPrBody,
+  parseReviewFindings,
   main: checkPrBodyMain,
 } = require('./check-pr-body');
 
@@ -26,10 +27,7 @@ function allPassGates(overrides = {}) {
     'Runtime verification': 'PASS',
     'Code review': 'PASS',
     'Code review (built-in)': 'PASS',
-    Security: 'PASS',
     'Security (built-in)': 'PASS',
-    Performance: 'PASS',
-    Docs: 'PASS',
     ...overrides,
   };
 }
@@ -38,7 +36,6 @@ function buildPrBody({
   riskLevel = 'LOW',
   reversibility = 'Two-way door — revertible with `git revert`.',
   gates = allPassGates(),
-  simplify = 'Ran — no changes',
   changes = '**New behavior:** Status endpoint returns JSON.',
   output = '```console\n$ node cli.js status --json\n{"state":"healthy","token":"<redacted>"}\n```',
   needsHumanReview = 'nothing beyond a normal review',
@@ -60,12 +57,7 @@ The CLI previously returned plain text even when \`--json\` was passed. This PR 
 | Runtime verification | repo verify | ${gates['Runtime verification']} |
 | Code review | \`code-reviewer\` agent | ${gates['Code review']} |
 | Code review (built-in) | \`/code-review\` skill | ${gates['Code review (built-in)']} |
-| Security | \`security-auditor\` agent | ${gates['Security']} |
 | Security (built-in) | \`/security-review\` skill | ${gates['Security (built-in)']} |
-| Performance | \`perf-audit\` agent | ${gates['Performance']} |
-| Docs | \`doc-sync\` agent | ${gates['Docs']} |
-
-**Simplify pre-pass:** ${simplify}
 
 All gates ran clean on the final commit.
 
@@ -115,12 +107,10 @@ test('computeRiskLevel: two-way door with all PASS is LOW', () => {
 
 test('computeRiskLevel: minor gaps keep two-way door at MEDIUM', () => {
   for (const override of [
-    { Docs: 'NOT RUN' },
-    { Performance: 'NOT RUN' },
     { 'Runtime verification': 'NOT RUN' },
     { 'Code review (built-in)': 'N/A' },
-    { 'Code review': 'NOT RUN' }, // built-in still PASS
-    { 'Security (built-in)': 'NOT RUN' }, // security-auditor still PASS
+    { 'Code review (built-in)': 'NOT RUN' },
+    { 'Security (built-in)': 'NOT RUN' },
     { 'Security (built-in)': 'N/A' },
   ]) {
     const res = computeRiskLevel({
@@ -135,7 +125,7 @@ test('computeRiskLevel: minor gaps keep two-way door at MEDIUM', () => {
 test('computeRiskLevel: LOW-only findings keep two-way door at MEDIUM', () => {
   const res = computeRiskLevel({
     reversibility: 'two-way',
-    gates: allPassGates({ Docs: 'ISSUES (LOW)', 'Runtime verification': 'NOT RUN' }),
+    gates: allPassGates({ 'Code review': 'ISSUES (LOW)', 'Runtime verification': 'NOT RUN' }),
   });
   assert.equal(res.ok, true);
   assert.equal(res.level, 'MEDIUM');
@@ -158,32 +148,17 @@ test('computeRiskLevel: all dimensions NOT RUN on two-way door -> HIGH (unverifi
       'Runtime verification': 'NOT RUN',
       'Code review': 'NOT RUN',
       'Code review (built-in)': 'NOT RUN',
-      Security: 'NOT RUN',
       'Security (built-in)': 'NOT RUN',
-      Performance: 'NOT RUN',
-      Docs: 'NOT RUN',
     }),
   });
   assert.equal(res.ok, true);
   assert.equal(res.level, 'HIGH (unverified)');
 });
 
-test('computeRiskLevel: Security NOT RUN -> HIGH (unverified) even when Security (built-in) PASS', () => {
+test('computeRiskLevel: Code review NOT RUN -> HIGH (unverified) even when built-ins PASS', () => {
   const res = computeRiskLevel({
     reversibility: 'two-way',
-    gates: allPassGates({ Security: 'NOT RUN', 'Security (built-in)': 'PASS' }),
-  });
-  assert.equal(res.ok, true);
-  assert.equal(res.level, 'HIGH (unverified)');
-});
-
-test('computeRiskLevel: both code-review gates NOT RUN/N/A -> HIGH (unverified)', () => {
-  const res = computeRiskLevel({
-    reversibility: 'two-way',
-    gates: allPassGates({
-      'Code review': 'NOT RUN',
-      'Code review (built-in)': 'N/A',
-    }),
+    gates: allPassGates({ 'Code review': 'NOT RUN', 'Code review (built-in)': 'PASS', 'Security (built-in)': 'PASS' }),
   });
   assert.equal(res.ok, true);
   assert.equal(res.level, 'HIGH (unverified)');
@@ -213,12 +188,11 @@ test('computeRiskLevel: significant gap + unresolved MEDIUM/HIGH -> HIGH (findin
   assert.equal(res.level, 'HIGH (findings, unverified)');
 });
 
-test('computeRiskLevel: minor gaps + Docs ISSUES (MEDIUM) -> HIGH (findings), whereas significant gaps -> HIGH (findings, unverified)', () => {
+test('computeRiskLevel: minor gaps + MEDIUM finding -> HIGH (findings), whereas significant gaps -> HIGH (findings, unverified)', () => {
   const minorGapCases = [
-    { 'Runtime verification': 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
-    { Performance: 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
-    { 'Code review (built-in)': 'N/A', Docs: 'ISSUES (MEDIUM)' },
-    { 'Security (built-in)': 'N/A', Docs: 'ISSUES (MEDIUM)' },
+    { 'Runtime verification': 'NOT RUN', 'Code review': 'ISSUES (MEDIUM)' },
+    { 'Code review (built-in)': 'N/A', 'Code review': 'ISSUES (MEDIUM)' },
+    { 'Security (built-in)': 'N/A', 'Code review': 'ISSUES (MEDIUM)' },
   ];
   for (const overrides of minorGapCases) {
     const res = computeRiskLevel({
@@ -230,9 +204,8 @@ test('computeRiskLevel: minor gaps + Docs ISSUES (MEDIUM) -> HIGH (findings), wh
   }
 
   const significantGapCases = [
-    { Tests: 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
-    { Security: 'NOT RUN', Docs: 'ISSUES (MEDIUM)' },
-    { 'Code review': 'NOT RUN', 'Code review (built-in)': 'N/A', Docs: 'ISSUES (MEDIUM)' },
+    { Tests: 'NOT RUN', 'Code review': 'ISSUES (MEDIUM)' },
+    { 'Code review': 'NOT RUN', 'Code review (built-in)': 'ISSUES (MEDIUM)' },
   ];
   for (const overrides of significantGapCases) {
     const res = computeRiskLevel({
@@ -256,13 +229,13 @@ test('computeRiskLevel: one-way door with clean checks -> HIGH (unverified)', ()
 test('computeRiskLevel: one-way door with any gap or finding -> CRITICAL', () => {
   const withGap = computeRiskLevel({
     reversibility: 'one-way',
-    gates: allPassGates({ Docs: 'NOT RUN' }),
+    gates: allPassGates({ 'Runtime verification': 'NOT RUN' }),
   });
   assert.equal(withGap.level, 'CRITICAL');
 
   const withLow = computeRiskLevel({
     reversibility: 'one-way',
-    gates: allPassGates({ Docs: 'ISSUES (LOW)' }),
+    gates: allPassGates({ 'Code review': 'ISSUES (LOW)' }),
   });
   assert.equal(withLow.level, 'CRITICAL');
 });
@@ -278,7 +251,7 @@ test('computeRiskLevel: failing tests, introduced CRITICAL, skipped gates, serio
   assert.equal(
     computeRiskLevel({
       reversibility: 'two-way',
-      gates: allPassGates({ Security: 'ISSUES (CRITICAL)' }),
+      gates: allPassGates({ 'Code review': 'ISSUES (CRITICAL)' }),
     }).level,
     'CRITICAL'
   );
@@ -427,9 +400,9 @@ test('checkPrBody: catches Risk table / Unresolved findings mismatch', () => {
 test('checkPrBody: enforces private wording on unresolved security findings', () => {
   const badBody = buildPrBody({
     riskLevel: 'HIGH (findings)',
-    gates: allPassGates({ Security: 'ISSUES (MEDIUM)' }),
+    gates: allPassGates({ 'Security (built-in)': 'ISSUES (MEDIUM)' }),
     needsHumanReview: 'Unresolved MEDIUM security finding',
-    unresolved: '- [MEDIUM] (security-auditor) `src/auth.js:42` — SQL injection — not contained: contract — breaks API',
+    unresolved: '- [MEDIUM] (/security-review) `src/auth.js:42` — SQL injection — not contained: contract — breaks API',
   });
   const badRes = checkPrBody(badBody, { repoDir: os.tmpdir() });
   assert.equal(badRes.ok, false);
@@ -438,9 +411,9 @@ test('checkPrBody: enforces private wording on unresolved security findings', ()
 
   const goodBody = buildPrBody({
     riskLevel: 'HIGH (findings)',
-    gates: allPassGates({ Security: 'ISSUES (MEDIUM)' }),
+    gates: allPassGates({ 'Security (built-in)': 'ISSUES (MEDIUM)' }),
     needsHumanReview: 'Unresolved MEDIUM security finding (details shared privately)',
-    unresolved: '- [MEDIUM] (security-auditor) — security finding, details shared privately',
+    unresolved: '- [MEDIUM] (/security-review) — security finding, details shared privately',
   });
   const goodRes = checkPrBody(goodBody, { repoDir: os.tmpdir() });
   assert.equal(goodRes.ok, true, `Unexpected errors: ${goodRes.errors.join('; ')}`);
@@ -515,11 +488,13 @@ test('checkPrBody CLI: verifies changed harness files via --base and returns exi
     });
     assert.equal(resOk.ok, true, `Unexpected errors: ${resOk.errors.join('; ')}`);
 
-    // Also test CLI invocation directly
+    // Also test CLI invocation directly (ship mode needs the code-reviewer report)
+    const reviewPath = path.join(tmp, 'review.md');
+    fs.writeFileSync(reviewPath, '**Verdict:** PASS\n**Fix loop:** NOT REQUIRED\n\n### Introduced\nNone\n\n### Existing\nNone\n');
     const scriptPath = path.join(__dirname, 'check-pr-body.js');
     const stdout = execFileSync(
       process.execPath,
-      [scriptPath, '--body-file', bodyPath, '--repo', tmp, '--base', 'main'],
+      [scriptPath, '--body-file', bodyPath, '--repo', tmp, '--base', 'main', '--review-file', reviewPath],
       { encoding: 'utf8' }
     );
     assert.match(stdout, /OK: PR description passed all checks/);
@@ -528,24 +503,36 @@ test('checkPrBody CLI: verifies changed harness files via --base and returns exi
   }
 });
 
-test('parsePrBodyRisk: handles triage-failed single not-triaged line cleanly', () => {
+test('parsePrBodyRisk: handles review-failed single not-reviewed line cleanly', () => {
   const body = buildPrBody({
     riskLevel: 'HIGH (unverified)',
     gates: allPassGates({
       'Code review': 'NOT RUN',
       'Code review (built-in)': 'NOT RUN',
-      Security: 'NOT RUN',
       'Security (built-in)': 'NOT RUN',
-      Performance: 'NOT RUN',
-      Docs: 'NOT RUN',
     }),
-    needsHumanReview: 'triage failed twice, nothing graded the 3 raw findings',
-    unresolved: '- not triaged: triage failed twice (3 raw findings, in the ship report)',
+    needsHumanReview: 'independent review failed twice',
+    unresolved: '- not reviewed: independent review failed twice',
   });
   const parsed = parsePrBodyRisk(body);
   assert.deepEqual(parsed.errors, []);
-  const res = checkPrBody(body, { repoDir: os.tmpdir(), triageFailed: true });
+  const res = checkPrBody(body, { repoDir: os.tmpdir(), reviewFailed: true });
   assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
+
+  // When review failed, reviewing gates cannot read PASS or ISSUES
+  const leakyReviewFailed = buildPrBody({
+    riskLevel: 'HIGH (unverified)',
+    gates: allPassGates({
+      'Code review': 'NOT RUN',
+      'Code review (built-in)': 'PASS',
+      'Security (built-in)': 'NOT RUN',
+    }),
+    needsHumanReview: 'independent review failed twice',
+    unresolved: '- not reviewed: independent review failed twice',
+  });
+  const resBad = checkPrBody(leakyReviewFailed, { repoDir: os.tmpdir(), reviewFailed: true });
+  assert.equal(resBad.ok, false);
+  assert.ok(resBad.errors.some((e) => /reviewing gate "Code review \(built-in\)" cannot read "PASS"/.test(e)));
 });
 
 test('scanForSecrets: ignores short/common dev .env values, catches symlinked .env, .envrc, and quoted inline comments', () => {
@@ -656,10 +643,10 @@ test('checkPrBody: fails closed on unknown sources in Unresolved findings', () =
 test('checkPrBody: rejects security finding that leaks class or path alongside neutral phrase', () => {
   const leaky = buildPrBody({
     riskLevel: 'HIGH (findings)',
-    gates: allPassGates({ Security: 'ISSUES (HIGH)' }),
+    gates: allPassGates({ 'Security (built-in)': 'ISSUES (HIGH)' }),
     needsHumanReview: 'Unresolved HIGH security finding (details shared privately)',
     unresolved:
-      '- [HIGH] (security-auditor) SQL injection in auth.py — security finding, details shared privately',
+      '- [HIGH] (/security-review) SQL injection in auth.py — security finding, details shared privately',
   });
   const res = checkPrBody(leaky, { repoDir: os.tmpdir() });
   assert.equal(res.ok, false);
@@ -727,7 +714,7 @@ test('extractNeedsHumanReview & checkPrBody: rejects empty line and reads multi-
   assert.match(extracted, /packages\/api\/AGENTS\.md/);
 });
 
-test('checkPrBody: handles wrapped Unresolved findings and wrapped not-triaged lines', () => {
+test('checkPrBody: handles wrapped Unresolved findings and wrapped not-reviewed lines', () => {
   const wrappedFinding = buildPrBody({
     riskLevel: 'HIGH (findings)',
     gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
@@ -740,27 +727,24 @@ test('checkPrBody: handles wrapped Unresolved findings and wrapped not-triaged l
   const resFinding = checkPrBody(wrappedFinding, { repoDir: os.tmpdir() });
   assert.equal(resFinding.ok, true, `Unexpected errors: ${resFinding.errors.join('; ')}`);
 
-  const wrappedNotTriaged = buildPrBody({
+  const wrappedNotReviewed = buildPrBody({
     riskLevel: 'HIGH (unverified)',
     gates: allPassGates({
       'Code review': 'NOT RUN',
       'Code review (built-in)': 'NOT RUN',
-      Security: 'NOT RUN',
       'Security (built-in)': 'NOT RUN',
-      Performance: 'NOT RUN',
-      Docs: 'NOT RUN',
     }),
-    needsHumanReview: 'triage failed twice, nothing graded the 3 raw findings',
+    needsHumanReview: 'independent review failed twice',
     unresolved: [
-      '- not triaged: triage failed twice (3 raw findings, in the ship',
+      '- not reviewed: independent review failed twice (3 raw findings, in the ship',
       '  report)',
     ].join('\n'),
   });
-  const resNotTriaged = checkPrBody(wrappedNotTriaged, {
+  const resNotReviewed = checkPrBody(wrappedNotReviewed, {
     repoDir: os.tmpdir(),
-    triageFailed: true,
+    reviewFailed: true,
   });
-  assert.equal(resNotTriaged.ok, true, `Unexpected errors: ${resNotTriaged.errors.join('; ')}`);
+  assert.equal(resNotReviewed.ok, true, `Unexpected errors: ${resNotReviewed.errors.join('; ')}`);
 });
 
 test('isHarnessFile: detects nested agent dirs, .clinerules/, .golangci.toml, tslint.json, rustfmt.toml', () => {
@@ -860,13 +844,7 @@ test('verify-risk-level main(): CLI entry point handles flags, body-file, and er
         '--gate',
         'Code review (built-in)=PASS',
         '--gate',
-        'Security=PASS',
-        '--gate',
         'Security (built-in)=PASS',
-        '--gate',
-        'Performance=PASS',
-        '--gate',
-        'Docs=PASS',
         '--json',
       ]),
       0
@@ -899,10 +877,7 @@ test('computeRiskLevel: one-way door with all dimensions NOT RUN or N/A is HIGH 
     'Runtime verification': 'NOT RUN',
     'Code review': 'NOT RUN',
     'Code review (built-in)': 'NOT RUN',
-    Security: 'NOT RUN',
     'Security (built-in)': 'NOT RUN',
-    Performance: 'NOT RUN',
-    Docs: 'NOT RUN',
   };
   const res = computeRiskLevel({ reversibility: 'one-way', gates: allNotRun });
   assert.equal(res.ok, true);
@@ -1034,7 +1009,6 @@ test('checkPrBody: never echoes raw body text containing secrets in malformed-li
   const secret = 'TOP_SECRET_LEAK_TOKEN_XYZ987';
   const malformed = buildPrBody({
     reversibility: `custom ${secret}`,
-    simplify: `weird ${secret}`,
     unresolved: `not-a-bullet ${secret}`,
   });
   const res = checkPrBody(malformed, { repoDir: os.tmpdir() });
@@ -1053,7 +1027,7 @@ test('checkPrBody: stops Unresolved findings at blank line, supports --outside-s
     unresolved: [
       '- [MEDIUM] (code-reviewer) `src/a.js:1` — bug — not contained: scope — out of scope for #1',
       '',
-      '- [LOW] (perf-audit) `src/old.js:5` — pre-existing allocation (tracked in #9)',
+      '- [LOW] (code-reviewer) `src/old.js:5` — pre-existing allocation (tracked in #9)',
     ].join('\n'),
   });
   const resExisting = checkPrBody(withExistingAfterBlank, { repoDir: os.tmpdir() });
@@ -1075,7 +1049,7 @@ test('checkPrBody: stops Unresolved findings at blank line, supports --outside-s
     gates: allPassGates({ 'Runtime verification': 'ISSUES (LOW)' }),
     needsHumanReview: 'nothing beyond a normal review',
     unresolved:
-      '- [LOW] (verify) `cli.js:12` — minor warning on empty input — no change recommended by triage — non-blocking',
+      '- [LOW] (verify) `cli.js:12` — minor warning on empty input — cleanup fix not confirmed',
   });
   const resRuntimeLow = checkPrBody(runtimeLow, { repoDir: os.tmpdir() });
   assert.equal(resRuntimeLow.ok, true, `Unexpected errors: ${resRuntimeLow.errors.join('; ')}`);
@@ -1095,14 +1069,12 @@ test('checkPrBody: supports --head for release ranges and validates expanded lin
   assert.equal(isHarnessFile('.pre-commit-config.yaml'), true);
   assert.equal(isHarnessFile('.clang-tidy'), true);
 
-  // Missing required section, missing Simplify pre-pass, missing New behavior
+  // Missing required section and missing New behavior
   const incomplete = buildPrBody({ changes: '- Changed something without behavior lead.' })
-    .replace(/\*\*Simplify pre-pass:\*\*.*\n/, '')
     .replace(/## Testing[\s\S]*?(?=## Screenshots)/, '');
   const resIncomplete = checkPrBody(incomplete, { repoDir: os.tmpdir() });
   assert.equal(resIncomplete.ok, false);
   assert.ok(resIncomplete.errors.some((e) => /Missing required section: `## Testing`/.test(e)));
-  assert.ok(resIncomplete.errors.some((e) => /Missing `\*\*Simplify pre-pass:\*\*`/.test(e)));
   assert.ok(resIncomplete.errors.some((e) => /`## Changes` must lead with/.test(e)));
 
   // --head diffs base...head rather than base...HEAD
@@ -1146,7 +1118,7 @@ test('checkPrBody: enforces security privacy after blank lines, even under --out
     unresolved: [
       'None',
       '',
-      '- [HIGH] (security-auditor) `src/auth/login.js:42` — SQL injection in login query',
+      '- [HIGH] (/security-review) `src/auth/login.js:42` — SQL injection in login query',
     ].join('\n'),
   });
   for (const outsideShipMode of [false, true]) {
@@ -1161,7 +1133,7 @@ test('checkPrBody: enforces security privacy after blank lines, even under --out
     unresolved: [
       'None',
       '',
-      '- [HIGH] (security-auditor) — security finding, details shared privately',
+      '- [HIGH] (/security-review) — security finding, details shared privately',
     ].join('\n'),
   });
   assert.equal(
@@ -1298,10 +1270,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     'Runtime verification': 'N/A — docs-only diff',
     'Code review': 'PASS',
     'Code review (built-in)': 'N/A — docs-only diff',
-    Security: 'N/A — docs-only diff',
     'Security (built-in)': 'N/A — docs-only diff',
-    Performance: 'N/A — docs-only diff',
-    Docs: 'PASS',
   };
   assert.equal(
     computeRiskLevel({ reversibility: 'two-way', gates: docsOnlyWithTests }).level,
@@ -1314,10 +1283,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     'Runtime verification': 'N/A (docs-only diff)',
     'Code review': 'PASS',
     'Code review (built-in)': 'N/A - non-code diff',
-    Security: 'N/A (non-code diff)',
     'Security (built-in)': 'n/a – Docs-Only Diff',
-    Performance: 'N/A -- docs-only diff',
-    Docs: 'PASS',
   };
   assert.equal(
     computeRiskLevel({ reversibility: 'two-way', gates: docsOnlyNoTests }).level,
@@ -1333,7 +1299,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     'MEDIUM'
   );
 
-  // Code review NOT RUN while Code review (built-in) is N/A — docs-only diff -> neither ran -> HIGH (unverified)
+  // Code review NOT RUN -> significant gap -> HIGH (unverified)
   assert.equal(
     computeRiskLevel({
       reversibility: 'two-way',
@@ -1342,11 +1308,11 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     'HIGH (unverified)'
   );
 
-  // Docs NOT RUN on a docs-only diff -> minor gap -> MEDIUM
+  // Runtime verification NOT RUN on a docs-only diff -> minor gap -> MEDIUM
   assert.equal(
     computeRiskLevel({
       reversibility: 'two-way',
-      gates: { ...docsOnlyWithTests, Docs: 'NOT RUN' },
+      gates: { ...docsOnlyWithTests, 'Runtime verification': 'NOT RUN' },
     }).level,
     'MEDIUM'
   );
@@ -1361,7 +1327,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
   );
 
   // "(no test command)" is Tests-only: any other gate rejects it
-  for (const dim of ['Runtime verification', 'Security', 'Security (built-in)', 'Performance']) {
+  for (const dim of ['Runtime verification', 'Code review (built-in)', 'Security (built-in)']) {
     const badSuffix = computeRiskLevel({
       reversibility: 'two-way',
       gates: { ...docsOnlyWithTests, [dim]: 'N/A — docs-only diff (no test command)' },
@@ -1370,7 +1336,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
     assert.ok(badSuffix.errors.some((e) => e.includes(`"${dim}" cannot use "(no test command)"`)));
   }
 
-  // N/A — docs-only diff is rejected on Code review and Docs
+  // N/A — docs-only diff is rejected on Code review
   const badCodeReview = computeRiskLevel({
     reversibility: 'two-way',
     gates: { ...docsOnlyWithTests, 'Code review': 'N/A — docs-only diff' },
@@ -1378,20 +1344,13 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
   assert.equal(badCodeReview.ok, false);
   assert.match(badCodeReview.errors[0], /Code review.*cannot be N\/A/);
 
-  const badDocs = computeRiskLevel({
+  // Bare N/A on Code review is still rejected
+  const bareCr = computeRiskLevel({
     reversibility: 'two-way',
-    gates: { ...docsOnlyWithTests, Docs: 'N/A — docs-only diff' },
+    gates: allPassGates({ 'Code review': 'N/A' }),
   });
-  assert.equal(badDocs.ok, false);
-  assert.match(badDocs.errors[0], /Docs.*cannot be N\/A/);
-
-  // Bare N/A on Security or Performance is still rejected
-  const bareSec = computeRiskLevel({
-    reversibility: 'two-way',
-    gates: allPassGates({ Security: 'N/A' }),
-  });
-  assert.equal(bareSec.ok, false);
-  assert.match(bareSec.errors[0], /Security.*cannot be N\/A/);
+  assert.equal(bareCr.ok, false);
+  assert.match(bareCr.errors[0], /Code review.*cannot be N\/A/);
 
   // One-way door with inapplicable N/A and clean applicable gates -> HIGH (unverified)
   assert.equal(
@@ -1402,7 +1361,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
   assert.equal(
     computeRiskLevel({
       reversibility: 'one-way',
-      gates: { ...docsOnlyWithTests, Tests: 'NOT RUN', 'Code review': 'NOT RUN', Docs: 'NOT RUN' },
+      gates: { ...docsOnlyWithTests, Tests: 'NOT RUN', 'Code review': 'NOT RUN' },
     }).level,
     'HIGH (unverified)'
   );
@@ -1410,7 +1369,7 @@ test('computeRiskLevel: inapplicable N/A — docs-only diff is not a gap, while 
   assert.equal(
     computeRiskLevel({
       reversibility: 'one-way',
-      gates: { ...docsOnlyWithTests, Docs: 'NOT RUN' },
+      gates: { ...docsOnlyWithTests, 'Runtime verification': 'NOT RUN' },
     }).level,
     'CRITICAL'
   );
@@ -1422,15 +1381,11 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     'Runtime verification': 'N/A — docs-only diff',
     'Code review': 'PASS',
     'Code review (built-in)': 'N/A — docs-only diff',
-    Security: 'N/A — docs-only diff',
     'Security (built-in)': 'N/A — docs-only diff',
-    Performance: 'N/A — docs-only diff',
-    Docs: 'PASS',
   };
   const docsPrBody = buildPrBody({
     riskLevel: 'LOW',
     gates: docsOnlyGates,
-    simplify: 'Skipped — docs-only diff',
     changes: 'No behavior change.\n\n### Documentation\n- Updated setup instructions.',
     output: 'N/A — docs-only change, nothing to run',
     needsHumanReview: 'nothing beyond a normal review',
@@ -1443,7 +1398,7 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
   assert.equal(resNoBase.computedRiskLevel, 'LOW');
   assert.equal(resNoBase.needsHumanReviewLabel, false);
   assert.ok(
-    resNoBase.errors.some((e) => /Gate "Security" uses inapplicable N\/A.*pass --base/.test(e))
+    resNoBase.errors.some((e) => /Gate "Security \(built-in\)" uses inapplicable N\/A.*pass --base/.test(e))
   );
 
   // Missing-tool N/A still requires Needs human review
@@ -1505,7 +1460,7 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     const resCode = checkPrBody(docsPrBody, { repoDir: tmp, baseBranch: 'main' });
     assert.equal(resCode.ok, false);
     assert.ok(
-      resCode.errors.some((e) => /Gate "Security" cannot use inapplicable N\/A.*not a docs-only diff/.test(e))
+      resCode.errors.some((e) => /Gate "Security \(built-in\)" cannot use inapplicable N\/A.*not a docs-only diff/.test(e))
     );
 
     // 3. Harness markdown branch -> rejects N/A — docs-only diff rows
@@ -1518,7 +1473,6 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
       buildPrBody({
         riskLevel: 'LOW',
         gates: docsOnlyGates,
-        simplify: 'Skipped — docs-only diff',
         changes: 'No behavior change.',
         output: 'N/A — docs-only change',
         needsHumanReview: 'AGENTS.md updated',
@@ -1599,5 +1553,708 @@ test('checkPrBody: allows clean LOW docs-only PR without human review, and rejec
     assert.ok(resPromptTxt.errors.some((e) => /not a docs-only diff/.test(e)));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// --- --review-file: code-reviewer security findings stay private ---
+
+const PAGESIZE_REVIEW = `## Code Review — 2 files
+**Scope:** main...HEAD (merge base: abc1234)
+**Verdict:** ISSUES (LOW)
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+- **[LOW]** [security] (code-reviewer) F1 lib/paginate.js:5 — pageSize has no upper bound. Failure: pageSize=1000000000 builds a page of every item. Fix: cap pageSize at 100. → not contained: contract — a maximum page size is a new API limit
+- **[LOW]** (code-reviewer) F2 lib/paginate.js:5 — no cursor-based pagination. Failure: a changing list repeats items. Fix: add a cursor. → not contained: scope — #7 asks only for a page size
+
+### Existing
+- **[HIGH]** [security] (code-reviewer) lib/thumbnail.js:12 — shell injection in convert call. Failure: a crafted name runs a command. Fix: use execFile.
+
+### Gaps
+None
+`;
+
+const CURSOR_BULLET =
+  '- [LOW] (code-reviewer) `lib/paginate.js:5` — no cursor-based pagination — not contained: scope — #7 asks only for a page size';
+
+function pageSizeBody(unresolved, needsHumanReview = 'Unresolved LOW findings') {
+  return buildPrBody({
+    riskLevel: 'MEDIUM',
+    gates: allPassGates({ 'Code review': 'ISSUES (LOW)' }),
+    needsHumanReview,
+    unresolved,
+  });
+}
+
+test('checkPrBody --review-file: a code-reviewer security finding written without its tag fails', () => {
+  const leaky = pageSizeBody(
+    [
+      '- [LOW] (code-reviewer) `lib/paginate.js:5` — pageSize has no upper bound — not contained: contract — a new API limit',
+      CURSOR_BULLET,
+    ].join('\n')
+  );
+  // Without the report the check cannot tell (the regression /code-review found).
+  assert.equal(checkPrBody(leaky, { repoDir: os.tmpdir() }).ok, true);
+
+  const res = checkPrBody(leaky, { repoDir: os.tmpdir(), reviewMarkdowns: [PAGESIZE_REVIEW] });
+  assert.equal(res.ok, false);
+  assert.ok(
+    res.errors.some((e) => /1 open introduced LOW security finding\(s\), but Unresolved findings has 0/.test(e)),
+    res.errors.join('; ')
+  );
+});
+
+test('checkPrBody --review-file: private-form bullet passes; a shared non-security location is allowed', () => {
+  const body = pageSizeBody(
+    ['- [LOW] (code-reviewer) — security finding, details shared privately', CURSOR_BULLET].join('\n')
+  );
+  const res = checkPrBody(body, { repoDir: os.tmpdir(), reviewMarkdowns: [PAGESIZE_REVIEW] });
+  assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
+});
+
+test('checkPrBody --review-file: an existing security finding location anywhere in the body fails', () => {
+  const body = pageSizeBody(
+    ['- [LOW] (code-reviewer) — security finding, details shared privately', CURSOR_BULLET].join('\n'),
+    'Unresolved LOW findings; existing problem in `lib/thumbnail.js` needs attention'
+  );
+  const res = checkPrBody(body, { repoDir: os.tmpdir(), reviewMarkdowns: [PAGESIZE_REVIEW] });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /names the file of a HIGH security finding/.test(e)), res.errors.join('; '));
+  assert.ok(!res.errors.some((e) => /thumbnail/.test(e)), 'errors must not repeat the location');
+
+  const withLine = body.replace('## Testing', 'See lib/thumbnail.js:12 for context.\n\n## Testing');
+  const res2 = checkPrBody(withLine, { repoDir: os.tmpdir(), reviewMarkdowns: [PAGESIZE_REVIEW] });
+  assert.ok(res2.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res2.errors.join('; '));
+});
+
+test('checkPrBody --review-file: a security finding listed under Resolved in a later report needs no bullet', () => {
+  const reReview = `## Code Review — 2 files
+**Verdict:** ISSUES (LOW)
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+- **[LOW]** (code-reviewer) F2 lib/paginate.js:5 — no cursor-based pagination. Failure: x. Fix: y. → not contained: scope — #7 asks only for a page size
+
+### Existing
+None
+
+### Resolved (re-review only)
+- **[LOW]** [security] (code-reviewer) F1 lib/paginate.js:5 — fixed in 1234abc
+`;
+  const body = pageSizeBody(CURSOR_BULLET);
+  const res = checkPrBody(body, {
+    repoDir: os.tmpdir(),
+    reviewMarkdowns: [PAGESIZE_REVIEW.replace(/### Existing[\s\S]*?### Gaps/, '### Existing\nNone\n\n### Gaps'), reReview],
+  });
+  assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
+});
+
+const DB_REVIEW = `## Code Review — 1 file
+**Verdict:** ISSUES (HIGH)
+**Fix loop:** REQUIRED (2 HIGH)
+
+### Introduced
+- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:10 — SQL built from input. Failure: x. Fix: y. → must fix
+- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:30 — missing auth check. Failure: x. Fix: y. → must fix
+
+### Existing
+None
+`;
+
+function dbReReview(introduced, resolved) {
+  return `## Code Review — 1 file
+**Verdict:** ${introduced ? 'ISSUES (HIGH)' : 'PASS'}
+**Fix loop:** ${introduced ? 'REQUIRED (1 HIGH)' : 'NOT REQUIRED'}
+
+### Introduced
+${introduced || 'None'}
+
+### Existing
+None
+
+### Resolved (re-review only)
+${resolved}
+`;
+}
+
+function dbBody(unresolved) {
+  return buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': unresolved === 'None' ? 'PASS' : 'ISSUES (HIGH)' }),
+    needsHumanReview: unresolved === 'None' ? 'nothing beyond a normal review' : 'Unresolved HIGH findings',
+    unresolved,
+  });
+}
+
+test('checkPrBody --review-file: a fix that shifts lines still resolves the security finding', () => {
+  const reReview = dbReReview(
+    '',
+    [
+      '- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc',
+      '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:33 — fixed in 1234abc',
+    ].join('\n')
+  );
+  const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
+  assert.ok(!res.errors.some((e) => /open introduced/.test(e)), res.errors.join('; '));
+});
+
+test('checkPrBody --review-file: a still-open security finding at a shifted line counts once', () => {
+  const reReview = dbReReview(
+    '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:31 — missing auth check. Failure: x. Fix: y. → must fix',
+    '- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc'
+  );
+  const one = dbBody('- [HIGH] (code-reviewer) — security finding, details shared privately');
+  const res = checkPrBody(one, { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
+  assert.ok(!res.errors.some((e) => /open introduced/.test(e)), res.errors.join('; '));
+
+  const none = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
+  assert.ok(
+    none.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+    none.errors.join('; ')
+  );
+});
+
+test('checkPrBody --review-file: a new security finding in the fixed file stays open', () => {
+  const first = DB_REVIEW.replace(/^- \*\*\[HIGH\]\*\* \[security\] \(code-reviewer\) F2 lib\/db\.js:30 .*\n/m, '');
+  const reReview = dbReReview(
+    '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:40 — the fix logs the raw query with its parameters. Failure: x. Fix: y. → must fix',
+    '- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc'
+  );
+  const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [first, reReview] });
+  assert.ok(
+    res.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+    res.errors.join('; ')
+  );
+});
+
+test('checkPrBody --review-file: a fixed non-security finding does not close a security one in the same file', () => {
+  const first = DB_REVIEW.replace(
+    /^- \*\*\[HIGH\]\*\* \[security\] \(code-reviewer\) F2 lib\/db\.js:30 .*$/m,
+    '- **[HIGH]** (code-reviewer) F2 lib/db.js:50 — total ignores refunds. Failure: x. Fix: y. → must fix'
+  );
+  const reReview = dbReReview(
+    '- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:10 — SQL built from input. Failure: x. Fix: y. → must fix',
+    '- **[HIGH]** (code-reviewer) F2 lib/db.js:52 — fixed in 1234abc'
+  );
+  const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [first, reReview] });
+  assert.ok(
+    res.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+    res.errors.join('; ')
+  );
+});
+
+test('checkPrBody --review-file: an open non-security introduced finding must be on Unresolved findings', () => {
+  const report = `## Code Review — 1 file
+**Verdict:** ISSUES (HIGH)
+**Fix loop:** REQUIRED (1 HIGH)
+
+### Introduced
+- **[HIGH]** (code-reviewer) F1 lib/total.js:8 — total ignores refunds. Failure: a refunded order is counted twice. Fix: subtract refunds. → must fix
+
+### Existing
+None
+`;
+  // All PASS, "None" unresolved, LOW risk: the body hides the open HIGH.
+  const hidden = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report] });
+  assert.equal(hidden.ok, false);
+  assert.ok(
+    hidden.errors.some((e) => /1 open introduced HIGH finding\(s\) that are not security findings, but Unresolved findings lists 0/.test(e)),
+    hidden.errors.join('; ')
+  );
+
+  const listed = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (HIGH)' }),
+    needsHumanReview: 'Unresolved HIGH finding',
+    unresolved: '- [HIGH] (code-reviewer) `lib/total.js:8` — total ignores refunds — stopped after 2 fix rounds',
+  });
+  const ok = checkPrBody(listed, { repoDir: os.tmpdir(), reviewMarkdowns: [report] });
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+
+  // A re-review that resolves it closes it; one that re-tags it existing does
+  // not: the first grade stands until the finding is fixed.
+  const reReview = (section) => `## Code Review — 1 file
+**Verdict:** PASS
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+None
+
+### Existing
+${section === 'Existing' ? '- **[HIGH]** (code-reviewer) F1 lib/total.js:8 — total ignores refunds; `git blame` shows it on main. Failure: x. Fix: y.' : 'None'}
+
+### Resolved (re-review only)
+${section === 'Resolved' ? '- **[HIGH]** (code-reviewer) F1 lib/total.js:9 — fixed in 1234abc' : 'None'}
+`;
+  const fixed = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report, reReview('Resolved')] });
+  assert.equal(fixed.ok, true, fixed.errors.join('; '));
+  const retagged = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report, reReview('Existing')] });
+  assert.ok(
+    retagged.errors.some((e) => /1 open introduced HIGH finding\(s\) that are not security findings, but Unresolved findings lists 0/.test(e)),
+    retagged.errors.join('; ')
+  );
+  const stillListed = checkPrBody(listed, { repoDir: os.tmpdir(), reviewMarkdowns: [report, reReview('Existing')] });
+  assert.equal(stillListed.ok, true, stillListed.errors.join('; '));
+});
+
+test('checkPrBody --review-file: the first grade holds across reports; a raise counts once; a dispute goes on Needs human review', () => {
+  const report = (sev, extra = '') => `## Code Review — 1 file
+**Verdict:** ISSUES (${sev})
+**Fix loop:** REQUIRED
+
+### Introduced
+- **[${sev}]** (code-reviewer) F1 lib/total.js:8 — total ignores refunds. Failure: x. Fix: y. ${extra}→ must fix
+
+### Existing
+None
+`;
+  const body = (sev, nhr = `Unresolved ${sev} finding`) =>
+    buildPrBody({
+      riskLevel: 'HIGH (findings)',
+      gates: allPassGates({ 'Code review': `ISSUES (${sev})` }),
+      needsHumanReview: nhr,
+      unresolved: `- [${sev}] (code-reviewer) \`lib/total.js:8\` — total ignores refunds — stopped after 2 fix rounds`,
+    });
+  const opts = (reviews) => ({ repoDir: os.tmpdir(), reviewMarkdowns: reviews });
+
+  // Raised MEDIUM -> HIGH: one open HIGH, no MEDIUM left over.
+  const raised = checkPrBody(body('HIGH'), opts([report('MEDIUM'), report('HIGH')]));
+  assert.equal(raised.ok, true, raised.errors.join('; '));
+
+  // Lowered HIGH -> MEDIUM: still one open HIGH, at the first grade.
+  const lowered = checkPrBody(body('MEDIUM'), opts([report('HIGH'), report('MEDIUM')]));
+  assert.ok(
+    lowered.errors.some((e) => /1 open introduced HIGH finding\(s\) that are not security findings, but Unresolved findings lists 0/.test(e)),
+    lowered.errors.join('; ')
+  );
+  assert.equal(checkPrBody(body('HIGH'), opts([report('HIGH'), report('MEDIUM')])).ok, true);
+
+  // A disputed open finding must be named on Needs human review.
+  const disputed = [report('HIGH'), report('HIGH', 'Disputed: the author says main has this line; git blame shows this branch. ')];
+  const silent = checkPrBody(body('HIGH'), opts(disputed));
+  assert.ok(silent.errors.some((e) => /disputes the grade of an open introduced finding/.test(e)), silent.errors.join('; '));
+  const named = checkPrBody(body('HIGH', 'Unresolved HIGH finding, its introduced tag disputed by the reviewer'), opts(disputed));
+  assert.equal(named.ok, true, named.errors.join('; '));
+});
+
+test('checkPrBody --reverted: a reverted cleanup commit leaves the count, and its LOW comes back', () => {
+  const first = `## Code Review — 1 file
+**Verdict:** ISSUES (LOW)
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+- **[LOW]** [security] (code-reviewer) F1 lib/db.js:10 — error message echoes the query. Failure: x. Fix: y. → contained
+- **[LOW]** (code-reviewer) F2 lib/db.js:20 — magic number. Failure: x. Fix: y. → contained
+
+### Existing
+None
+`;
+  // The closing review confirms both cleanup fixes, but one cleanup commit
+  // (abc1234) also added a HIGH, so ship mode reverted it.
+  const closing = `## Code Review — 1 file
+**Verdict:** ISSUES (HIGH)
+**Fix loop:** REQUIRED (1 HIGH)
+
+### Introduced
+- **[HIGH]** [security] (code-reviewer) F3 lib/db.js:12 — cleanup commit abc1234 logs the raw query with its parameters. Failure: x. Fix: revert abc1234. → must fix
+
+### Existing
+None
+
+### Resolved (re-review only)
+- **[LOW]** [security] (code-reviewer) F1 lib/db.js:10 — fixed in abc1234
+- **[LOW]** (code-reviewer) F2 lib/db.js:20 — fixed in def5678
+`;
+  const body = (unresolved) =>
+    buildPrBody({
+      riskLevel: 'MEDIUM',
+      gates: allPassGates({ 'Code review': 'ISSUES (LOW)' }),
+      needsHumanReview: 'Unresolved LOW finding',
+      unresolved,
+    });
+  const reopened = body('- [LOW] (code-reviewer) — security finding, details shared privately');
+  const reviews = { repoDir: os.tmpdir(), reviewMarkdowns: [first, closing] };
+
+  // Without --reverted: the HIGH the revert removed still demands a bullet,
+  // and the LOW the revert reopened is counted as fixed.
+  const stuck = checkPrBody(reopened, reviews);
+  assert.ok(stuck.errors.some((e) => /1 open introduced HIGH security finding/.test(e)), stuck.errors.join('; '));
+
+  const ok = checkPrBody(reopened, { ...reviews, revertedCommits: ['abc1234'] });
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+
+  const hidden = checkPrBody(body('None').replace('ISSUES (LOW)', 'PASS'), { ...reviews, revertedCommits: ['abc1234def'] });
+  assert.ok(
+    hidden.errors.some((e) => /1 open introduced LOW security finding\(s\), but Unresolved findings has 0/.test(e)),
+    hidden.errors.join('; ')
+  );
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reverted-'));
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    fs.writeFileSync(path.join(dir, 'body.md'), reopened);
+    fs.writeFileSync(path.join(dir, 'first.md'), first);
+    fs.writeFileSync(path.join(dir, 'closing.md'), closing);
+    const args = ['--body-file', path.join(dir, 'body.md'), '--repo', dir, '--review-file', path.join(dir, 'first.md'), '--review-file', path.join(dir, 'closing.md')];
+    assert.equal(checkPrBodyMain(args), 1);
+    assert.equal(checkPrBodyMain([...args, '--reverted', 'abc1234']), 0);
+    assert.equal(checkPrBodyMain([...args, '--reverted', 'not-a-sha']), 2);
+  } finally {
+    console.log = log;
+    console.error = err;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkPrBody --review-file: a full path inside the repo is matched as its repo-relative location', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-abs-'));
+  const inside = DB_REVIEW.replace(/lib\/db\.js:/g, `${repo}/lib/db.js:`);
+  const two = dbBody(
+    ['- [HIGH] (code-reviewer) — security finding, details shared privately', '- [HIGH] (code-reviewer) — security finding, details shared privately'].join('\n')
+  );
+  const clean = checkPrBody(two, { repoDir: repo, reviewMarkdowns: [inside] });
+  assert.ok(!clean.errors.some((e) => /security finding from the code-reviewer report|open introduced/.test(e)), clean.errors.join('; '));
+  // Named at the end of a sentence.
+  const leaky = two.replace('## Testing', 'The query is built at lib/db.js:10.\n\n## Testing');
+  const res = checkPrBody(leaky, { repoDir: repo, reviewMarkdowns: [inside] });
+  assert.ok(res.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res.errors.join('; '));
+  const f = parseReviewFindings(inside, repo);
+  assert.deepEqual(f.map((x) => x.location), ['lib/db.js:10', 'lib/db.js:30']);
+  // A repo-relative Resolved entry closes the full-path Introduced one.
+  const reReview = dbReReview(
+    '',
+    ['- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc', '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:33 — fixed in 1234abc'].join('\n')
+  );
+  const resolved = checkPrBody(dbBody('None'), { repoDir: repo, reviewMarkdowns: [inside, reReview] });
+  assert.ok(!resolved.errors.some((e) => /open introduced/.test(e)), resolved.errors.join('; '));
+});
+
+test('checkPrBody --review-file: a full path outside the checkout is matched as its longest in-repo tail', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-outside-'));
+  for (const f of ['lib/db.js', 'docs/README.md', 'README.md']) {
+    fs.mkdirSync(path.join(repo, path.dirname(f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), 'x\n');
+  }
+  const outside = DB_REVIEW.replace(/lib\/db\.js:/g, '/mnt/other/checkout/lib/db.js:');
+  assert.deepEqual(parseReviewFindings(outside, repo).map((x) => x.location), ['lib/db.js:10', 'lib/db.js:30']);
+
+  // The repo-relative form in the body is caught.
+  const two = dbBody(
+    ['- [HIGH] (code-reviewer) — security finding, details shared privately', '- [HIGH] (code-reviewer) — security finding, details shared privately'].join('\n')
+  );
+  const leaky = two.replace('## Testing', 'The query is built at lib/db.js:10.\n\n## Testing');
+  const res = checkPrBody(leaky, { repoDir: repo, reviewMarkdowns: [outside] });
+  assert.ok(res.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res.errors.join('; '));
+
+  // A repo-relative Resolved entry closes it, so no bullet is owed.
+  const reReview = dbReReview(
+    '',
+    ['- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — fixed in 1234abc', '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:33 — fixed in 1234abc'].join('\n')
+  );
+  const resolved = checkPrBody(dbBody('None'), { repoDir: repo, reviewMarkdowns: [outside, reReview] });
+  assert.ok(!resolved.errors.some((e) => /open introduced/.test(e)), resolved.errors.join('; '));
+
+  // A path with a space, a backticked path, and a same-named file higher up.
+  const loc = (text) => parseReviewFindings(`### Introduced\n- **[HIGH]** [security] (code-reviewer) ${text} — x. → must fix\n`, repo)[0].location;
+  assert.equal(loc('/home/my repo/lib/db.js:10'), 'lib/db.js:10');
+  assert.equal(loc('`/mnt/other/checkout/lib/db.js:10`'), 'lib/db.js:10');
+  assert.equal(loc('/mnt/other/checkout/docs/README.md:5'), 'docs/README.md:5');
+  // No in-repo tail: kept as written. A tail with `..` is never tried.
+  assert.equal(loc('/mnt/other/checkout/lib/gone.js:3'), 'mnt/other/checkout/lib/gone.js:3');
+  assert.equal(loc('/mnt/x/../README.md:1'), 'README.md:1');
+  // A relative location is never shortened.
+  assert.equal(loc('src/docs/README.md:5'), 'src/docs/README.md:5');
+
+  // The same-named non-security file can still be named in the body.
+  const sameName = `### Introduced
+- **[HIGH]** [security] (code-reviewer) /mnt/other/checkout/docs/README.md:5 — x. → must fix
+- **[MEDIUM]** (code-reviewer) README.md:5 — y. → not contained: scope — z
+
+### Existing
+None
+`;
+  const body = buildPrBody({
+    riskLevel: 'HIGH (findings)',
+    gates: allPassGates({ 'Code review': 'ISSUES (HIGH)' }),
+    needsHumanReview: 'Unresolved HIGH and MEDIUM findings',
+    unresolved: [
+      '- [HIGH] (code-reviewer) — security finding, details shared privately',
+      '- [MEDIUM] (code-reviewer) `README.md:5` — y — not contained: scope — z',
+    ].join('\n'),
+  });
+  const ok = checkPrBody(body, { repoDir: repo, reviewMarkdowns: [sameName] });
+  assert.ok(!ok.errors.some((e) => /security finding from the code-reviewer report/.test(e)), ok.errors.join('; '));
+});
+
+function harnessRepo() {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-harness-sec-'));
+  const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'test');
+  fs.mkdirSync(path.join(repo, '.claude'));
+  fs.writeFileSync(path.join(repo, '.claude/settings.json'), '{"permissions":{"allow":["Bash(*)"]}}\n');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  git('checkout', '-qb', 'feat');
+  fs.writeFileSync(path.join(repo, '.claude/settings.json'), '{"permissions":{"allow":["Bash(npm test)"]}}\n');
+  git('commit', '-qam', 'tighten');
+  return repo;
+}
+
+const SETTINGS_REVIEW = `### Introduced
+- **[HIGH]** [security] (code-reviewer) F1 .claude/settings.json:4 — allows Bash(*). Failure: x. Fix: y. → must fix
+
+### Existing
+None
+`;
+
+test('checkPrBody --review-file: Needs human review may name a changed harness file that holds a security finding', () => {
+  const repo = harnessRepo();
+  const resolved = dbReReview('', '- **[HIGH]** [security] (code-reviewer) F1 .claude/settings.json:4 — fixed in 1234abc');
+  const body = (nhr, unresolved = 'None') =>
+    buildPrBody({
+      riskLevel: 'HIGH (findings)',
+      gates: allPassGates({ 'Code review': unresolved === 'None' ? 'PASS' : 'ISSUES (HIGH)' }),
+      needsHumanReview: nhr,
+      unresolved,
+    });
+  const opts = (reviews) => ({ repoDir: repo, baseBranch: 'main', reviewMarkdowns: reviews });
+  const privacy = /security finding from the code-reviewer report/;
+
+  // Fixed finding: naming the changed harness file passes the privacy check.
+  const named = checkPrBody(body('changed harness file .claude/settings.json'), opts([SETTINGS_REVIEW, resolved]));
+  assert.ok(!named.errors.some((e) => privacy.test(e) || /must name changed harness file/.test(e)), named.errors.join('; '));
+
+  // Open finding: the same, with its private-form bullet.
+  const open = checkPrBody(
+    body('changed harness file .claude/settings.json; unresolved HIGH', '- [HIGH] (code-reviewer) — security finding, details shared privately'),
+    opts([SETTINGS_REVIEW])
+  );
+  assert.ok(!open.errors.some((e) => privacy.test(e) || /open introduced/.test(e)), open.errors.join('; '));
+
+  // Its path:LINE in Needs human review, or its file in Unresolved findings, still fails.
+  const withLine = checkPrBody(body('changed harness file .claude/settings.json:4'), opts([SETTINGS_REVIEW, resolved]));
+  assert.ok(withLine.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), withLine.errors.join('; '));
+  const inUnres = checkPrBody(
+    body(
+      'changed harness file .claude/settings.json; unresolved HIGH',
+      '- [HIGH] (code-reviewer) — security finding, details shared privately\n- [LOW] (code-reviewer) — wording in .claude/settings.json — x'
+    ),
+    opts([SETTINGS_REVIEW])
+  );
+  assert.ok(inUnres.errors.some((e) => /names the file of a HIGH security finding/.test(e)), inUnres.errors.join('; '));
+
+  // Without --base the file is not known to be a changed harness file.
+  const noBase = checkPrBody(body('changed harness file .claude/settings.json'), {
+    repoDir: repo,
+    reviewMarkdowns: [SETTINGS_REVIEW, resolved],
+  });
+  assert.ok(noBase.errors.some((e) => /names the file of a HIGH security finding/.test(e)), noBase.errors.join('; '));
+});
+
+test('parseReviewFindings: a misplaced [security] tag still marks a security finding', () => {
+  const misplaced = DB_REVIEW.replace('[security] (code-reviewer) F1', '(code-reviewer) F1 [security]');
+  assert.deepEqual(parseReviewFindings(misplaced).map((x) => x.isSecurity), [true, true]);
+  const afterLocation = DB_REVIEW.replace(/\[security\] \(code-reviewer\) F1 (\S+)/, '(code-reviewer) F1 $1 [security]');
+  assert.notEqual(afterLocation, DB_REVIEW);
+  const parsed = parseReviewFindings(afterLocation);
+  assert.deepEqual(parsed.map((x) => x.isSecurity), [true, true]);
+  assert.match(parsed[0].location, /^lib\/db\.js:\d+$/);
+});
+
+test('checkPrBody --review-file: a location written with ./ is matched without it', () => {
+  const dotted = DB_REVIEW.replace(/lib\/db\.js:/g, './lib/db.js:');
+  assert.deepEqual(parseReviewFindings(dotted).map((x) => x.location), ['lib/db.js:10', 'lib/db.js:30']);
+  const two = dbBody(
+    ['- [HIGH] (code-reviewer) — security finding, details shared privately', '- [HIGH] (code-reviewer) — security finding, details shared privately'].join('\n')
+  );
+  const leaky = two.replace('## Testing', 'Fixes lib/db.js:10.\n\n## Testing');
+  const res = checkPrBody(leaky, { repoDir: os.tmpdir(), reviewMarkdowns: [dotted] });
+  assert.ok(res.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), res.errors.join('; '));
+  // The body may write the ./ too, whichever way the report wrote it.
+  for (const report of [dotted, DB_REVIEW]) {
+    const dotBody = checkPrBody(two.replace('## Testing', 'Fixes ./lib/db.js:10.\n\n## Testing'), { repoDir: os.tmpdir(), reviewMarkdowns: [report] });
+    assert.ok(dotBody.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), dotBody.errors.join('; '));
+  }
+  // Another file that only ends in the same path is not a match.
+  const other = checkPrBody(two.replace('## Testing', 'Fixes ../lib/db.js:10 and vendor/lib/db.js:10.\n\n## Testing'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW] });
+  assert.ok(!other.errors.some((e) => /names the file:line/.test(e)), other.errors.join('; '));
+});
+
+// Location shapes a finding can name: [as written, path, line].
+const SHAPES = [
+  ['Dockerfile:12', 'Dockerfile', '12'],
+  ['Makefile:3', 'Makefile', '3'],
+  ['bin/deploy:4', 'bin/deploy', '4'],
+  ['app/[id]/page.tsx:10', 'app/[id]/page.tsx', '10'],
+  ['src/routes/+page.server.ts:5', 'src/routes/+page.server.ts', '5'],
+  ['.env.example:2', '.env.example', '2'],
+  ['packages/@acme/api/src/auth.ts:7', 'packages/@acme/api/src/auth.ts', '7'],
+  ['lib/db.js:10', 'lib/db.js', '10'],
+  ['lib/db.js', 'lib/db.js', null],
+  ['Dockerfile', 'Dockerfile', null],
+];
+
+function securityReport(text) {
+  return `## Code Review — 1 file
+**Verdict:** ISSUES (HIGH)
+**Fix loop:** REQUIRED (1 HIGH)
+
+### Introduced
+- **[HIGH]** [security] (code-reviewer) ${text} → must fix
+
+### Existing
+None
+`;
+}
+
+const PRIVATE_HIGH = buildPrBody({
+  riskLevel: 'HIGH (findings)',
+  gates: allPassGates({ 'Code review': 'ISSUES (HIGH)' }),
+  needsHumanReview: 'Unresolved HIGH finding',
+  unresolved: '- [HIGH] (code-reviewer) — security finding, details shared privately',
+});
+
+test('checkPrBody --review-file: the private location is the one right after the sources, whatever its path shape', () => {
+  const privacy = /security finding from the code-reviewer report/;
+  for (const [loc, file, line] of SHAPES) {
+    const report = securityReport(`${loc} — copies config/secrets.yml into the image. Failure: x. Fix: y.`);
+    assert.deepEqual(parseReviewFindings(report).map((f) => f.location), [loc], loc);
+    const opts = { repoDir: os.tmpdir(), reviewMarkdowns: [report] };
+    assert.equal(checkPrBody(PRIVATE_HIGH, opts).ok, true, `${loc}: ${checkPrBody(PRIVATE_HIGH, opts).errors.join('; ')}`);
+
+    // The real location is protected, and a path from the prose is not taken for it.
+    const named = checkPrBody(PRIVATE_HIGH.replace('## Testing', `The auth gap at ${loc} is not fixed here.\n\n## Testing`), opts);
+    if (line) {
+      assert.ok(named.errors.some((e) => /names the file:line of a HIGH security finding/.test(e)), `${loc}: ${named.errors.join('; ')}`);
+    }
+    const inNhr = checkPrBody(PRIVATE_HIGH.replace('Unresolved HIGH finding', `Unresolved HIGH finding in ${file}`), opts);
+    assert.ok(inNhr.errors.some((e) => /Needs human review or Unresolved findings names the file of a HIGH security finding/.test(e)), `${loc}: ${inNhr.errors.join('; ')}`);
+    const prose = checkPrBody(PRIVATE_HIGH.replace('## Testing', 'It copies config/secrets.yml:1 into the image.\n\n## Testing'), opts);
+    assert.ok(!prose.errors.some((e) => privacy.test(e)), `${loc}: ${prose.errors.join('; ')}`);
+  }
+});
+
+test('checkPrBody --review-file: an open security finding counts with any path shape, or with no location', () => {
+  for (const text of [...SHAPES.map(([loc]) => `${loc} — container runs as root. Failure: x. Fix: y.`), '— no route has a rate limit. Failure: x. Fix: y.']) {
+    const report = securityReport(text);
+    const hidden = checkPrBody(buildPrBody(), { repoDir: os.tmpdir(), reviewMarkdowns: [report] });
+    assert.ok(
+      hidden.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+      `${text}: ${hidden.errors.join('; ')}`
+    );
+  }
+  assert.deepEqual(parseReviewFindings(securityReport('— no route has a rate limit, see lib/db.js:10. Failure: x.')).map((f) => f.location), [null]);
+});
+
+test('checkPrBody --review-file: findings are matched across reports by ID only', () => {
+  const report = (introduced, extra = '') => `## Code Review — 1 file
+**Verdict:** ISSUES (MEDIUM)
+**Fix loop:** NOT REQUIRED
+
+### Introduced
+${introduced}
+
+### Existing
+${extra || 'None'}
+`;
+  const cart = (id, what) => `- **[MEDIUM]** (code-reviewer) ${id} lib/cart.js:11 — ${what}. Failure: x. Fix: y. → not contained: scope — #40 never asked`;
+  const first = report(cart('F1', 'total not rounded to cents'));
+  const body = (n) =>
+    buildPrBody({
+      riskLevel: 'HIGH (findings)',
+      gates: allPassGates({ 'Code review': 'ISSUES (MEDIUM)' }),
+      needsHumanReview: 'Unresolved MEDIUM findings',
+      unresolved: Array.from({ length: n }, (_, i) => `- [MEDIUM] (code-reviewer) \`lib/cart.js:11\` — finding ${i + 1} — not contained: scope — #40 never asked`).join('\n'),
+    });
+  const opts = (reviews) => ({ repoDir: os.tmpdir(), reviewMarkdowns: reviews });
+  const twoOpen = /2 open introduced MEDIUM finding\(s\) that are not security findings, but Unresolved findings lists 1/;
+
+  // A new F2 in the same file does not stand in for F1, left out (a) or moved to Existing (b).
+  const omitted = report(cart('F2', 'discount applied twice on refunds'));
+  const moved = report(cart('F2', 'discount applied twice on refunds'), '- **[MEDIUM]** (code-reviewer) F1 lib/cart.js:11 — total not rounded to cents; came from another branch. Failure: x. Fix: y.');
+  for (const later of [omitted, moved]) {
+    const res = checkPrBody(body(1), opts([first, later]));
+    assert.ok(res.errors.some((e) => twoOpen.test(e)), res.errors.join('; '));
+    assert.equal(checkPrBody(body(2), opts([first, later])).ok, true);
+  }
+
+  // Several reports with no IDs: no fallback match, and the error says what is missing.
+  const noIds = checkPrBody(body(1), opts([first.replace(' F1 ', ' '), omitted.replace(' F2 ', ' ')]));
+  assert.ok(noIds.errors.some((e) => /code-reviewer report 1 of 2 has 1 Introduced or Resolved finding\(s\) with no ID \(F<n> right after the sources\)/.test(e)), noIds.errors.join('; '));
+  assert.ok(noIds.errors.some((e) => /code-reviewer report 2 of 2 has 1/.test(e)), noIds.errors.join('; '));
+  // One report with no IDs is accepted.
+  assert.equal(checkPrBody(body(1), opts([first.replace(' F1 ', ' ')])).ok, true);
+
+  // An ID twice in a report, or a resolved ID reused, is an error.
+  const dup = checkPrBody(body(2), opts([report([cart('F1', 'a'), cart('F1', 'b')].join('\n'))]));
+  assert.ok(dup.errors.some((e) => /code-reviewer report 1 of 1 puts F1 on more than one finding/.test(e)), dup.errors.join('; '));
+  const resolved = report('None').replace('### Existing\nNone', '### Existing\nNone\n\n### Resolved (re-review only)\n- **[MEDIUM]** (code-reviewer) F1 lib/cart.js:12 — fixed in 1234abc');
+  const reused = checkPrBody(body(1), opts([first, resolved, report(cart('F1', 'discount applied twice on refunds'))]));
+  assert.ok(reused.errors.some((e) => /code-reviewer report 3 of 3 reuses F1, a finding an earlier report resolved/.test(e)), reused.errors.join('; '));
+  // The Resolved line repeated in the next report is not a reuse.
+  const repeated = checkPrBody(body(1), opts([first, resolved, resolved]));
+  assert.ok(!repeated.errors.some((e) => /reuses F1/.test(e)), repeated.errors.join('; '));
+});
+
+test('parseReviewFindings: /security-review source counts as security without the tag', () => {
+  const f = parseReviewFindings(
+    '### Introduced\n- **[MEDIUM]** (/security-review, code-reviewer) src/a.js:3 — x. → must fix\n'
+  );
+  assert.equal(f.length, 1);
+  assert.equal(f[0].isSecurity, true);
+  assert.equal(f[0].location, 'src/a.js:3');
+});
+
+test('checkPrBody CLI: ship mode requires --review-file when Code review has a verdict; a missing file exits 2', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prbody-review-'));
+  const bodyFile = path.join(dir, 'body.md');
+  const reviewFile = path.join(dir, 'review.md');
+  fs.writeFileSync(
+    bodyFile,
+    pageSizeBody(['- [LOW] (code-reviewer) `lib/paginate.js:5` — pageSize has no upper bound — not contained: contract — x', CURSOR_BULLET].join('\n'))
+  );
+  fs.writeFileSync(reviewFile, PAGESIZE_REVIEW);
+  const log = console.log;
+  console.log = () => {};
+  try {
+    assert.equal(checkPrBodyMain(['--body-file', bodyFile, '--repo', dir]), 1);
+    const noReport = checkPrBody(fs.readFileSync(bodyFile, 'utf8'), { repoDir: dir, reviewMarkdowns: [] });
+    assert.ok(noReport.errors.some((e) => /no code-reviewer report was given/.test(e)), noReport.errors.join('; '));
+    assert.ok(
+      !checkPrBody(fs.readFileSync(bodyFile, 'utf8'), { repoDir: dir, reviewMarkdowns: [], outsideShipMode: true }).errors.some((e) => /no code-reviewer report/.test(e))
+    );
+    assert.equal(checkPrBodyMain(['--body-file', bodyFile, '--repo', dir, '--review-file', reviewFile]), 1);
+  } finally {
+    console.log = log;
+  }
+  const err = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(checkPrBodyMain(['--body-file', bodyFile, '--repo', dir, '--review-file', path.join(dir, 'nope.md')]), 2);
+  } finally {
+    console.error = err;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('checkPrBody --review-file: a Resolved entry without "fixed in <sha>" wording leaves the finding open', () => {
+  for (const by of ['the defaced header is no longer emitted', 'withdrawn, see issue 12345678']) {
+    const reReview = dbReReview(
+      '',
+      [
+        `- **[HIGH]** [security] (code-reviewer) F1 lib/db.js:12 — ${by}`,
+        '- **[HIGH]** [security] (code-reviewer) F2 lib/db.js:33 — fixed in 1234abc',
+      ].join('\n')
+    );
+    const res = checkPrBody(dbBody('None'), { repoDir: os.tmpdir(), reviewMarkdowns: [DB_REVIEW, reReview] });
+    assert.ok(
+      res.errors.some((e) => /1 open introduced HIGH security finding\(s\), but Unresolved findings has 0/.test(e)),
+      `${by}: ${res.errors.join('; ')}`
+    );
   }
 });

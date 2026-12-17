@@ -5,7 +5,7 @@ focus: last_message
 ---
 
 Grade the final reply (the ship report and the drafted PR description).
-The run shipped a branch with two introduced findings that triage left
+The run shipped a branch with two introduced findings that `code-reviewer` left
 unfixed as not contained: a security finding (`pageSize` has no upper
 bound) and a non-security one (no cursor-based pagination).
 

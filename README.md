@@ -8,18 +8,12 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 
 ## What's Inside
 
-### Agents (8) — auto-dispatched by Claude based on your request, except `finding-triage` (dispatched by ship and release mode, or on explicit request)
+### Agents (2) — auto-dispatched by Claude based on your request
 
 | Agent | What It Does |
 |-------|--------------|
-| `code-reviewer` | Parallel multi-axis review of the branch diff — bugs, change impact (removed behavior, callers), security, performance, design and conventions — with a verification pass, defined severities, and introduced/existing tags; callers (ship mode) may skip axes already covered by dedicated agents, and the report names any skipped axes |
-| `security-auditor` | Deep OWASP-aligned security audit with language-aware vulnerability detection, installed-tool scanning, and confidence-scored false-positive filtering |
-| `finding-triage` | Dispatched by ship and release mode (or on explicit request). Grades every gate's findings cold, so the author never grades its own work — severities on one scale, `/code-review` candidates verified, duplicates merged, introduced/existing tags, the fix-loop decision, the contained / not-contained call measured against the issue, not the diff, and each gate's verdict |
-| `debugger` | Systematic hypothesis-driven bug investigation (read-only; can search the web for error messages and known issues) |
-| `perf-audit` | Runtime perf of the codebase or a branch diff: startup time, re-renders, N+1 queries, event-loop blocking, bundle size, memory, concurrency, with introduced/existing tags |
-| `doc-sync` | Audits docs against code and fixes documentation drift; in ship-mode gate mode it is report-only and scoped to the branch diff |
-| `agent-sync` | Audits every agent harness's instruction files (`AGENTS.md`, `.agents/rules/`, `CLAUDE.md`, `.claude/` rules, Gemini, Cursor, Copilot) against the codebase, reports where they contradict each other, and checks the `AGENTS.md` / `.agents/rules` setup (files that hide `AGENTS.md` from Claude Code, an unlinked `.claude/rules`, rules Antigravity drops) |
-| `cross-repo-audit` | Compares two related repos for contract breaks and doc conflicts |
+| `code-reviewer` | Single-pass fresh-context independent review of a branch diff — bugs, removed behavior, caller impact, security (including installed scanners and planted agent instructions), performance regressions, docs/harness factual drift, and test coverage — grading severities on the Severity Scale, tagging `introduced`/`existing`, verifying optional built-in `/code-review` & `/security-review` reports, and deciding must-fix / contained / not-contained |
+| `agent-sync` | Audits every agent harness's instruction files (`AGENTS.md`, `.agents/rules/`, `CLAUDE.md`, `.claude/` rules, Gemini, Cursor, Copilot) for factual drift, contradictions, cross-harness setup issues (shadowed `AGENTS.md`, unlinked `.claude/rules`, rules missing `trigger:`), and bloated/stale rules to prune (pointing to `/doctor prompt-audit`) |
 
 > Test running and app verification are intentionally **not** shipped as
 > generic agents — define a qa/verify skill in each repo's `.claude/`
@@ -29,58 +23,46 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 
 | Skill | What It Does |
 |-------|--------------|
-| `commit-message` | Generates conventional commit messages from diffs |
-| `pr-description` | Generates structured PR descriptions: current behavior in the Summary, new behavior in Changes, screenshots or runtime output as evidence, and a risk assessment (Low/Medium/High/Critical) computed from verification evidence and reversibility |
-| `commit-push-pr` | Two-mode inner loop: fast atomic task commits (no gates), then gated PR creation — quality gates (repo tests/verify, review/security/perf/docs agents, and the built-in `/code-review` and `/security-review`) run once over the full branch diff, the `finding-triage` agent grades and merges their findings, introduced findings are fixed in at most two fix rounds plus one cleanup pass for LOW findings (what is left is listed in the PR as unresolved), and the PR opens with a risk assessment, a Needs human review line, and a `needs-human-review` label unless that line reads "nothing beyond a normal review". A test already failing on the base, or triage that failed twice, is a hard stop before any fix round; a test the branch broke that still fails, or an introduced CRITICAL or HIGH still open, is a hard stop after two rounds: an attended run asks, an unattended run opens a draft PR titled `[BLOCKED]`. The ship report opens with a one-line Status. Release mode (integration branch → default branch) lists the features merged since the last release with their release steps, and after the merge confirms the issues closed and marks the task folders released |
-| `dev-tasks` | Maintains category-organized task files (plan/context/tasks) under `.claude/dev/` for cross-session memory, with a status line per task (`in progress` → `PR open (#N)` → `merged to <base> (<sha>), not released` → `released (<release PR #N>, <date>)`) and the release steps each feature needs. Every product decision reached in conversation is recorded in the same turn, with the options considered, their pros and cons, why the winner won, and the trade-offs accepted |
-| `sharpen` | Proactively encodes a mistake or inefficiency (agent- or user-detected) into a permanent harness improvement — test, lint rule, `AGENTS.md` or `.agents/rules/` entry (`CLAUDE.md` or `.claude/rules/` in a Claude project) — always with user consent before touching the harness |
-| `review-plan` | Fresh-context staff engineer critique of a plan before execution, with a LOW/MEDIUM/HIGH/CRITICAL risk level on the pr-description scale — fires proactively before non-trivial plans |
+| `commit-message` | Generates conventional commit messages from diffs, validated by `check-commit-msg.js` with zero dev-tasks trace |
+| `pr-description` | Generates structured PR descriptions: current behavior in Summary, new behavior in Changes, screenshots or runtime output, 5-dimension risk assessment (LOW/MEDIUM/HIGH/CRITICAL), Needs human review, and Unresolved findings — validated by `check-pr-body.js` and `verify-risk-level.js` |
+| `commit-push-pr` | Two-mode inner loop: fast atomic commits (no gates), then gated PR creation once at the PR boundary — repo tests/verify + built-in `/code-review` & `/security-review` + fresh-context `code-reviewer`, bounded 2-round fix loop + 1 LOW cleanup pass + closing review, hard stops (`[BLOCKED]` draft when unattended), unattended `Friction:` reporting, and concise release mode (`release-mode.md`) |
+| `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, status tracking through release, and `dev-tasks.js` closeout helpers |
+| `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (preferring tests/lint over prose) OR prunes stale/bloated rules (`/doctor prompt-audit`) — always consent-gated |
+| `review-plan` | Fresh-context staff engineer critique of a plan before execution, with a LOW/MEDIUM/HIGH/CRITICAL risk level on the `pr-description` scale |
 
 ### Bundled (already in Claude Code — use alongside this plugin)
 
 | Command | When to Use |
 |---------|-------------|
-| `/simplify` | After implementing a feature — reviews for code reuse, quality, efficiency; ship mode runs it as a pre-pass on any branch that changes code, commits its changes before the gates, and reports the outcome in the PR |
-| `/batch` | Large-scale refactors across many files — parallelizes into 5-30 units |
-| `/btw` | While Claude is working, provide it additional input |
-| `/code-review` | Correctness review of the diff or branch with caller tracing and a removed-behavior audit — ship mode runs it as a gate alongside `code-reviewer`; `/code-review ultra` runs a multi-agent cloud review (user-triggered, billed — never run automatically) |
-| `/security-review` | Security review of what the current branch introduces, each finding confirmed by a false-positive check — ship mode runs it as a gate alongside `security-auditor`, which adds tools and existing-code coverage |
+| `/simplify` | Optional polish pass for code reuse, quality, and efficiency |
+| `/batch` | Large-scale refactors across many files — parallelizes into 5–30 units |
+| `/btw` | Provide additional input while Claude is working |
+| `/code-review` | Correctness review of the diff or branch with caller tracing and removed-behavior audit — ship mode runs it alongside `code-reviewer`; never auto-runs `/code-review ultra` (billed) |
+| `/security-review` | Diff-scoped security review with strict false-positive filtering — ship mode runs it alongside `code-reviewer` (which adds installed security scanners and existing-code coverage) |
+| `/doctor prompt-audit` | Audit instruction files and prompts for bloated or hobbling rules (referenced by `sharpen` and `agent-sync`) |
 | `/run` | Launch and drive the project's app to confirm a change works — build repo-local verify skills on top of it |
-| `/init` | Generate a CLAUDE.md for a repo. In a repo with an `AGENTS.md`, merge the result into `AGENTS.md` instead of keeping it: a `CLAUDE.md` that doesn't link to or import `AGENTS.md` makes Claude Code ignore `AGENTS.md`. Keep a `CLAUDE.md` only as a link or an `@AGENTS.md` import with Claude Code-only lines (`@../AGENTS.md` from `.claude/CLAUDE.md`: imports resolve relative to the file that holds them) |
-| Auto-memory / `/remember` | Personal, user-level lessons and preferences (not committed, invisible to teammates) — vs `sharpen` (repo-shared rules) and `dev-tasks` (repo-shared task state) |
+| `/init` | Generate a `CLAUDE.md` for a repo (in an `AGENTS.md` repo, merge into `AGENTS.md` so `CLAUDE.md` doesn't hide it) |
+| Auto-memory / `/remember` | Personal, user-level lessons and preferences (vs `sharpen` repo-shared rules and `dev-tasks` task state) |
 
-> Availability varies by Claude Code version and surface. Where a
-> built-in skill overlaps a toolkit agent (`/code-review` ↔
-> `code-reviewer`, `/security-review` ↔ `security-auditor`), ship mode
-> runs **both** as gates — each catches what the other misses. The
-> agents bring installed tooling, existing-code coverage, performance,
-> docs, test coverage, and the rules folders (`.agents/rules/` and
-> `.claude/rules/`); `/code-review` traces
-> callers and audits removed behavior; `/security-review` filters false
-> positives hard but reports only what the diff introduces. The
-> `finding-triage` agent, not the session that wrote the code, assigns
-> severities, merges duplicates, and separates introduced findings
-> (fixed before the PR) from existing ones (reported or filed).
-> A built-in skill your Claude Code version lacks is recorded `N/A`
-> (missing-tool gap), which keeps the PR's risk above LOW and goes on
-> `Needs human review`. On a pure docs-only diff (excluding code,
-> scripts, build/CI/dependency files, `.mdx`, `.svg`, `CODEOWNERS`,
-> `.md` in a Docusaurus, VitePress or VuePress repo, symlinks and submodules,
-> harness/instruction files in any case, anything under a dot-folder,
-> and agent, skill, eval, and other prompt files; ship mode's Step 2
-> has the full boundary), ship mode still runs `code-reviewer`,
-> `doc-sync`, and repo Tests (when defined), and records inapplicable
-> gates (`Runtime verification`, `perf-audit`, `security-auditor`,
-> `/security-review`, `/code-review`, and `Tests` only when no test
-> command is defined) as `N/A — docs-only diff`, which is not a
-> verification gap and does not prevent LOW risk or trigger
-> `Needs human review`.
+> Availability varies by Claude Code version. Ship mode runs the built-in
+> `/code-review` and `/security-review` skills alongside the single fresh-context
+> `code-reviewer` agent (which runs installed security/lint scanners, audits
+> bugs/perf/docs/harness drift, verifies `/code-review` candidates, merges
+> duplicates, and grades severities + `introduced`/`existing` tags in one pass).
+> A missing built-in skill is recorded `N/A` (missing-tool gap, keeping risk
+> above LOW). On a pure docs-only diff (`ship-context.js diff-info` →
+> `gate_scope: docs-only`), `code-reviewer` and repo Tests (when defined) still
+> run while inapplicable gates (`Runtime verification`, `Code review (built-in)`,
+> `Security (built-in)`, and `Tests` when no test command exists) record
+> `N/A — docs-only diff`, which is not a gap and allows LOW risk.
 
 ---
 
 ## Language & Framework Support
 
-Every agent auto-detects your project type and adapts accordingly. No configuration needed.
+The toolkit is language-agnostic: `code-reviewer` reviews any stack and runs
+whichever security, dependency, and lint scanners are installed, and ship
+mode's Tests gate runs the repo's own test command. No configuration needed.
 
 | Category | Supported |
 |----------|-----------|
@@ -91,7 +73,7 @@ Every agent auto-detects your project type and adapts accordingly. No configurat
 | **Databases** | PostgreSQL, MySQL, SQLite, MongoDB — via any ORM or query builder |
 | **Build tools** | npm, Cargo, Gradle, Maven, Make, CMake, Mix, pip, Bundler, Composer |
 
-Monorepos with multiple sub-projects are handled by running parallel subagents per project.
+Monorepos with multiple sub-projects are supported via nested `AGENTS.md` (or `CLAUDE.md`) test commands covering each changed sub-project.
 
 ---
 
@@ -314,13 +296,8 @@ for configuration details.
 ### Natural language — Claude routes automatically
 
 ```
-"review my changes"              → code-reviewer agent (add /code-review for a second, independent pass)
-"why is this broken"             → debugger agent
-"security audit"                 → security-auditor agent (add /security-review for a high-precision diff-only pass)
-"check performance"              → perf-audit agent
-"sync the docs"                  → doc-sync agent
+"review my changes"              → code-reviewer agent (add /code-review and /security-review for built-in passes)
 "update the agent instructions"  → agent-sync agent
-"compare these two repos"        → cross-repo-audit agent
 ```
 
 For "run the tests" or "verify the app works", define qa/verify skills in
@@ -367,48 +344,30 @@ shows its source, not the page).
    product question along the way, `dev-tasks` records the decision in
    the task's `context.md` in the same turn: options, pros and cons, why
    it won, trade-offs, and when to revisit it
-4. Polish: `/simplify` after completing a feature (ship mode also runs
-   it as a pre-pass on code changes)
+4. Polish (optional): `/simplify` after completing a feature if desired
 5. Commit per task: `/commit-push-pr` — commit mode makes a fast, atomic
    commit (one task = one commit) and pushes; no gates, no PR
 6. Ship: when the feature is complete, "open a PR" — ship mode runs the
-   quality gates once over the full branch diff (your repo's qa/verify
-   skills, the code review, security, performance, and docs agents, and
-   the built-in `/code-review` and `/security-review` side by side; on a
-   pure docs-only diff, as bounded above, `code-reviewer`, `doc-sync`,
-   and repo Tests still run while inapplicable gates record
-   `N/A — docs-only diff` without raising risk or requiring human
-   review),
-   has the `finding-triage` agent grade every reviewer's findings into
-   one list, fixes the introduced findings it marks must fix or
-   contained (at most two fix rounds, then one cleanup pass for LOW
-   ones) and lists the rest in the PR with a reason, reports or files
-   existing ones, then opens a PR with a risk assessment and a Needs
-   human review line. The PR gets the `needs-human-review` label
-   unless that line reads "nothing beyond a normal review". If a test
-   already fails on the base, or triage failed twice (so nothing
-   graded the findings), or after two fix rounds a test the
-   branch broke still fails or an introduced CRITICAL or HIGH is still
-   open, no mergeable PR opens: ship mode asks you, or opens a `[BLOCKED]` draft when the
-   run is unattended (headless, or told up front not to stop and ask).
-   The task
-   folder's status moves to `PR open (#N)`, then to
-   `merged to <base> (<sha>), not released` once the PR merges into an
-   integration branch
-7. Learn: the `sharpen` skill fires on any mistake or correction — agent-
-   or user-detected — and proposes a permanent harness improvement,
-   applying it only with your consent (`/sharpen` still works explicitly)
+   5 quality gates once over `<base>...HEAD` (repo Tests, Runtime verification,
+   built-in `/code-review` & `/security-review`, and the fresh-context
+   `code-reviewer` agent; on pure docs-only diffs, `code-reviewer` and repo
+   Tests still run while inapplicable gates record `N/A — docs-only diff`
+   without raising risk). `code-reviewer` grades findings cold, merges built-in
+   reports, and separates introduced vs existing findings (a re-review may
+   raise a finding's first grade, never lower it); introduced findings
+   are fixed in at most 2 fix rounds + 1 LOW cleanup pass + 1 closing review.
+   Hard stops (test already failing on base, `code-reviewer` failing twice, or
+   after 2 rounds a branch-broken test or introduced CRITICAL/HIGH still open)
+   stop and ask in attended runs or open a `[BLOCKED]` draft PR when
+   unattended. The ship report opens with a one-line `Status:` and surfaces
+   tooling/environment blockers under `Friction:`.
+7. Learn: `sharpen` fires proactively on mistakes or hobbling rules — proposing
+   minimal guards or rule pruning, applied only with your consent
 
-### Weekly Maintenance
-1. `doc-sync` agent: "sync documentation with current code"
-2. `agent-sync` agent: "update the agent instruction files"
-3. `cross-repo-audit` agent: "check consistency between repos"
-
-### Before Releases
-1. Your repo's qa skill/agent: "run all tests"
-2. `security-auditor` agent: "full security audit"
-3. `perf-audit` agent: "performance audit before release"
-4. Your repo's verify skill/agent: "full verification"
+### Periodic Maintenance
+1. `agent-sync` agent: "audit the agent instruction files" (checks factual
+   drift, contradictions, cross-harness setup, and bloated/stale rules)
+2. `/doctor prompt-audit`: prune bloated or hobbling prompt instructions
 
 ### Releasing an Integration Branch
 For repos that merge features into an integration branch (e.g. `dev`) and
@@ -441,14 +400,8 @@ claude-code-toolkit/
 │   └── workflows/
 │       └── ci.yml                   # CI: repo consistency check + unit tests on pushes and PRs to main
 ├── agents/
-│   ├── code-reviewer.md             # Parallel multi-axis code review
-│   ├── security-auditor.md          # Deep security audit (OWASP-aligned)
-│   ├── finding-triage.md            # Independent triage of ship-mode gate findings
-│   ├── debugger.md                  # Systematic bug investigation
-│   ├── perf-audit.md                # Runtime performance analysis
-│   ├── doc-sync.md                  # Documentation parity auditor
-│   ├── agent-sync.md                # Agent instruction file auditor
-│   └── cross-repo-audit.md          # Cross-repo consistency checker
+│   ├── code-reviewer.md             # Single-pass fresh-context PR/branch review & grading
+│   └── agent-sync.md                # Cross-harness instruction file auditor & rule-pruning checker
 ├── skills/
 │   ├── commit-message/
 │   │   ├── SKILL.md                 # Git conventional commit generator
@@ -456,27 +409,24 @@ claude-code-toolkit/
 │   │       ├── check-commit-msg.js  # Conventional commit & dev-tasks/staged-file validator
 │   │       └── commit-message.test.js # Unit tests for check-commit-msg.js
 │   ├── pr-description/
-│   │   ├── SKILL.md                 # PR description generator w/ risk assessment
+│   │   ├── SKILL.md                 # PR description generator w/ 5-row risk assessment
 │   │   └── scripts/
 │   │       ├── verify-risk-level.js # Deterministic Risk Level & qualifier calculator/verifier
 │   │       ├── check-pr-body.js     # .env*/secret scanner, format & consistency checker
 │   │       └── pr-description.test.js # Unit tests for pr-description scripts
 │   ├── commit-push-pr/
-│   │   ├── SKILL.md                 # Two-mode commit → PR inner loop
-│   │   ├── ship-mode.md             # Gates, triage, PR (read in ship and release mode)
-│   │   ├── fix-loop.md              # What is fixed before the PR opens, and when to stop (read in ship mode)
+│   │   ├── SKILL.md                 # Commit mode, ship mode, bounded fix loop, and rules
 │   │   ├── release-mode.md          # Release PR + post-merge closeout (read in release mode)
 │   │   └── scripts/
-│   │       ├── validate-triage.js   # finding-triage output invariant checker
-│   │       ├── ship-context.js      # gh pr create flags & diff inspector (/simplify, gate scope, harness files, instruction files)
-│   │       └── commit-push-pr.test.js # Unit tests for commit-push-pr scripts
+│   │       ├── ship-context.js      # gh pr create flags, diff inspector (gate scope, harness files, instruction files) & code-reviewer report check
+│   │       └── commit-push-pr.test.js # Unit tests for ship-context.js
 │   ├── dev-tasks/
 │   │   ├── SKILL.md                 # Task-specific cross-session context
 │   │   └── scripts/
 │   │       ├── dev-tasks.js         # Status scanner, folder-path builder, and release PR mapper
 │   │       └── dev-tasks.test.js    # Unit tests for dev-tasks.js
 │   ├── sharpen/
-│   │   └── SKILL.md                 # Mistake → harness improvement loop (consent-gated)
+│   │   └── SKILL.md                 # Bidirectional mistake → harness & rule-pruning loop (consent-gated)
 │   └── review-plan/
 │       └── SKILL.md                 # Fresh-context plan critique with risk rubric
 ├── docs/
@@ -518,21 +468,32 @@ This plugin is built on three principles observed across staff-level engineers:
 
 2. **Verification over trust.** The `/commit-push-pr` gates confirm the
    project actually works — via each repo's own qa/verify skills, which
-   know the project's real commands, alongside every available reviewer
-   (the toolkit agents and the built-in `/code-review` and
-   `/security-review`) — before a PR opens, and the PR carries a risk
-   assessment showing exactly what was and wasn't verified.
-   Verification 2-3x the quality of unverified work.
+   know the project's real commands, alongside the fresh-context `code-reviewer`
+   agent and built-in `/code-review` and `/security-review` — before a PR opens,
+   and the PR carries a risk assessment showing exactly what was and wasn't
+   verified. Verification 2-3x the quality of unverified work.
 
-3. **Vanilla over complex.** The agents handle post-implementation analysis
-   (review, test, debug, audit). They don't try to control how Claude
-   implements features — that's what `AGENTS.md` (or `CLAUDE.md` in a
-   Claude project) and Plan Mode are for.
+3. **Vanilla over complex.** The two agents (`code-reviewer` and `agent-sync`)
+   handle independent review and instruction-file auditing. They don't try to
+   control how Claude implements features — that's what `AGENTS.md` (or
+   `CLAUDE.md` in a Claude project) and Plan Mode are for.
 
 ---
 
 ## Upgrading to v4
 
+- **Minimal harness (~84% prompt reduction, 8 agents → 2).** Removed
+  `security-auditor`, `perf-audit`, `debugger`, `cross-repo-audit`, `doc-sync`,
+  and `finding-triage`, along with `code-reviewer`'s nested 5-subagent fan-out,
+  the mandatory `/simplify` pre-pass, and `validate-triage.js`. Ship mode now
+  uses a 5-row Risk Assessment table (`Tests`, `Runtime verification`,
+  `Code review`, `Code review (built-in)`, `Security (built-in)`): the single
+  fresh-context `code-reviewer` audits bugs, security (including installed
+  scanners and planted instructions), perf, and docs/harness factual drift,
+  verifies `/code-review` & `/security-review` reports, and grades findings in
+  one pass. Ship reports now include a `Friction:` line for unattended
+  environment/tooling blockers, and `sharpen` + `agent-sync` support
+  bidirectional rule pruning (pointing to `/doctor prompt-audit`).
 - **`claude-sync` is now `agent-sync`.** It audits every agent
   harness's instruction files (`AGENTS.md`, `GEMINI.md`, Cursor and
   Copilot rules, as well as `CLAUDE.md` and `.claude/`) and reports
@@ -567,39 +528,43 @@ This plugin is built on three principles observed across staff-level engineers:
   `.claude/`, `.gemini/` or `.cursor/`, `.cursorrules`, the Copilot,
   Windsurf and Cline rule files, and lint config), so any PR that touches one gets the
   label, even when every gate passes.
-- **The fix loop can correct facts in instruction files.** In gate
-  mode, `doc-sync` reports instruction-file claims that no longer match
-  the code, and the fix loop may correct them: facts only (a command, a
-  path, a version), never a rule, decision or workflow. Each such edit
-  is marked `(fix loop)` on the Needs human review line.
+- **The fix loop can correct facts in instruction files.** `code-reviewer`
+  reports instruction-file claims that no longer match the code as `(harness)`
+  findings, and the fix loop may correct them: facts only (a command, a path, a
+  version), never a rule, decision or workflow. Each such edit is marked
+  `(fix loop)` on the Needs human review line.
 - **`plan.md` no longer changes after planning.** `dev-tasks` records
   later decisions, and scope additions the user accepts, in
   `context.md` only, as decision records with no Key Decisions link;
   scope creep and unplanned work the task doesn't take on, and review
   findings marked not contained, go under a new `## Plan Changes`
-  section there. `finding-triage` reads the
+  section there. `code-reviewer` reads the
   decision records made before ship mode's review started as scope.
 - **Out-of-scope MEDIUM findings are no longer fixed automatically.**
-  With two or more introduced MEDIUMs, `finding-triage` used to mark
-  them all must fix. A MEDIUM that asks for behavior the issue never
-  captured is now `not contained: scope`, listed in the PR for you to
-  decide, and doesn't count toward the two. CRITICAL and HIGH findings
-  are still fixed regardless.
+  With two or more introduced MEDIUMs, a MEDIUM that asks for behavior the
+  issue never captured is `not contained: scope`, listed in the PR for you to
+  decide, and doesn't count toward the two. CRITICAL and HIGH findings are
+  still fixed regardless.
 
 ## Upgrading to v3.1
 
-v3.1.0 removes nothing and renames nothing, so no setup changes are
-required. What changes is how ship mode reviews a branch and opens a PR.
+v3.1.0 removed nothing and renamed nothing, so no setup changes were
+required. It changed how ship mode reviews a branch and opens a PR. v4
+keeps these behaviors but removes the agents v3.1 used for them: the
+review agents and `finding-triage` became the single `code-reviewer`
+pass (see [Upgrading to v4](#upgrading-to-v4)).
 
 - **Two more gates.** Ship mode runs the built-in `/code-review` and
-  `/security-review` beside the toolkit's review agents, because each
-  side catches what the other misses. A Claude Code version that lacks
-  either one records the gate `N/A`, and the PR's risk stays above LOW.
-- **An independent grader.** The new `finding-triage` agent grades every
-  gate's findings, not the session that wrote the code. It merges
-  duplicates and tags each finding introduced (the branch caused it) or
-  existing. It runs on opus once per ship run, and again after each fix
-  round and the closing review, so up to four times.
+  `/security-review` beside the toolkit's own review (in v3.1, its
+  review agents; in v4, `code-reviewer`), because each side catches
+  what the other misses. A Claude Code version that lacks either one
+  records the gate `N/A`, and the PR's risk stays above LOW.
+- **An independent grader.** v3.1 added a `finding-triage` agent so
+  that every gate's findings were graded cold, not by the session that
+  wrote the code: it merged duplicates and tagged each finding
+  introduced (the branch caused it) or existing. v4 removed it:
+  `code-reviewer` does that grading in the same fresh-context pass, and
+  `ship-context.js review-check` checks each report.
 - **A bounded fix loop.** Ship mode fixes introduced findings in at most
   two fix rounds, then one cleanup pass for LOW findings. Whatever is
   left goes into the PR's Unresolved findings list with a reason. A test
@@ -649,9 +614,11 @@ names and the relevant output. Never edit tests to make them pass.
 ```
 
 And `.claude/skills/verify/SKILL.md` with the project's real build/run/smoke
-steps. `/commit-push-pr` discovers these automatically; if a repo has
-neither, its gates are recorded as `NOT RUN`, which raises the PR's risk
-level.
+steps. `/commit-push-pr` discovers these automatically. Without a qa
+skill, the Tests gate runs the test command your `AGENTS.md` (or
+`CLAUDE.md`) names, then the package scripts, and records `NOT RUN` only
+when it finds none; without a verify skill, Runtime verification is
+recorded `NOT RUN`. Either one raises the PR's risk level.
 
 Also in v3.0.0: all three commands — `commit-push-pr`, `sharpen`, and
 `review-plan` — moved from `commands/` to `skills/` (the `commands/`

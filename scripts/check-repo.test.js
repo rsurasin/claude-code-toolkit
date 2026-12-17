@@ -78,8 +78,8 @@ function createValidFixtureRepo() {
     `---\nname: code-reviewer\ndescription: >\n  Reviews diffs.\nmodel: opus\ntools:\n  - Read\n  - Bash\n---\n\n# Code Reviewer\n\n## Severity and Tags\n\nCode-reviewer intro paragraph (differs from other files).\n\n${SAMPLE_SEVERITY_SCALE}\n\nEvery finding is also tagged:\n\n- **introduced**\n`
   );
   write(
-    'agents/finding-triage.md',
-    `---\nname: finding-triage\ndescription: Triages findings.\n---\n\n# Finding Triage\n\n## Severity Scale\n\nFinding-triage intro paragraph (also differs).\n\n${SAMPLE_SEVERITY_SCALE}\n\n## Process\n\n1. Assign severities.\n`
+    'agents/agent-sync.md',
+    `---\nname: agent-sync\ndescription: Audits instruction files.\n---\n\n# Agent Sync\n`
   );
 
   write(
@@ -117,7 +117,7 @@ function createValidFixtureRepo() {
 
   write(
     'README.md',
-    `# demo-toolkit\n\n## What's Inside\n\n### Agents (2)\n\n| Agent | What It Does |\n|-------|--------------|\n| \`code-reviewer\` | Reviews code |\n| \`finding-triage\` | Triages findings |\n\n### Skills (2)\n\n| Skill | What It Does |\n|-------|--------------|\n| \`pr-description\` | PR descriptions |\n| \`commit-message\` | Commit messages |\n\n## Directory Structure\n\n\`\`\`\ndemo-toolkit/\n├── .claude-plugin/\n│   ├── plugin.json\n│   └── marketplace.json\n├── agents/\n│   ├── code-reviewer.md\n│   └── finding-triage.md\n├── skills/\n│   ├── pr-description/\n│   │   └── SKILL.md\n│   └── commit-message/\n│       └── SKILL.md\n└── README.md\n\`\`\`\n`
+    `# demo-toolkit\n\n## What's Inside\n\n### Agents (2)\n\n| Agent | What It Does |\n|-------|--------------|\n| \`code-reviewer\` | Reviews code |\n| \`agent-sync\` | Audits instruction files |\n\n### Skills (2)\n\n| Skill | What It Does |\n|-------|--------------|\n| \`pr-description\` | PR descriptions |\n| \`commit-message\` | Commit messages |\n\n## Directory Structure\n\n\`\`\`\ndemo-toolkit/\n├── .claude-plugin/\n│   ├── plugin.json\n│   └── marketplace.json\n├── agents/\n│   ├── code-reviewer.md\n│   └── agent-sync.md\n├── skills/\n│   ├── pr-description/\n│   │   └── SKILL.md\n│   └── commit-message/\n│       └── SKILL.md\n└── README.md\n\`\`\`\n`
   );
 
   return { dir, write };
@@ -598,7 +598,7 @@ test('checkComponentFrontmatter: catches missing frontmatter, name mismatch, and
       '---\nname: wrong-name\ndescription: Reviews code.\n---\n# Body\n'
     );
     // Agent with no frontmatter at all
-    write('agents/finding-triage.md', '# Finding Triage\n\nNo frontmatter here.\n');
+    write('agents/agent-sync.md', '# Agent Sync\n\nNo frontmatter here.\n');
     // Skill name mismatch
     write('skills/pr-description/SKILL.md', '---\nname: pr-desc\ndescription: PRs.\n---\n# Body\n');
     // Skill missing description
@@ -610,7 +610,7 @@ test('checkComponentFrontmatter: catches missing frontmatter, name mismatch, and
     assert.equal(res.ok, false);
     assert.ok(res.errors.some((e) => /agents\/code-reviewer\.md.*does not match filename/.test(e)));
     assert.ok(
-      res.errors.some((e) => /agents\/finding-triage\.md: missing opening frontmatter delimiter/.test(e))
+      res.errors.some((e) => /agents\/agent-sync\.md: missing opening frontmatter delimiter/.test(e))
     );
     assert.ok(
       res.errors.some((e) => /skills\/pr-description\/SKILL\.md: frontmatter name "pr-desc" does not match directory "pr-description"/.test(e))
@@ -699,13 +699,13 @@ test('checkReadmeRoster: catches missing/stale agents & skills in tables, headin
     const res = checkReadmeRoster(dir);
     assert.equal(res.ok, false);
     assert.ok(res.errors.some((e) => /"### Agents \(99\)" count does not match 2/.test(e)));
-    assert.ok(res.errors.some((e) => /Agents table is missing agent "finding-triage"/.test(e)));
+    assert.ok(res.errors.some((e) => /Agents table is missing agent "agent-sync"/.test(e)));
     assert.ok(res.errors.some((e) => /Agents table lists unknown agent "ghost-agent"/.test(e)));
     assert.ok(res.errors.some((e) => /Agents table has duplicate row for "code-reviewer"/.test(e)));
     assert.ok(res.errors.some((e) => /"### Skills \(7\)" count does not match 2/.test(e)));
     assert.ok(res.errors.some((e) => /Skills table is missing skill "commit-message"/.test(e)));
     assert.ok(res.errors.some((e) => /Skills table has duplicate row for "pr-description"/.test(e)));
-    assert.ok(res.errors.some((e) => /Directory Structure tree is missing "agents\/finding-triage\.md"/.test(e)));
+    assert.ok(res.errors.some((e) => /Directory Structure tree is missing "agents\/agent-sync\.md"/.test(e)));
     assert.ok(res.errors.some((e) => /Directory Structure tree is missing "skills\/commit-message\/"/.test(e)));
     assert.ok(res.errors.some((e) => /Directory Structure tree lists unknown "skills\/ghost-skill\/"/.test(e)));
   } finally {
@@ -803,12 +803,12 @@ test('checkComponentFrontmatter: accepts a UTF-8 BOM and reports invalid YAML va
     assert.equal(res.ok, true, JSON.stringify(res.errors, null, 2));
 
     write(
-      'agents/finding-triage.md',
-      '---\nname: finding-triage\ndescription: Use when: findings need grading\n---\n'
+      'agents/agent-sync.md',
+      '---\nname: agent-sync\ndescription: Use when: instruction files drift\n---\n'
     );
     res = checkComponentFrontmatter(dir);
     assert.equal(res.ok, false);
-    assert.ok(res.errors.some((e) => /agents\/finding-triage\.md: .*quote the value/.test(e)));
+    assert.ok(res.errors.some((e) => /agents\/agent-sync\.md: .*quote the value/.test(e)));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -823,7 +823,7 @@ test('checkReadmeRoster: reports missing sections and reads a tree whose last en
         '# demo-toolkit',
         '### Agents (2)',
         '| `code-reviewer` | x |',
-        '| `finding-triage` | x |',
+        '| `agent-sync` | x |',
         '### Skills (2)',
         '| `pr-description` | x |',
         '| `commit-message` | x |',
@@ -832,7 +832,7 @@ test('checkReadmeRoster: reports missing sections and reads a tree whose last en
         'demo-toolkit/',
         '├── agents/',
         '│   ├── code-reviewer.md',
-        '│   └── finding-triage.md',
+        '│   └── agent-sync.md',
         '└── skills/',
         '    ├── pr-description/',
         '    └── commit-message/',
@@ -865,32 +865,28 @@ test('checkSeverityScale: ignores headings inside fences and reports a missing h
       'A one-line fix for a real race is still HIGH.',
       '```\n# grade as HIGH\n```\n\nA one-line fix for a real race is still HIGH.'
     );
-    const write3 = (scale) => {
+    const write2 = (scale) => {
       write(
         'skills/pr-description/SKILL.md',
         `---\nname: pr-description\ndescription: PRs.\n---\n\n### Severity Scale\n\n${withFence}\n\n### Next\n`
       );
       write(
-        'agents/finding-triage.md',
-        `---\nname: finding-triage\ndescription: Triage.\n---\n\n## Severity Scale\n\n${scale}\n\n## Process\n`
-      );
-      write(
         'agents/code-reviewer.md',
-        `---\nname: code-reviewer\ndescription: Review.\n---\n\n## Severity and Tags\n\n${withFence}\n\nEvery finding is also tagged:\n`
+        `---\nname: code-reviewer\ndescription: Review.\n---\n\n## Severity and Tags\n\n${scale}\n\nEvery finding is also tagged:\n`
       );
     };
-    write3(withFence);
+    write2(withFence);
     let res = checkSeverityScale(dir);
     assert.equal(res.ok, true, JSON.stringify(res.errors, null, 2));
 
-    write3(withFence.replace('is still HIGH.', 'is MEDIUM.'));
+    write2(withFence.replace('is still HIGH.', 'is MEDIUM.'));
     res = checkSeverityScale(dir);
     assert.equal(res.ok, false);
     assert.match(res.errors[0], /^\+ A one-line fix for a real race is MEDIUM\.$/m);
 
-    write('agents/finding-triage.md', '---\nname: finding-triage\ndescription: x\n---\n\n## Scale\n');
+    write('agents/code-reviewer.md', '---\nname: code-reviewer\ndescription: x\n---\n\n## Scale\n');
     res = checkSeverityScale(dir);
-    assert.ok(res.errors.some((e) => /finding-triage\.md: Severity Scale extraction failed \(section heading not found\)/.test(e)));
+    assert.ok(res.errors.some((e) => /code-reviewer\.md: Severity Scale extraction failed \(section heading not found\)/.test(e)));
 
     fs.rmSync(path.join(dir, 'agents/code-reviewer.md'));
     res = checkSeverityScale(dir);

@@ -232,9 +232,9 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <g>
         <rect class="box-accent" x="488" y="60" width="140" height="96" rx="8"/>
         <text x="502" y="86" class="t-title">Ship</text>
-        <text x="502" y="108" class="t-small">8 gates over the</text>
-        <text x="502" y="124" class="t-small">whole branch, triage,</text>
-        <text x="502" y="140" class="t-small">bounded fix loop</text>
+        <text x="502" y="108" class="t-small">5 gates over the</text>
+        <text x="502" y="124" class="t-small">whole branch, single</text>
+        <text x="502" y="140" class="t-small">reviewer + fix loop</text>
       </g>
       <g>
         <rect class="box" x="644" y="60" width="140" height="96" rx="8"/>
@@ -270,31 +270,28 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
 <section>
   <span class="eyebrow">Ship mode</span>
   <h2>What happens when you say "open a PR"</h2>
-  <p class="prose">Ship mode lives in <code>skills/commit-push-pr/ship-mode.md</code>. The step ids below are the skill's own.</p>
+  <p class="prose">Ship mode lives in <code>skills/commit-push-pr/SKILL.md</code>.</p>
   <ol class="steps">
-    <li><span class="id">1</span><div class="body"><h3>Commit outstanding work</h3><p>Anything uncommitted goes through commit mode first, grouped into atomic commits.</p></div></li>
-    <li><span class="id">1a</span><div class="body"><h3>Confirm the base branch</h3><p>Asked before any gate runs. An unattended run takes the base its instructions name, else the remote's default, and says so on the Needs human review line.</p></div></li>
-    <li><span class="id">1b</span><div class="body"><h3><code>/simplify</code> pre-pass</h3><p>On branches that change code, its changes are committed before the gates so they get reviewed too.</p></div></li>
-    <li><span class="id">2</span><div class="body"><h3>Run every gate over <code>&lt;base&gt;...HEAD</code></h3>
+    <li><span class="id">1</span><div class="body"><h3>Commit outstanding work &amp; confirm base</h3><p>Uncommitted work goes through commit mode first, atomically. Base branch is asked before any gate runs (unattended uses the instructions' base, or else the remote default and notes that assumption on Needs human review).</p></div></li>
+    <li><span class="id">2</span><div class="body"><h3>Inspect diff &amp; freeze scope</h3><p><code>ship-context.js diff-info</code> determines <code>docs-only</code> vs <code>full</code> gate scope, changed harness files, and nested test instruction files. Review cutoff and GitHub issue snapshot are recorded once.</p></div></li>
+    <li><span class="id">3</span><div class="body"><h3>Run 5 gates over <code>&lt;base&gt;...HEAD</code></h3>
       <div class="gates">
         <div class="gate-group"><span class="label">The repo's own</span><span class="chip">Tests (qa skill or documented command)</span><span class="chip">Runtime verification (verify skill)</span></div>
-        <div class="gate-group"><span class="label">Toolkit agents</span><span class="chip">code-reviewer</span><span class="chip">security-auditor</span><span class="chip">perf-audit</span><span class="chip">doc-sync (gate mode)</span></div>
         <div class="gate-group"><span class="label">Built into Claude Code</span><span class="chip">/code-review</span><span class="chip">/security-review</span></div>
+        <div class="gate-group"><span class="label">Toolkit independent reviewer</span><span class="chip">code-reviewer (single pass)</span></div>
       </div>
-      <p>Agents and built-ins run side by side: each catches what the other misses. A gate that can't run is <code>NOT RUN</code>; a missing built-in is <code>N/A</code> (missing-tool gap). Both keep the PR above LOW and go on <code>Needs human review</code>. On a pure docs-only diff (excluding code, scripts, build/CI/dependency files, <code>.mdx</code>, <code>.svg</code>, <code>CODEOWNERS</code>, <code>.md</code> in a Docusaurus, VitePress or VuePress repo, symlinks and submodules, harness/instruction files, dot-folders, and agent, skill, eval and other prompt files; ship mode's Step 2 has the full boundary), <code>code-reviewer</code>, <code>doc-sync</code>, and repo Tests (when defined) still run while inapplicable gates (<code>Runtime verification</code>, <code>perf-audit</code>, <code>security-auditor</code>, <code>/security-review</code>, <code>/code-review</code>, and <code>Tests</code> only when no test command exists) record <code>N/A — docs-only diff</code>, which is not a gap and does not prevent LOW.</p></div></li>
-    <li><span class="id">2b</span><div class="body"><h3>Triage by <code>finding-triage</code></h3><p>A separate agent with no stake in the code grades every raw finding: one severity scale, duplicates merged, <em>introduced</em> vs <em>existing</em>, and a <em>contained</em> call measured against the issue. Ship mode applies its list as written and never triages inline.</p></div></li>
-    <li><span class="id">3</span><div class="body"><h3>Fix loop</h3><p>Introduced findings are fixed before the PR opens, in at most two rounds plus one cleanup pass (below). Existing findings are reported or filed, never blocking.</p></div></li>
-    <li><span class="id">4</span><div class="body"><h3>Push</h3><p>Never a force push. A divergence is reported, not overwritten.</p></div></li>
-    <li><span class="id">5</span><div class="body"><h3>Open the PR</h3><p>Through <code>pr-description</code>: current and new behavior, the risk table, a Needs human review line, and an Unresolved findings list with a reason per entry. The <code>needs-human-review</code> label goes on unless that line reads "nothing beyond a normal review".</p></div></li>
-    <li><span class="id">6</span><div class="body"><h3>Report</h3><p>The ship report opens with a one-line Status, then gates, fix rounds and cleanup. Security findings are reported privately here, to you. Nothing published names or locates one: an existing CRITICAL security finding shows on the PR only as the neutral line "an existing issue needs your attention, details in the ship report", which also brings the <code>needs-human-review</code> label, and an unfixed introduced one only with its severity, its sources and "security finding, details shared privately". The report's Reported privately line names each one's file.</p></div></li>
+      <p>The single fresh-context <code>code-reviewer</code> audits bugs, security + installed scanners, perf, and docs/harness factual drift, verifies <code>/code-review</code> candidates, merges duplicates with <code>/security-review</code>, and grades severities, <em>introduced</em> vs <em>existing</em>, and <em>contained</em> calls cold in one pass. <code>ship-context.js review-check</code> checks each report (tags, calls, <code>Fix loop:</code>, verdict) and holds each finding's first grade: a later report may raise it but never lower it or re-tag it existing, no finding on a line the branch changed is existing, and a reviewer that disagrees marks it <code>Disputed:</code>, which the PR shows on Needs human review. A report that fails is re-dispatched once, never edited. Missing built-ins record <code>N/A</code> (a gap). On pure docs-only diffs, <code>code-reviewer</code> and repo Tests still run while inapplicable gates record <code>N/A — docs-only diff</code> (not a gap, allows LOW).</p></div></li>
+    <li><span class="id">4</span><div class="body"><h3>Bounded fix loop &amp; hard stops</h3><p>Introduced findings are fixed before the PR opens, in at most two rounds plus one cleanup pass and a revert-only closing review (below). Existing findings never block.</p></div></li>
+    <li><span class="id">5</span><div class="body"><h3>Push &amp; open the PR</h3><p>Never force push. Draft through <code>pr-description</code>, validate with <code>check-pr-body.js</code> and <code>ship-context.js flags</code>, and open with <code>--body-file</code> and <code>needs-human-review</code> when required.</p></div></li>
+    <li><span class="id">6</span><div class="body"><h3>Report</h3><p>Opens with a one-line <code>Status:</code> and surfaces unattended tooling/environment blockers on <code>Friction:</code>. Security details stay private on <code>Reported privately:</code>; nothing published names or locates an existing or unfixed security finding.</p></div></li>
   </ol>
 </section>
 
 <section>
-  <span class="eyebrow">Fix loop · fix-loop.md</span>
+  <span class="eyebrow">Fix loop · commit-push-pr</span>
   <h2>Bounded so it converges</h2>
   <p class="prose">Unbounded fix rounds did not converge: every fix raised new minor findings. So the loop has a hard ceiling, and the ceiling never lets a serious finding through. A round runs while an introduced finding marked must fix (or a single contained MEDIUM) is open, or while a test the branch broke is failing; that test is fixed in the code, never in the test.</p>
-  <div class="figure" role="img" aria-label="Fix loop: gate results go to triage, then up to two fix rounds, a cleanup pass for LOW findings, a closing review that can only revert, then the PR opens. Hard stops branch off from triage, after round two, and from the closing review; a CRITICAL or HIGH that needs a design change stops a round at once.">
+  <div class="figure" role="img" aria-label="Fix loop: gate results go to single-pass code-reviewer grading, then up to two fix rounds, a cleanup pass for LOW findings, a closing review that can only revert, then the PR opens. Hard stops branch off before any round, after round two, and from the closing review.">
     <svg viewBox="0 0 960 380" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
@@ -305,23 +302,23 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <g>
         <rect class="box" x="20" y="70" width="140" height="100" rx="8"/>
         <text x="34" y="96" class="t-title">Gate results</text>
-        <text x="34" y="118" class="t-small">raw findings from</text>
-        <text x="34" y="134" class="t-small">all 8 gates over</text>
+        <text x="34" y="118" class="t-small">tests, verify, and</text>
+        <text x="34" y="134" class="t-small">built-in skills over</text>
         <text x="34" y="150" class="t-mono">base...HEAD</text>
       </g>
       <g>
         <rect class="box" x="176" y="70" width="140" height="100" rx="8"/>
-        <text x="190" y="96" class="t-title">Triage</text>
-        <text x="190" y="118" class="t-small">severity, introduced</text>
-        <text x="190" y="134" class="t-small">or existing, must fix</text>
-        <text x="190" y="150" class="t-small">or contained</text>
+        <text x="190" y="96" class="t-title">code-reviewer</text>
+        <text x="190" y="118" class="t-small">single fresh pass:</text>
+        <text x="190" y="134" class="t-small">review + merge +</text>
+        <text x="190" y="150" class="t-small">grade + containment</text>
       </g>
       <g>
         <rect class="box-accent" x="332" y="70" width="140" height="100" rx="8"/>
         <text x="346" y="96" class="t-title">Fix round</text>
         <text x="346" y="118" class="t-small">fix, commit, re-run</text>
-        <text x="346" y="134" class="t-small">tests + reviewers,</text>
-        <text x="346" y="150" class="t-small">re-triage</text>
+        <text x="346" y="134" class="t-small">tests + code-reviewer</text>
+        <text x="346" y="150" class="t-small">(+ affected built-in)</text>
       </g>
       <g>
         <rect class="box" x="488" y="70" width="140" height="100" rx="8"/>
@@ -360,7 +357,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <path class="edge-stop" d="M246,170 L246,262" marker-end="url(#b3)"/>
       <text x="254" y="214" class="t-stop">before any round</text>
       <text x="254" y="230" class="t-small">test failing on base,</text>
-      <text x="254" y="246" class="t-small">triage failed twice</text>
+      <text x="254" y="246" class="t-small">review failed twice</text>
 
       <path class="edge-stop" d="M402,170 L402,262" marker-end="url(#b3)"/>
       <text x="410" y="214" class="t-stop">after round 2</text>
@@ -383,16 +380,15 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <h3>What a round re-runs</h3>
       <ul class="tight">
         <li>Tests and runtime verification (on a pure docs-only diff, runtime verification is skipped, and Tests too when no test command exists; the cleanup pass does the same)</li>
-        <li>The gates that raised the fixed findings</li>
-        <li>Always <code>code-reviewer</code> and <code>security-auditor</code>, so every fix commit gets a code read and a security read (on a pure docs-only diff, <code>code-reviewer</code>'s Security axis gives the security read unless a fixed finding is security-tagged)</li>
-        <li>If a fix takes the diff out of docs-only scope, every gate recorded <code>N/A — docs-only diff</code> as well; a cleanup commit that does so is reverted instead</li>
-        <li>Then <code>finding-triage</code> again, grading the fixes as cold as the original code</li>
+        <li>Any built-in gate (<code>/code-review</code>, <code>/security-review</code>) that raised a fixed finding</li>
+        <li>Always <code>code-reviewer</code> in re-review mode, checking every fix commit cold across bugs, security, perf, and docs</li>
+        <li>If a fix takes the diff out of docs-only scope, full-scope gates run from then on; a cleanup commit that does so is reverted instead</li>
       </ul>
     </div>
     <div>
       <h3>What a fix may change</h3>
       <ul class="tight">
-        <li>The smallest change that resolves the finding, with no design or contract change; one that needs it goes to the author, and for a CRITICAL or HIGH that is a hard stop at once</li>
+        <li>The smallest change that resolves the finding, with no design or contract change; one that needs it goes to the author (a contained one first goes back to <code>code-reviewer</code>, whose <code>not contained</code> call alone lets it ship unfixed), and for a CRITICAL or HIGH that is a hard stop at once</li>
         <li>Never a test deleted, skipped or loosened to pass a gate</li>
         <li>In a harness file (<code>AGENTS.md</code>, rules, lint config), only a factual claim, never a rule or decision, and the file is named on the Needs human review line</li>
       </ul>
@@ -403,13 +399,13 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
 <section>
   <span class="eyebrow">Severity and risk · pr-description</span>
   <h2>One scale for every reviewer</h2>
-  <p class="prose">Severity is set by consequence, not by how small the fix is. <code>pr-description</code>, <code>code-reviewer</code> and <code>finding-triage</code> carry the same definitions.</p>
+  <p class="prose">Severity is set by consequence, not by how small the fix is. <code>pr-description</code> and <code>code-reviewer</code> carry the same verbatim definitions (verified by <code>check-repo.js</code>).</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Severity</th><th>Means</th><th>In the fix loop</th></tr></thead>
       <tbody>
         <tr><td><span class="pill crit">CRITICAL</span></td><td>Exploitable vulnerability, data loss or corruption, or a core path broken for every user.</td><td>Must fix; open after round 2 is a hard stop</td></tr>
-        <tr><td><span class="pill high">HIGH</span></td><td>A reachable path gives a wrong result: bad persisted data, a race, a crossed security boundary, a crash on a normal request, a broken caller.</td><td>Must fix; open after round 2 is a hard stop</td></tr>
+        <tr><td><span class="pill high">HIGH</span></td><td>A reachable path gives a wrong result: bad persisted data, a race, a crossed security boundary, a crash on a normal request, a broken caller, a user-visible performance regression on a normal request (N+1, unbounded query or loop, synchronous I/O in a request handler).</td><td>Must fix; open after round 2 is a hard stop</td></tr>
         <tr><td><span class="pill med">MEDIUM</span></td><td>Wrong under specific but plausible conditions, a changed path with no test, a hard project-rule violation, or docs that now contradict the code.</td><td>Two or more in scope: must fix. Otherwise fixed in a round if contained, else listed; one asking for behavior the work never captured is never fixed automatically</td></tr>
         <tr><td><span class="pill low">LOW</span></td><td>Hardening, simplification, reuse, naming, or a performance gain without evidence of user impact.</td><td>If contained: fixed in a round when one runs, else in the cleanup pass</td></tr>
       </tbody>
@@ -420,8 +416,8 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <h3>Risk level on the PR</h3>
       <ul class="tight">
         <li><span class="pill pass">LOW</span> two-way door and every applicable gate ran clean (on a pure docs-only diff, inapplicable <code>N/A — docs-only diff</code> rows do not prevent LOW)</li>
-        <li><span class="pill med">MEDIUM</span> a minor verification gap (<code>NOT RUN</code> or missing-tool <code>N/A</code> on docs, perf, runtime, or one of two review rows) or only listed LOWs</li>
-        <li><span class="pill high">HIGH</span> one-way door with clean checks, no verification evidence at all (every applicable row <code>NOT RUN</code> or missing-tool <code>N/A</code>, one-way door or not), a significant gap (tests or <code>security-auditor</code> <code>NOT RUN</code>, or neither code-review gate run), or unresolved MEDIUM/HIGH — labeled <em>unverified</em>, <em>findings</em>, or both when a significant gap and unresolved MEDIUM/HIGH both apply (minor MEDIUM-floor gaps don't add <em>unverified</em>)</li>
+        <li><span class="pill med">MEDIUM</span> a minor verification gap (<code>NOT RUN</code> or missing-tool <code>N/A</code> on Runtime verification, <code>Code review (built-in)</code>, or <code>Security (built-in)</code> while <code>Code review</code> ran) or only listed LOWs</li>
+        <li><span class="pill high">HIGH</span> one-way door with clean checks, no verification evidence at all, a significant gap (<code>Tests</code> or <code>Code review</code> <code>NOT RUN</code>), or unresolved MEDIUM/HIGH — labeled <em>unverified</em>, <em>findings</em>, or both when a significant gap and unresolved MEDIUM/HIGH both apply (minor MEDIUM-floor gaps don't add <em>unverified</em>)</li>
         <li><span class="pill crit">CRITICAL</span> one-way door with gaps or findings (unless nothing ran at all and there are no findings, which is <em>HIGH (unverified)</em>), an introduced CRITICAL, a serious performance regression, failing tests, or gates skipped at the author's request</li>
       </ul>
     </div>
@@ -446,18 +442,15 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
 |------------------------|------------------------|-----------------|
 | Tests                  | npm test               | PASS            |
 | Runtime verification   | repo verify skill      | NOT RUN         |
-| Code review            | code-reviewer agent    | PASS            |
+| Code review            | code-reviewer agent    | ISSUES (MEDIUM) |
 | Code review (built-in) | /code-review skill     | PASS            |
-| Security               | security-auditor agent | PASS            |
 | Security (built-in)    | /security-review skill | PASS            |
-| Performance            | perf-audit agent       | PASS            |
-| Docs                   | doc-sync agent         | ISSUES (MEDIUM) |
 
 <span class="k">Needs human review:</span> one unresolved MEDIUM in the docs; runtime
 verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
 
 <span class="k">### Unresolved findings</span>
-- [MEDIUM] (doc-sync) `README.md:40` — setup step names the old path
+- [MEDIUM] (code-reviewer) `README.md:40` — setup step names the old path
   — stopped after 2 fix rounds
 <span class="c">An unfixed security finding gets severity and sources only:
 "security finding, details shared privately".</span></pre>
@@ -466,15 +459,15 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
 <section>
   <span class="eyebrow">Instruction files</span>
   <h2>Who may touch AGENTS.md</h2>
-  <p class="prose"><code>AGENTS.md</code> and <code>.agents/rules/</code> are the source of truth, read by nearly every harness; <code>.claude/rules</code> is a link back to <code>../.agents/rules</code> so Claude Code reads the same rules. A <code>CLAUDE.md</code> is kept only as a link to <code>AGENTS.md</code> or an <code>@AGENTS.md</code> import with Claude Code-only lines (<code>@../AGENTS.md</code> from <code>.claude/CLAUDE.md</code>, since an import resolves relative to its own file), because any other <code>CLAUDE.md</code> makes Claude Code ignore <code>AGENTS.md</code>. Three components can change these files, each within a strict lane, and doc-sync feeds the fix loop the facts to correct.</p>
+  <p class="prose"><code>AGENTS.md</code> and <code>.agents/rules/</code> are the source of truth, read by nearly every harness; <code>.claude/rules</code> is a link back to <code>../.agents/rules</code> so Claude Code reads the same rules. A <code>CLAUDE.md</code> is kept only as a link to <code>AGENTS.md</code> or an <code>@AGENTS.md</code> import with Claude Code-only lines (<code>@../AGENTS.md</code> from <code>.claude/CLAUDE.md</code>, since an import resolves relative to its own file), because any other <code>CLAUDE.md</code> makes Claude Code ignore <code>AGENTS.md</code>.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Component</th><th>When</th><th>What it may change</th></tr></thead>
       <tbody>
-        <tr><td><code>sharpen</code></td><td>After a mistake or correction</td><td>Adds a new rule, test or lint entry, only with the user's consent in that conversation</td></tr>
-        <tr><td><code>agent-sync</code></td><td>When the user asks to check or sync the instruction files</td><td>Reports drift, contradictions and setup problems; corrects facts only with explicit approval; never rules or decisions</td></tr>
-        <tr><td><code>doc-sync</code></td><td>Ship mode gate</td><td>Edits nothing; reports drifted facts in instruction files as <code>(harness)</code> findings</td></tr>
-        <tr><td>Fix loop</td><td>Ship mode Step 3</td><td>Corrects those facts itself, without agent-sync, and names each changed file on the Needs human review line</td></tr>
+        <tr><td><code>sharpen</code></td><td>After a mistake or hobbling rule</td><td>Adds a minimal guard or prunes stale/bloated rules, only with explicit consent in that conversation</td></tr>
+        <tr><td><code>agent-sync</code></td><td>When the user asks to check or sync instruction files</td><td>Reports drift, contradictions, setup bugs, and bloated rules; corrects facts only with explicit approval; never rules or decisions</td></tr>
+        <tr><td><code>code-reviewer</code></td><td>Ship mode gate</td><td>Read-only; reports drifted factual claims in instruction files as <code>(harness)</code> findings</td></tr>
+        <tr><td>Fix loop</td><td>Ship mode Step 4</td><td>Corrects those factual claims itself, without agent-sync, and names each changed file on Needs human review</td></tr>
       </tbody>
     </table>
   </div>
@@ -485,27 +478,21 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
   <h2>Components</h2>
   <div class="roster">
     <div>
-      <h3>Agents</h3>
+      <h3>Agents (2)</h3>
       <dl>
-        <dt>code-reviewer</dt><dd>Multi-axis branch review with severities and introduced/existing tags</dd>
-        <dt>security-auditor</dt><dd>Security audit plus the scanners you have installed</dd>
-        <dt>finding-triage</dt><dd>Grades every gate's findings cold; dispatched by ship and release mode</dd>
-        <dt>perf-audit</dt><dd>Startup, rendering, queries, event-loop blocking, bundle size, memory, concurrency; scoped to the branch diff in ship mode</dd>
-        <dt>doc-sync</dt><dd>Docs against code; report-only in gate mode</dd>
-        <dt>agent-sync</dt><dd>Every harness's instruction files against the code</dd>
-        <dt>debugger</dt><dd>Hypothesis-driven investigation, read-only; can search the web for error messages and known issues</dd>
-        <dt>cross-repo-audit</dt><dd>Contract and doc drift between two repos</dd>
+        <dt>code-reviewer</dt><dd>Single-pass fresh-context review (bugs, security + installed scanners, perf, docs/harness drift) with severities, tags, and containment calls</dd>
+        <dt>agent-sync</dt><dd>Audits every harness's instruction files against code, setup invariants, and rule bloat</dd>
       </dl>
     </div>
     <div>
-      <h3>Skills</h3>
+      <h3>Skills (6)</h3>
       <dl>
         <dt>commit-push-pr</dt><dd>Commit mode, ship mode, release mode</dd>
-        <dt>pr-description</dt><dd>Behavior before and after, risk rubric, severity scale</dd>
-        <dt>commit-message</dt><dd>Conventional commits</dd>
+        <dt>pr-description</dt><dd>Behavior before and after, 5-row risk rubric, severity scale</dd>
+        <dt>commit-message</dt><dd>Conventional commits + deterministic validator</dd>
         <dt>dev-tasks</dt><dd>Plan, context and tasks under <code>.claude/dev/</code>, never committed</dd>
         <dt>review-plan</dt><dd>Fresh-context critique of a plan before it runs</dd>
-        <dt>sharpen</dt><dd>Turns a mistake into a permanent, consented improvement</dd>
+        <dt>sharpen</dt><dd>Bidirectional guard-adding and rule-pruning loop (consent-gated)</dd>
       </dl>
     </div>
     <div>
@@ -513,8 +500,8 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
       <dl>
         <dt>qa / verify skills</dt><dd>Defined in each repo; the toolkit ships no generic test agent on purpose</dd>
         <dt>/code-review</dt><dd>Caller tracing and removed-behavior audit; <code>ultra</code> is never run automatically</dd>
-        <dt>/security-review</dt><dd>What the diff introduces, filtered hard for false positives</dd>
-        <dt>/simplify</dt><dd>Ship mode's pre-pass on code changes</dd>
+        <dt>/security-review</dt><dd>Diff-introduced security check, filtered hard for false positives</dd>
+        <dt>/doctor prompt-audit</dt><dd>Audits prompts and rules for bloat or hobbling instructions</dd>
       </dl>
     </div>
   </div>
@@ -536,7 +523,7 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
 </section>
 
 <footer>
-  Sources: <code>README.md</code>, <code>AGENTS.md</code>, <code>skills/commit-push-pr/</code> (<code>SKILL.md</code>, <code>ship-mode.md</code>, <code>fix-loop.md</code>, <code>release-mode.md</code>) and <code>skills/pr-description/SKILL.md</code>, as of v4. When the skills change, they win over this page.
+  Sources: <code>README.md</code>, <code>AGENTS.md</code>, <code>skills/commit-push-pr/</code> (<code>SKILL.md</code>, <code>release-mode.md</code>) and <code>skills/pr-description/SKILL.md</code>, as of v4. When the skills change, they win over this page.
 </footer>
 
 </div>

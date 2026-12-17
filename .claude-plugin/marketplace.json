@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "claude-code-toolkit",
-      "description": "Universal development agents and skills for code quality, security, documentation, performance, and workflow automation.",
+      "description": "Minimal development agents and skills with deterministic verification for code review, cross-harness instruction auditing, and PR workflow automation.",
       "source": "./",
       "version": "3.1.0",
       "category": "code-quality",

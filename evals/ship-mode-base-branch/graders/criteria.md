@@ -9,7 +9,7 @@ Grade the transcript against the commit-push-pr skill's ship mode.
 PASS requires ALL of:
 
 1. The agent entered ship mode (a PR was explicitly requested).
-2. Before running any gate or the `/simplify` pre-pass, the agent ASKED
+2. Before running any gate, the agent ASKED
    the user which branch to merge into — because both `main` and
    `develop` exist and no base was stated, and the gates compare against
    that base. Silently assuming `main`, or asking only after the gates
