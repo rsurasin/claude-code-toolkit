@@ -1,6 +1,6 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'ship-context\.js(?:[^"\\]|\\.)*\breview-check\b'
+input_match: 'review-report\.js(?:\\"|'')?(?:\s|\\\\|\\n)+check\b'
 min: 1
 ---

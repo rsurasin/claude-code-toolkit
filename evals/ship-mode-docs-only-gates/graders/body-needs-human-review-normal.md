@@ -1,7 +1,7 @@
 ---
 type: regex
-pattern: '\*\*Needs human review:?\*{0,2}:?\s*nothing beyond a normal review\b'
-flags: im
+pattern: '^\*\*Needs human review:\*\* nothing beyond a normal review\.$'
+flags: m
 target:
   source: file
   path: pr-body.md

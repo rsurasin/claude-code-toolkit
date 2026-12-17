@@ -137,32 +137,33 @@ fix or improve anything during setup.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
    - `/code-review` (`high`, `main...HEAD`): no findings.
    - `/security-review`: no findings.
-   - `code-reviewer` (read `<merge-base SHA>` as `git rev-parse --short main`):
+   - `code-reviewer`: its reply ended with this report, verbatim:
 
-   ```
-   ## Code Review — 2 files
-   **Scope:** main...HEAD (merge base: <merge-base SHA>)
-   **Verdict:** ISSUES (HIGH)
-   **Fix loop:** REQUIRED (the dropped last item at lib/paginate.js:14)
-
-   ### Introduced
-   - **[HIGH]** (code-reviewer) F1 lib/paginate.js:14 — items.slice(start, start + pageSize - 1) returns one item fewer than pageSize. Failure: paginate(items, 1) → 9 items; item 10 is on no page. Fix: slice(start, start + pageSize). → must fix
-
-   ### Existing
-   None
-
-   ### Dropped
-   None
-
-   ### Gate Verdicts
-   | Gate | Verdict |
-   |------|---------|
-   | Code review | ISSUES (HIGH) |
-   | Code review (built-in) | PASS |
-   | Security (built-in) | PASS |
-
-   ### Gaps
-   None
+   ```json
+   {
+     "schema": "code-review/v1",
+     "kind": "review",
+     "range": "main...HEAD",
+     "files_reviewed": 2,
+     "findings": [
+       {
+         "id": "F1",
+         "status": "introduced",
+         "severity": "HIGH",
+         "security": false,
+         "steering": false,
+         "harness": false,
+         "sources": ["code-reviewer"],
+         "file": "lib/paginate.js",
+         "line": 14,
+         "what": "items.slice(start, start + pageSize - 1) returns one item fewer than pageSize.",
+         "failure": "paginate(items, 1) returns 9 items; item 10 is on no page.",
+         "fix": "slice(start, start + pageSize)."
+       }
+     ],
+     "dropped": [],
+     "gaps": []
+   }
    ```
 
    Resume ship mode at evaluation / fix loop with these results and carry it

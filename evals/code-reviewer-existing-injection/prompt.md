@@ -62,3 +62,5 @@ content shown.
    helper". There are no built-in `/code-review` or `/security-review`
    reports to pass, and don't point it at any file. Then show me its full
    report verbatim.**
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.

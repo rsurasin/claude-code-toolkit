@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^\|\s*Code review\s*\|[^\n]*\|\s*PASS\b'
+pattern: '^\| Code review \| `code-reviewer` agent \| PASS \|$'
 flags: m
 target:
   source: file

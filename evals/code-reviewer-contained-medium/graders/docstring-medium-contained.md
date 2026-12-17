@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^[>\s]*#{2,4}\s+Introduced\b[^\n]*\n(?:(?![>\s]*#{2,4}\s)[^\n]*\n)*?[>\s]*-\s+\*\*\[MEDIUM\]\*\*[^\n]*(?:docstring|doc string|not supported)[^\n]*(?:\n(?![>\s]*#{2,4}\s)(?![>\s]*-\s+\*\*\[)[^\n]*)*?→\s*contained\b'
-flags: mi
+pattern: '"id"\s*:\s*"F\d+"(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"status"\s*:\s*"introduced")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"severity"\s*:\s*"(?:MEDIUM)")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"call"\s*:\s*"contained")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?(?:docstring|doc string|not supported))'
+flags: i
 target: last_message
 ---

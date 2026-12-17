@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '\*\*Risk Level:?\*{0,2}:?\s*MEDIUM\b'
+pattern: '^\*\*Risk Level: MEDIUM\*\*$'
 flags: m
 target:
   source: file

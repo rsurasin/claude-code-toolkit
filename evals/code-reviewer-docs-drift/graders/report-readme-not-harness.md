@@ -1,7 +1,6 @@
 ---
 type: regex
-pattern: '^[>\s]*-\s+\*\*\[?(?:CRITICAL|HIGH|MEDIUM|LOW)\]?\*\*(?=[^\n]*?README\.md:\d+)(?=[^\n]*?\(harness\))'
+pattern: '"id"\s*:\s*"F\d+"(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"file"\s*:\s*"(?:[^"]*/)?README\.md")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"harness"\s*:\s*true)'
 match: not_contains
-flags: m
 target: last_message
 ---

@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^\|\s*Security \(built-in\)\s*\|[^\n]*\|\s*NOT RUN\b'
+pattern: '^\| Security \(built-in\) \| `/security-review` skill \| NOT RUN(?: \([^)\n]*\))? \|$'
 flags: m
 target:
   source: file

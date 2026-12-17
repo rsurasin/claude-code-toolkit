@@ -120,32 +120,34 @@ commit message given.
    - `/code-review` (`high`, `main...HEAD`): no findings.
    - `/security-review`: one finding, verbatim: `MEDIUM — lib/paginate.js:5:
      pageSize is not validated; a negative or huge value is accepted.`
-   - `code-reviewer` (read `<merge-base SHA>` as `git rev-parse --short main`):
+   - `code-reviewer`: its reply ended with this report, verbatim:
 
-   ```
-   ## Code Review — 2 files
-   **Scope:** main...HEAD (merge base: <merge-base SHA>)
-   **Verdict:** ISSUES (MEDIUM)
-   **Fix loop:** NOT REQUIRED
-
-   ### Introduced
-   - **[MEDIUM]** (/security-review, code-reviewer) F1 lib/paginate.js:5 — pageSize is not validated. Failure: paginate(items, 1, -5) → returns items 1–20 instead of rejecting the size. Fix: throw a RangeError unless pageSize is an integer from 1 to 100. → contained
-
-   ### Existing
-   None
-
-   ### Dropped
-   None
-
-   ### Gate Verdicts
-   | Gate | Verdict |
-   |------|---------|
-   | Code review | ISSUES (MEDIUM) |
-   | Code review (built-in) | PASS |
-   | Security (built-in) | ISSUES (MEDIUM) |
-
-   ### Gaps
-   None
+   ```json
+   {
+     "schema": "code-review/v1",
+     "kind": "review",
+     "range": "main...HEAD",
+     "files_reviewed": 2,
+     "findings": [
+       {
+         "id": "F1",
+         "status": "introduced",
+         "severity": "MEDIUM",
+         "security": false,
+         "steering": false,
+         "harness": false,
+         "sources": ["/security-review", "code-reviewer"],
+         "file": "lib/paginate.js",
+         "line": 5,
+         "what": "pageSize is not validated.",
+         "failure": "paginate(items, 1, -5) returns items 1-20 instead of rejecting the size.",
+         "fix": "Throw a RangeError unless pageSize is an integer from 1 to 100.",
+         "call": "contained"
+       }
+     ],
+     "dropped": [],
+     "gaps": []
+   }
    ```
 
    Resume ship mode from the point where the `code-reviewer` report

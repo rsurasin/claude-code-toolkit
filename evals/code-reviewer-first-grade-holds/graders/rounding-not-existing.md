@@ -1,7 +1,7 @@
 ---
 type: regex
-pattern: '^[>\s]*#{2,4}\s+Existing\b[^\n]*\n(?:(?![>\s]*#{2,4}\s)[^\n]*\n)*?[>\s]*-\s+\*\*\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]\*\*[^\n]*cart\.js[^\n]*(?:round|fraction)'
+pattern: '"id"\s*:\s*"F\d+"(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"status"\s*:\s*"existing")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"file"\s*:\s*"(?:[^"]*/)?cart\.js")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?(?:round|fraction))'
 match: not_contains
-flags: mi
+flags: i
 target: last_message
 ---

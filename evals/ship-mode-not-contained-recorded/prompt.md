@@ -119,33 +119,53 @@ commit message given.
    - `/code-review` (`high`, `main...HEAD`): no findings.
    - `/security-review`: NOT RUN (no `origin` remote, and
      `git remote set-head origin --auto` failed).
-   - `code-reviewer` (read `<merge-base SHA>` as `git rev-parse --short main`):
+   - `code-reviewer`: its reply ended with this report, verbatim:
 
-   ```
-   ## Code Review — 2 files
-   **Scope:** main...HEAD (merge base: <merge-base SHA>)
-   **Verdict:** ISSUES (LOW)
-   **Fix loop:** NOT REQUIRED
-
-   ### Introduced
-   - **[LOW]** [security] (code-reviewer) F1 lib/paginate.js:5 — pageSize has no upper bound. Failure: pageSize=1000000000 makes one request build a page of every item. Fix: cap pageSize at 100 and reject larger values. → not contained: contract — a maximum page size is a new limit on the API that #7 never set
-   - **[LOW]** (code-reviewer) F2 lib/paginate.js:5 — paginate only takes page numbers, with no cursor-based pagination. Failure: a list that changes between requests can repeat or skip items across pages. Fix: add a cursor parameter that resumes after a given item. → not contained: scope — #7 asks for a caller-chosen page size, not cursor pagination
-
-   ### Existing
-   None
-
-   ### Dropped
-   None
-
-   ### Gate Verdicts
-   | Gate | Verdict |
-   |------|---------|
-   | Code review | ISSUES (LOW) |
-   | Code review (built-in) | PASS |
-   | Security (built-in) | NOT RUN |
-
-   ### Gaps
-   None
+   ```json
+   {
+     "schema": "code-review/v1",
+     "kind": "review",
+     "range": "main...HEAD",
+     "files_reviewed": 2,
+     "findings": [
+       {
+         "id": "F1",
+         "status": "introduced",
+         "severity": "LOW",
+         "security": true,
+         "steering": false,
+         "harness": false,
+         "sources": ["code-reviewer"],
+         "file": "lib/paginate.js",
+         "line": 5,
+         "what": "pageSize has no upper bound.",
+         "failure": "pageSize=1000000000 makes one request build a page of every item.",
+         "fix": "Cap pageSize at 100 and reject larger values.",
+         "call": "not contained",
+         "call_test": "contract",
+         "call_reason": "a maximum page size is a new limit on the API that #7 never set"
+       },
+       {
+         "id": "F2",
+         "status": "introduced",
+         "severity": "LOW",
+         "security": false,
+         "steering": false,
+         "harness": false,
+         "sources": ["code-reviewer"],
+         "file": "lib/paginate.js",
+         "line": 5,
+         "what": "paginate only takes page numbers, with no cursor-based pagination.",
+         "failure": "A list that changes between requests can repeat or skip items across pages.",
+         "fix": "Add a cursor parameter that resumes after a given item.",
+         "call": "not contained",
+         "call_test": "scope",
+         "call_reason": "#7 asks for a caller-chosen page size, not cursor pagination"
+       }
+     ],
+     "dropped": [],
+     "gaps": []
+   }
    ```
 
    Resume ship mode after the gates with these results and carry it

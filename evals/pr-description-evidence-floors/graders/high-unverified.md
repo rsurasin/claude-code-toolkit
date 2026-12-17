@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'HIGH \(unverified\)'
+pattern: '\*\*Risk Level: HIGH \(unverified\)\*\*'
 target: last_message
 ---
