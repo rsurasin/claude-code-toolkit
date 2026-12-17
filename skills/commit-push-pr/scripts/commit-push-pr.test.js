@@ -492,7 +492,7 @@ test('ship-context: classifies docs-only boundary excluding code, harness files,
   // Agent/skill/command prompts and plugin definitions are excluded
   for (const f of [
     'agents/code-reviewer.md',
-    'skills/commit-push-pr/ship-mode.md',
+    'skills/commit-push-pr/release-mode.md',
     'skills/pr-description/SKILL.md',
     'commands/deploy.md',
     '.claude-plugin/plugin.json',
