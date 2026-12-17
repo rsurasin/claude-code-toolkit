@@ -845,3 +845,12 @@ test('check-pr-body CLI: prose checks with --review-file; exit 0/1/2', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('docs: the JSON examples in code-reviewer.md and this SKILL.md pass the scripts', () => {
+  const root = path.join(__dirname, '..', '..', '..');
+  const block = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8').match(/```json\n([\s\S]*?)\n```/)[1]);
+  const { validateReport } = require('./review-report');
+  const { validateInput } = require('./render-pr-body');
+  assert.deepEqual(validateReport(block('agents/code-reviewer.md')).errors, []);
+  assert.deepEqual(validateInput(block('skills/pr-description/SKILL.md')), []);
+});

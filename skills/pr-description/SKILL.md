@@ -2,9 +2,10 @@
 name: pr-description
 description: >
   Generate structured pull request descriptions from diffs or branch changes.
-  Produces a PM-readable before/after summary, evidence-based risk assessment
-  (LOW/MEDIUM/HIGH/CRITICAL), area-grouped changes, testing steps, runtime
-  output or screenshots, Needs human review line, and Unresolved findings.
+  The model writes the prose (PM-readable before/after summary, area-grouped
+  changes, testing steps, runtime output) and the gate results as JSON; a
+  script renders the body with the evidence-based risk assessment
+  (LOW/MEDIUM/HIGH/CRITICAL), Needs human review line, and Unresolved findings.
 ---
 
 # PR Description Skill
@@ -13,102 +14,87 @@ description: >
 
 1. Inspect `git diff <base>...HEAD`, project rules (`AGENTS.md`/`CLAUDE.md`,
    `.agents/rules/`, `.claude/rules/`), and actual session verification outputs.
-2. Link GitHub issues at the end of `## Summary`: write `Closes #N` when the
+2. Link GitHub issues at the end of `summary`: write `Closes #N` when the
    user named `#N` or the branch's `gh-<N>-` agrees with an active dev-tasks
    folder; write `Refs #N` if the branch name is the only source or the PR is
    partial.
-3. Draft the body using the template below, write it to a file outside the repo,
-   and validate deterministically (repeat until exit 0; delete temp file after):
+3. Write the input JSON below to a file outside the repo, then render the
+   body (repeat until exit 0; delete both files after):
    ```bash
-   node <skill-dir>/scripts/check-pr-body.js --body-file <file> \
-     [--base <base>] [--head <head>] [--outside-ship-mode] \
-     [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
-     [--existing-critical-security] [--review-failed] \
+   node <skill-dir>/scripts/render-pr-body.js --input <pr.json> --out <body.md> \
+     [--base <base>] [--head <head>] \
      [--review-file <code-reviewer report> ...] [--reverted <sha> ...]
    ```
-   Use `node <skill-dir>/scripts/verify-risk-level.js` to compute risk from
-   flags or a body file. Always pass `--base` when any row is
-   `N/A — docs-only diff` or to verify changed harness files on `Needs human
-   review`. Pass every `code-reviewer` report of the run as a `--review-file`, in run
-   order:
-   the check fails if the body names a security finding's location, or has
-   fewer Unresolved bullets than open introduced findings (security ones in
-   the private form), and in
-   ship or release mode it fails when `Code review` has a verdict but no
-   report was passed. Pass `--outside-ship-mode` when `commit-push-pr` ship
-   or release mode is not the caller. Pass PR bodies to `gh` with `--body-file`, never inline `--body`.
+   The script writes everything but your prose: the Risk Assessment table and
+   level (the rubric below), the Unresolved findings list, the mandatory
+   `Needs human review` items and the existing issues, from the gate results
+   and every `code-reviewer` report of the run (`code-review/v1` JSON, first
+   review first). It rejects a secret, a `.claude/dev/` trace, or a security
+   finding's location in your prose, and prints a summary JSON for the ship
+   report. `--base` is required in ship and release mode (it reads the
+   changed harness files and checks a docs-only `N/A`). Pass PR bodies to
+   `gh` with `--body-file`, never inline `--body`.
 
-## Template
+## Input (`pr-body/v1`)
 
-Copy the Risk Assessment heading, `**Risk Level:**`, and all five dimension
-rows verbatim (`check-pr-body.js` parses them by exact name):
-
-```markdown
-## Summary
-[2-4 PM-readable sentences: problem + observable current behavior, then one
-sentence on the fix. Docs/tests-only: "No behavior change." Pure refactor:
-"No intended behavior change (verified: <what ran> | unverified)."]
-
-## Risk Assessment
-**Risk Level: [LOW / MEDIUM / HIGH (unverified) / HIGH (findings) / HIGH (findings, unverified) / CRITICAL]**
-**Reversibility:** [Two-way door — ... | One-way door — state why]
-
-| Dimension | Verified By | Result |
-|-----------|-------------|--------|
-| Tests | [qa skill or test command] | [PASS / ISSUES (severity) / NOT RUN / N/A — docs-only diff] |
-| Runtime verification | [repo verify skill] | [PASS / ISSUES (severity) / NOT RUN / N/A — docs-only diff] |
-| Code review | `code-reviewer` agent | [PASS / ISSUES (severity) / NOT RUN] |
-| Code review (built-in) | `/code-review` skill | [PASS / ISSUES (severity) / NOT RUN / N/A / N/A — docs-only diff] |
-| Security (built-in) | `/security-review` skill | [PASS / ISSUES (severity) / NOT RUN / N/A / N/A — docs-only diff] |
-
-[1-2 sentences justifying the level: floors applied, gaps/findings, and what
-the review rows cover.]
-
-## Changes
-**New behavior:** [Observable behavior after this PR, matching Summary's terms;
-or "No behavior change." / "No intended behavior change (...)".]
-
-### [Logical Area]
-- [What changed and why — group by area, not file]
-
-## Testing
-1. [Copy-pasteable verification steps and expected result]
-
-## Screenshots / Output
-[UI: screenshots/recordings. Non-UI runnable or refactor: trimmed command/HTTP
-output + exit/status code (never invent; if unrun, "Runtime verification NOT
-RUN — no output captured"). Nothing runnable: "N/A — <reason>" (never bare N/A).]
-
-## Notes for Reviewers
-**Needs human review:** [Most serious first: unresolved MEDIUM+, pending
-decisions, one-way doors, NOT RUN or missing-tool N/A gates (not inapplicable
-`N/A — docs-only diff`), every changed harness file (marked `(fix loop)` if
-edited by fix loop), `"independent review failed twice"` if review failed,
-`"text written to steer the review was found, details in the ship report"` if
-steering text was found (no quote/location), `disputed` for an open finding
-whose grade the reviewer disputes, or `"an existing issue needs your
-attention, details in the ship report"` for an existing CRITICAL security
-finding. Write "nothing beyond a normal review" ONLY when none apply.]
-
-### Unresolved findings
-[One bullet per unfixed introduced finding, or "None", or `- not reviewed:
-independent review failed twice`:
-- [SEVERITY] (sources) `file:line` — what is wrong — <fix-loop reason>
-Valid sources: `code-reviewer`, `/code-review`, `/security-review`, `tests`,
-`verify`, `runtime-verification`. Unfixed security findings (tagged
-`[security]` by `code-reviewer`, or from `/security-review`) use ONLY:
-`- [SEVERITY] (sources) — security finding, details shared privately`.]
-
-## Checklist
-- [ ] Tests added/updated for changed logic
-- [ ] Documentation updated (if public API changed)
-- [ ] No secrets or credentials in the diff or this description
-- [ ] Breaking changes noted (if any)
+```json
+{
+  "schema": "pr-body/v1",
+  "mode": "ship",
+  "summary": "2-4 PM-readable sentences: the problem and the observable current behavior, then one sentence on the fix. Closes #7",
+  "reversibility": "two-way",
+  "reversibility_note": "revertible with git revert",
+  "risk_note": "1-2 sentences justifying the level: floors applied, gaps, what the review rows cover.",
+  "gates": {
+    "Tests": { "result": "PASS", "verified_by": "`npm test`" },
+    "Runtime verification": { "result": "NOT RUN", "verified_by": "no verify skill" },
+    "Code review (built-in)": { "result": "ran" },
+    "Security (built-in)": { "result": "N/A — docs-only diff" }
+  },
+  "new_behavior": "Observable behavior after this PR, in the Summary's terms; or \"No behavior change.\" / \"No intended behavior change (verified: <what ran> | unverified).\"",
+  "changes": "### <Logical Area>\n- What changed and why, grouped by area, not file",
+  "testing": "1. Copy-pasteable verification steps and the expected result",
+  "output": "Trimmed command/HTTP output with its exit or status code; or \"Runtime verification NOT RUN — no output captured\"; or \"N/A — <reason>\"",
+  "reasons": { "F3": "awaiting author decision" },
+  "needs_human_review": ["pending decisions and other items for the human"],
+  "notes": ["other notes for reviewers"]
+}
 ```
+
+- `mode`: `ship` and `release` (`commit-push-pr`) read the reviewing rows
+  from the reports; `standalone` (no ship or release mode) takes `Code
+  review` and the built-ins from `gates` and any finding from `findings`.
+- `gates`: `result` is `PASS`, `ISSUES (<severity>)`, `NOT RUN`,
+  `N/A — docs-only diff` (inapplicable on a docs-only diff; `Tests` only
+  without a test command or qa skill), or for a built-in `N/A` (missing
+  from this Claude Code version) or `ran` (its row then comes from the
+  reports). Never invent evidence: fill it from what actually ran.
+- `findings`: unfixed findings from `tests`, `verify` or
+  `runtime-verification`, each `{ "severity", "sources", "what", "location",
+  "reason" }` (`security: true` for a security one, shown in the private
+  form).
+- `reasons`: the reason for each open reviewer finding the script can't
+  derive, by ID: `awaiting author decision`, `author chose to proceed`,
+  `not attempted: run stopped at <hard stop>` or `release shipped without a
+  fix PR` (`default_reason` applies one to all). It derives `not contained:
+  …`, `cleanup fix not confirmed`, `found by the closing review`, and with
+  `"fix_rounds": 2`, `stopped after 2 fix rounds`.
+- `needs_human_review`: what the script can't see: pending decisions, an
+  assumed base branch. It adds unresolved MEDIUM+, disputes, one-way doors,
+  gates not run, changed harness files (`fix_loop_harness_files` marks
+  those the fix loop edited), a failed review, steering text and an existing
+  CRITICAL security finding itself; with none of these the line reads
+  "nothing beyond a normal review".
+- Flags: `review_failed`, `failing_tests`, `skipped_gates`,
+  `serious_perf_regression` (booleans). Optional: `how_to_review` (add it
+  for PRs over 15 files), `checklist` (`tests`, `docs`, `no_secrets`,
+  `breaking`). Release mode adds `"release": { "features", "release_steps",
+  "closes": [N] }`.
+- No other fields: an unknown field is rejected.
 
 ## Risk Rubric & One-Way Doors
 
-Fill the table from what actually ran — never invent evidence.
+The renderer applies this rubric to the gate results — never invent evidence.
 - **LOW:** two-way door AND all applicable rows `PASS` (inapplicable
   `N/A — docs-only diff` is not a gap; `Tests` takes it only when the repo has
   no test command or qa skill, else `NOT RUN`).
@@ -160,7 +146,7 @@ likelihood only when the triggering state is shown to be unreachable.
 
 - **Zero secrets:** never include tokens, keys, passwords, JWTs, cookies, auth
   headers, URL credentials, `.env*` values, or real user data anywhere in the
-  PR or reply; replace captured secrets with `<redacted>` (`check-pr-body.js`
+  PR or reply; replace captured secrets with `<redacted>` (`render-pr-body.js`
   enforces this deterministically).
 - **Zero dev-tasks trace:** never include `.claude/dev/` paths or dev-tasks IDs
   (external GitHub/Jira IDs are fine).

@@ -96,27 +96,31 @@ Fast path: no review agents, no built-in review skills, no PR.
      (issue snapshot, `plan.md`, `tasks.md`, pre-cutoff `context.md`
      Decisions, user request), and any raw `/code-review` + `/security-review`
      reports verbatim (no author commentary), naming each built-in recorded
-     `NOT RUN` or `N/A` and why: in the PR, those rows keep ship mode's record
-     whatever the report's Gate Verdicts say.
+     `NOT RUN` or `N/A` and why.
      It reviews correctness, security + installed scanners, perf, docs/harness
      factual drift, verifies `/code-review` candidates, merges duplicates, and
-     returns graded findings + `Fix loop:` + `Gate Verdicts`. Save each report
-     to a file outside the repo and check it, passing the candidate count of
-     any `/code-review` report it got:
+     ends its reply with its graded findings as one ```json block
+     (`code-review/v1`). Save that JSON as `reviews/<n>-<kind>.json` in the
+     active dev-tasks folder (`1-review.json`, `2-re-review.json`, …; with
+     no task folder, a file outside the repo) and check it, passing the
+     candidate count of any `/code-review` report it got:
      ```bash
-     node <skill-dir>/scripts/ship-context.js review-check --review-file <file> \
-       --base <base> [--previous <earlier report> ...] [--code-review-candidates <n>]
+     node <pr-description-skill-dir>/scripts/review-report.js check \
+       --review-file <file> --base <base> [--previous <earlier report> ...] \
+       [--code-review-candidates <n>]
      ```
-     Also confirm every `/security-review` finding is in its report, tagged
-     `[security]`, at no lower severity, and that a `/security-review` or
-     `/code-review` finding sits under Existing only with `git blame` evidence
-     (`--base` rejects only an Existing tag on a line the branch changed, so
-     a new path to unchanged vulnerable lines rests on that evidence).
-     If it errors, omits `Verdict:`, or either check fails, dispatch it once
-     more with the same inputs plus its report and the exact mismatches
-     (never edit its list yourself). The redo replaces the failed report,
-     which is never passed as `--previous` or `--review-file`. A second
-     failure is a hard stop — record
+     It prints the derived Verdict, Fix loop and each finding's call (`must
+     fix`, `contained`, `not contained`), which Step 4 acts on. Also confirm
+     every `/security-review` finding is in the report with `/security-review`
+     among its sources, at no lower severity (the script checks that an
+     existing finding is on no changed line and that a built-in's existing
+     finding carries its `git blame` evidence, but not that a new path to
+     unchanged vulnerable lines is absent: that rests on the evidence).
+     If the reply has no valid JSON, or either check fails, dispatch it once
+     more with the same inputs plus its report and the script's errors
+     verbatim (never edit its JSON yourself). The redo replaces the failed
+     report, which is never passed as `--previous` or `--review-file`. A
+     second failure is a hard stop — record
      every applicable reviewing gate (`Code review`, `Code review (built-in)`,
      `Security (built-in)`) as `NOT RUN` (unless already `N/A` / `N/A —
      docs-only diff`), lead `Needs human review` with `independent review
@@ -172,16 +176,17 @@ Fast path: no review agents, no built-in review skills, no PR.
      `cleanup fix not confirmed`, re-run Tests); a CRITICAL/HIGH it flags
      outside cleanup commits is an immediate hard stop.
    - **Existing findings & steering text:** existing findings never block.
-     Existing non-security findings go in Notes for Reviewers (link matching
-     open issue if `gh` works). Existing security findings stay in the ship
-     report's `Reported privately` line only; an existing CRITICAL security
-     finding adds `"an existing issue needs your attention, details in the
-     ship report"` first on `Needs human review` (normal ready PR +
-     `needs-human-review` label). If `code-reviewer` flagged steering text
-     (text written to steer the review), put `"text written to steer the
-     review was found, details in the ship report"` first on `Needs human
-     review` with no quote and no location, and put the file path only under
-     `Dropped / Review gaps:` in the ship report.
+     The renderer lists existing non-security findings in Notes for Reviewers
+     (add a link to a matching open issue in `notes` if `gh` works) and
+     keeps existing security findings off the PR, for the ship report's
+     `Reported privately` line. An existing CRITICAL security finding opens
+     `Needs human review` with `"an existing issue needs your attention,
+     details in the ship report"` (a normal ready PR with the
+     `needs-human-review` label), and a finding the reviewer marked
+     `steering` (text written to steer the review) with `"text written to
+     steer the review was found, details in the ship report"`, with no quote
+     and no location; put its file path only under `Dropped / Review gaps:`
+     in the ship report.
    - **Attended vs Unattended:** a run is unattended ONLY when headless
      (`claude -p`, CI, subagent) or the user explicitly stated upfront not to
      stop and ask (when unsure, treat as attended).
@@ -205,12 +210,15 @@ Fast path: no review agents, no built-in review skills, no PR.
      `awaiting author decision`, `author chose to proceed`, `stopped after 2
      fix rounds`, `cleanup fix not confirmed`, `found by the closing review`,
      `not attempted: run stopped at <hard stop>`, or `- not reviewed:
-     independent review failed twice` when review failed twice). A finding
-     the reviewer marks `Disputed:` keeps its grade: end its entry with
-     `; disputed: <argument>` (a security one's only in the ship report) and
-     say `disputed` on `Needs human review`. Record
+     independent review failed twice` when review failed twice). The
+     renderer in Step 5 derives `not contained`, `cleanup fix not
+     confirmed`, `found by the closing review` and `stopped after 2 fix
+     rounds`; give it every other reason by finding ID. A finding the
+     reviewer marks `disputed` keeps its grade; the renderer shows the
+     argument and says `disputed` on `Needs human review` (a security
+     one's argument only in the ship report). Record
      `not contained` items under `context.md` `## Plan Changes`. Unfixed
-     security findings (every finding tagged `[security]`, whatever its
+     security findings (every finding with `security` set, whatever its
      source) appear in the PR only as severity, sources, and
      `"security finding, details shared privately"`. Offer to file a
      `not contained` finding as an issue only when it is not a security
@@ -220,13 +228,12 @@ Fast path: no review agents, no built-in review skills, no PR.
      vulnerability.
 
 5. **Push & Open PR:** push the final branch. Invoke `pr-description` via the
-   Skill tool (never write from memory), save the body to a file outside the
-   repo, and verify deterministically:
+   Skill tool (never write from memory): you write only its input JSON (the
+   prose and the gate records), and its script renders the body from that
+   and the reports:
    ```bash
-   node <pr-description-skill-dir>/scripts/check-pr-body.js \
-     --body-file <file> --base <base> \
-     [--failing-tests] [--skipped-gates] [--serious-perf-regression] \
-     [--existing-critical-security] [--review-failed] \
+   node <pr-description-skill-dir>/scripts/render-pr-body.js \
+     --input <pr.json> --base <base> --out <file> \
      [--review-file <code-reviewer report> ...] [--reverted <sha> ...]
 
    node <skill-dir>/scripts/ship-context.js flags \
@@ -234,9 +241,10 @@ Fast path: no review agents, no built-in review skills, no PR.
      [--review-failed] [--existing-pr] --title '<title>'
    ```
    Pass every `code-reviewer` report of this run (first review, re-reviews,
-   closing review), each saved to a file outside the repo, as a
-   `--review-file`, in that run order, and each cleanup commit the closing
-   review made you revert as `--reverted <sha>`.
+   closing review) as a `--review-file`, in that run order, and each cleanup
+   commit the closing review made you revert as `--reverted <sha>`. On
+   `INVALID:`, fix the input JSON (never the reports) and render again;
+   keep `<file>` and `<pr.json>` outside the repo.
    Create label `needs-human-review` if needed, then open (or, for a branch with
    an open PR, pass `--existing-pr` and apply its `gh pr edit` label flag, title
    and `gh pr ready` action) using `--body-file <file>`
@@ -245,7 +253,9 @@ Fast path: no review agents, no built-in review skills, no PR.
    `Status: PR open (#N)` + Session Log entry.
 
 6. **Ship Report:** always open with a standalone one-line `**Status:**` and
-   surface any tooling/environment blockers on `**Friction:**`:
+   surface any tooling/environment blockers on `**Friction:**`. Take Risk,
+   Gates, Reported privately, and Dropped / Review gaps from the summary
+   JSON `render-pr-body.js` printed:
    ```
    ## Shipped
    **Status:** <PR ready for a normal review | PR open, needs human review (n items) | [BLOCKED] draft PR, <hard stop> | Draft PR, author chose to proceed past <hard stop> | Stopped, nothing published>: <url or reason>
