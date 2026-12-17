@@ -60,7 +60,9 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 
 ## Language & Framework Support
 
-Every agent auto-detects your project type and adapts accordingly. No configuration needed.
+The toolkit is language-agnostic: `code-reviewer` reviews any stack and runs
+whichever security, dependency, and lint scanners are installed, and ship
+mode's Tests gate runs the repo's own test command. No configuration needed.
 
 | Category | Supported |
 |----------|-----------|
@@ -546,18 +548,23 @@ This plugin is built on three principles observed across staff-level engineers:
 
 ## Upgrading to v3.1
 
-v3.1.0 removes nothing and renames nothing, so no setup changes are
-required. What changes is how ship mode reviews a branch and opens a PR.
+v3.1.0 removed nothing and renamed nothing, so no setup changes were
+required. It changed how ship mode reviews a branch and opens a PR. v4
+keeps these behaviors but removes the agents v3.1 used for them: the
+review agents and `finding-triage` became the single `code-reviewer`
+pass (see [Upgrading to v4](#upgrading-to-v4)).
 
 - **Two more gates.** Ship mode runs the built-in `/code-review` and
-  `/security-review` beside the toolkit's review agents, because each
-  side catches what the other misses. A Claude Code version that lacks
-  either one records the gate `N/A`, and the PR's risk stays above LOW.
-- **An independent grader.** The new `finding-triage` agent grades every
-  gate's findings, not the session that wrote the code. It merges
-  duplicates and tags each finding introduced (the branch caused it) or
-  existing. It runs on opus once per ship run, and again after each fix
-  round and the closing review, so up to four times.
+  `/security-review` beside the toolkit's own review (in v3.1, its
+  review agents; in v4, `code-reviewer`), because each side catches
+  what the other misses. A Claude Code version that lacks either one
+  records the gate `N/A`, and the PR's risk stays above LOW.
+- **An independent grader.** v3.1 added a `finding-triage` agent so
+  that every gate's findings were graded cold, not by the session that
+  wrote the code: it merged duplicates and tagged each finding
+  introduced (the branch caused it) or existing. v4 removed it:
+  `code-reviewer` does that grading in the same fresh-context pass, and
+  `ship-context.js review-check` checks each report.
 - **A bounded fix loop.** Ship mode fixes introduced findings in at most
   two fix rounds, then one cleanup pass for LOW findings. Whatever is
   left goes into the PR's Unresolved findings list with a reason. A test
@@ -607,9 +614,11 @@ names and the relevant output. Never edit tests to make them pass.
 ```
 
 And `.claude/skills/verify/SKILL.md` with the project's real build/run/smoke
-steps. `/commit-push-pr` discovers these automatically; if a repo has
-neither, its gates are recorded as `NOT RUN`, which raises the PR's risk
-level.
+steps. `/commit-push-pr` discovers these automatically. Without a qa
+skill, the Tests gate runs the test command your `AGENTS.md` (or
+`CLAUDE.md`) names, then the package scripts, and records `NOT RUN` only
+when it finds none; without a verify skill, Runtime verification is
+recorded `NOT RUN`. Either one raises the PR's risk level.
 
 Also in v3.0.0: all three commands — `commit-push-pr`, `sharpen`, and
 `review-plan` — moved from `commands/` to `skills/` (the `commands/`
