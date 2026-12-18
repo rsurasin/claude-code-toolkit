@@ -345,3 +345,13 @@ test('standalone: a reviewing ISSUES row needs a finding at that severity', () =
   const res = renderPrBody(input({ mode: 'standalone', gates }), [], { repoDir: REPO });
   assert.ok(res.errors.some((e) => /"Code review" reads ISSUES \(MEDIUM\) but "findings" has no MEDIUM finding/.test(e)));
 });
+
+test('the file of a line-less security finding fails in gate evidence and test findings too', () => {
+  const r = rep([f({ id: 'F2', status: 'existing', severity: 'HIGH', security: true, call: undefined, file: 'deps/lock.json', line: null, what: 'vulnerable dependency' })]);
+  const gates = { ...input().gates, Tests: { result: 'PASS', verified_by: '`npm test` after updating deps/lock.json' } };
+  assert.match(render(input({ gates }), [r]).errors.join('\n'), /names the file of a HIGH security finding \(F2\)/);
+  const findings = [{ severity: 'LOW', sources: ['tests'], what: 'flaky after deps/lock.json bump', location: 'test/a.test.js', reason: 'author chose to proceed' }];
+  assert.match(render(input({ findings }), [r]).errors.join('\n'), /names the file of a HIGH security finding \(F2\)/);
+  assert.deepEqual(render(input(), [r]).errors, []);
+});
+

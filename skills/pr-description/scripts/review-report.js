@@ -704,11 +704,6 @@ function renderReport(report, options = {}) {
   return lines.join('\n') + '\n';
 }
 
-/**
- * Check one report file the way ship mode does: fields, the run's earlier
- * reports, existing findings against the changed lines, and the
- * /code-review candidates. Returns `{ ok, errors, report, derived }`.
- */
 /** The full SHAs of the commits in `<base>..<head>`, the branch's own commits. */
 function getBranchCommits(repoRoot, base, head = 'HEAD') {
   const out = execFileSync('git', ['rev-list', '--end-of-options', `${base}..${head}`], {
@@ -731,6 +726,11 @@ function checkFixCommits(report, branchCommits) {
   return errors;
 }
 
+/**
+ * Check one report file the way ship mode does: fields, the run's earlier
+ * reports, existing findings against the changed lines, and the
+ * /code-review candidates. Returns `{ ok, errors, report, derived }`.
+ */
 function checkReportFile(file, options = {}) {
   const errors = [];
   let report = null;
