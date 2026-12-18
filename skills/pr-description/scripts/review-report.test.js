@@ -111,6 +111,21 @@ test('locations: ./ and the repo root are dropped, path:LINE split, :COL dropped
   assert.match(errorsOf(report([finding({ line: 'twelve' })])), /"line" must be a line number/);
 });
 
+test('locations: file:LINE must agree with line, and a range never runs backwards', () => {
+  const rep = valid(report([finding({ id: 'F1', file: 'lib/a.js:5', line: 5 })]));
+  assert.deepStrictEqual([rep.findings[0].file, rep.findings[0].line], ['lib/a.js', '5']);
+  assert.match(errorsOf(report([finding({ file: 'lib/a.js:5', line: 7 })])), /matching any :LINE in "file"/);
+  assert.match(errorsOf(report([finding({ line: '12-10' })])), /start ≤ end/);
+  assert.match(errorsOf(report([finding({ file: 'lib/a.js:12-10', line: null })])), /start ≤ end/);
+});
+
+test('unknown top-level and dropped fields are rejected too', () => {
+  assert.match(errorsOf(report([], { gap: ['semgrep not installed'] })), /unknown top-level field "gap"/);
+  assert.match(errorsOf(report([], { verdict: 'PASS' })), /unknown top-level field "verdict"/);
+  const drop = { source: '/code-review', candidate: 'x', reason: 'cant-happen', detail: 'y', extra: 1 };
+  assert.match(errorsOf(report([], { dropped: [drop] })), /dropped\[0\]: unknown field "extra"/);
+});
+
 test('calls: below HIGH needs contained or not contained; not contained needs its test and reason', () => {
   assert.match(errorsOf(report([finding({ call: undefined })])), /needs "call"/);
   valid(report([finding({ severity: 'HIGH', call: undefined })]));

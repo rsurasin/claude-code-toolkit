@@ -26,6 +26,8 @@ const DROP_REASONS = ['cant-happen', 'merged', 'style'];
 const ID_RE = /^F[1-9]\d*$/;
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
 
+const REPORT_KEYS = new Set(['schema', 'kind', 'range', 'merge_base', 'files_reviewed', 'findings', 'dropped', 'gaps']);
+const DROPPED_KEYS = new Set(['source', 'candidate', 'reason', 'detail', 'merged_into']);
 const FINDING_KEYS = new Set([
   'id', 'status', 'severity', 'security', 'steering', 'harness', 'sources', 'file', 'line',
   'what', 'failure', 'fix', 'call', 'call_test', 'call_reason', 'fix_commit', 'disputed',
@@ -65,23 +67,29 @@ function extractReport(text) {
 
 /**
  * A location as the repo-relative path and line the scripts compare. A `./`
- * prefix and the repo root are dropped, `path:LINE` in `file` is split when
- * `line` is empty, and a `:COL` after the line is dropped.
+ * prefix and the repo root are dropped, `path:LINE` in `file` is split off
+ * (it must agree with `line` when both are given), and a `:COL` after the
+ * line is dropped. A line that can't be read, a range that runs backwards
+ * and a `file` line that disagrees with `line` come back as `invalid:…`.
  */
 function normalizeLocation(file, line, repoRoot) {
   let f = file === undefined || file === null ? null : String(file).trim().replace(/^`|`$/g, '');
   let l = line === undefined || line === null || line === '' ? null : String(line).trim();
   if (f === '') f = null;
-  if (f && l === null) {
+  const readLine = (text) => {
+    const m = text.match(/^(\d+)(?:\s*-\s*(\d+))?(?::\d+)?$/);
+    if (!m || (m[2] && Number(m[2]) < Number(m[1]))) return `invalid:${text}`;
+    return m[2] ? `${m[1]}-${m[2]}` : m[1];
+  };
+  if (l !== null) l = readLine(l);
+  if (f) {
     const m = f.match(/^(.*?):(\d+(?:-\d+)?)(?::\d+)?$/);
     if (m) {
+      const inFile = readLine(m[2]);
       f = m[1];
-      l = m[2];
+      if (l === null) l = inFile;
+      else if (inFile !== l) l = `invalid:${line} (file says :${m[2]})`;
     }
-  }
-  if (l !== null) {
-    const m = l.match(/^(\d+)(?:\s*-\s*(\d+))?(?::\d+)?$/);
-    l = m ? (m[2] ? `${m[1]}-${m[2]}` : m[1]) : `invalid:${l}`;
   }
   if (f) {
     f = f.replace(/^(?:\.\/)+/, '');
@@ -113,6 +121,9 @@ function validateReport(obj, options = {}) {
   if (!Array.isArray(obj.findings)) errors.push('"findings" must be an array ([] when there are none)');
   for (const key of ['dropped', 'gaps']) {
     if (obj[key] !== undefined && !Array.isArray(obj[key])) errors.push(`"${key}" must be an array`);
+  }
+  for (const key of Object.keys(obj)) {
+    if (!REPORT_KEYS.has(key)) errors.push(`unknown top-level field "${key}"`);
   }
 
   const findings = [];
@@ -173,7 +184,7 @@ function validateReport(obj, options = {}) {
     f.file = loc.file;
     f.line = loc.line;
     if (f.line && f.line.startsWith('invalid:')) {
-      errors.push(`${where}: "line" must be a line number or a "start-end" range, got ${JSON.stringify(raw.line)}`);
+      errors.push(`${where}: "line" must be a line number or a "start-end" range with start ≤ end, matching any :LINE in "file"; got line ${JSON.stringify(raw.line)}, file ${JSON.stringify(raw.file)}`);
       f.line = null;
     }
     if (f.line && !f.file) errors.push(`${where}: "line" is set but "file" is not`);
@@ -244,6 +255,9 @@ function validateReport(obj, options = {}) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       errors.push(`${where}: must be an object`);
       return;
+    }
+    for (const key of Object.keys(raw)) {
+      if (!DROPPED_KEYS.has(key)) errors.push(`${where}: unknown field "${key}"`);
     }
     const d = {
       source: typeof raw.source === 'string' ? raw.source.trim() : raw.source,
