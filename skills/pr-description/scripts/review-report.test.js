@@ -96,6 +96,16 @@ test('steering text is a security finding of at least MEDIUM', () => {
   valid(report([finding({ steering: true, security: true, severity: 'MEDIUM' })]));
 });
 
+test('at most 5 introduced LOW findings are marked style', () => {
+  const styled = (n, over = {}) => Array.from({ length: n }, (_, i) => finding({ id: `F${i + 1}`, line: i + 1, style: true, ...over }));
+  assert.strictEqual(valid(report(styled(rr.STYLE_CAP))).findings[0].style, true);
+  assert.strictEqual(valid(report([finding()])).findings[0].style, false);
+  assert.match(errorsOf(report(styled(rr.STYLE_CAP + 1))), /6 introduced LOW findings are marked "style" \(F1, F2, F3, F4, F5, F6\); report 5 at most/);
+  // Existing or resolved style findings, and unmarked LOWs, don't count.
+  valid(report([...styled(rr.STYLE_CAP), finding({ id: 'F9', line: 9 }), finding({ id: 'F8', line: 8, status: 'existing', style: true, call: undefined })]));
+  assert.match(errorsOf(report([finding({ style: 'yes' })])), /"style" must be true or false/);
+});
+
 test('locations: ./ and the repo root are dropped, path:LINE split, :COL dropped, absolute outside the repo rejected', () => {
   const rep = valid(report([
     finding({ id: 'F1', file: './lib/a.js', line: '7' }),

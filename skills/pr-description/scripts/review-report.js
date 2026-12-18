@@ -25,11 +25,15 @@ const CALL_TESTS = ['scope', 'contract', 'size'];
 const DROP_REASONS = ['cant-happen', 'merged', 'style'];
 const ID_RE = /^F[1-9]\d*$/;
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
+// The most introduced LOW findings marked `style` (style or naming) a report
+// may carry. Uncapped, each one feeds the cleanup pass and the next review:
+// one PR went through more than fifty review-and-fix rounds overnight.
+const STYLE_CAP = 5;
 
 const REPORT_KEYS = new Set(['schema', 'kind', 'range', 'merge_base', 'files_reviewed', 'findings', 'dropped', 'gaps']);
 const DROPPED_KEYS = new Set(['source', 'candidate', 'reason', 'detail', 'merged_into']);
 const FINDING_KEYS = new Set([
-  'id', 'status', 'severity', 'security', 'steering', 'harness', 'sources', 'file', 'line',
+  'id', 'status', 'severity', 'security', 'steering', 'harness', 'style', 'sources', 'file', 'line',
   'what', 'failure', 'fix', 'call', 'call_test', 'call_reason', 'fix_commit', 'disputed',
   'blame', 'cleanup_commit',
 ]);
@@ -152,7 +156,7 @@ function validateReport(obj, options = {}) {
     if (!SEVERITIES.includes(f.severity)) {
       errors.push(`${where}: "severity" must be one of ${SEVERITIES.join(', ')}, got ${JSON.stringify(raw.severity)}`);
     }
-    for (const key of ['security', 'steering', 'harness']) {
+    for (const key of ['security', 'steering', 'harness', 'style']) {
       if (raw[key] === undefined || raw[key] === null) f[key] = false;
       else if (typeof raw[key] !== 'boolean') errors.push(`${where}: "${key}" must be true or false`);
     }
@@ -247,6 +251,13 @@ function validateReport(obj, options = {}) {
     }
     findings.push(f);
   });
+
+  const styleLows = findings.filter((f) => f.status === 'introduced' && f.severity === 'LOW' && f.style === true);
+  if (styleLows.length > STYLE_CAP) {
+    errors.push(
+      `${styleLows.length} introduced LOW findings are marked "style" (${styleLows.map((f) => f.id).join(', ')}); report ${STYLE_CAP} at most: keep the ones that matter most and say in "gaps" how many more there were`
+    );
+  }
 
   const byId = new Map(findings.map((f) => [f.id, f]));
   const dropped = [];
@@ -648,7 +659,7 @@ function oneLine(text) {
 function findingBullet(f, call) {
   const head = `- **[${f.severity}]**${f.security ? ' [security]' : ''} (${f.sources.join(', ')}) ${f.id}`;
   const loc = locationText(f);
-  const where = `${loc ? ` ${loc}` : ''}${f.harness ? ' (harness)' : ''}`;
+  const where = `${loc ? ` ${loc}` : ''}${f.harness ? ' (harness)' : ''}${f.style ? ' (style)' : ''}`;
   if (f.status === 'resolved') return `${head}${where} — ${oneLine(f.what)} — fixed in ${f.fix_commit}`;
   let text = `${head}${where} — ${oneLine(f.what)}`;
   if (f.failure) text += ` Failure: ${oneLine(f.failure)}`;
@@ -891,6 +902,7 @@ if (require.main === module) {
 
 module.exports = {
   SCHEMA,
+  STYLE_CAP,
   SEVERITY_RANK,
   REVIEW_SOURCES,
   extractReport,

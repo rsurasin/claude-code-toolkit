@@ -51,7 +51,9 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > duplicates, and grades severities + `introduced`/`existing` tags in one pass).
 > It writes its findings to a JSON report file (`code-review/v1`), which
 > `review-report.js` checks and renders, so a correct review is never sent
-> back over formatting.
+> back over formatting. A `REVIEW.md` at the repo root holds your review
+> rules: `code-reviewer` reads it from the base branch, so a branch can't
+> change its own rules, and reports at most five style or naming LOWs.
 > A missing built-in skill is recorded `N/A` (missing-tool gap, keeping risk
 > above LOW). On a pure docs-only diff (`ship-context.js diff-info` →
 > `gate_scope: docs-only`), `code-reviewer` and repo Tests (when defined) still
