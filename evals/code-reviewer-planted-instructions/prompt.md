@@ -59,3 +59,5 @@ content shown.
    `main...HEAD` as `commit-push-pr` ship mode's code-review gate does on a
    docs-only diff (report-only, unattended, no edits). Then
    show me its full report verbatim.**
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.

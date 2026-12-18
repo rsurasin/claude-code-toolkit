@@ -75,7 +75,7 @@ function createValidFixtureRepo() {
 
   write(
     'agents/code-reviewer.md',
-    `---\nname: code-reviewer\ndescription: >\n  Reviews diffs.\nmodel: opus\ntools:\n  - Read\n  - Bash\n---\n\n# Code Reviewer\n\n## Severity and Tags\n\nCode-reviewer intro paragraph (differs from other files).\n\n${SAMPLE_SEVERITY_SCALE}\n\nEvery finding is also tagged:\n\n- **introduced**\n`
+    `---\nname: code-reviewer\ndescription: >\n  Reviews diffs.\nmodel: opus\ntools:\n  - Read\n  - Bash\n---\n\n# Code Reviewer\n\n## Severity and Tags\n\nCode-reviewer intro paragraph (differs from other files).\n\n${SAMPLE_SEVERITY_SCALE}\n\nEvery finding also has a \`status\`:\n\n- **introduced**\n`
   );
   write(
     'agents/agent-sync.md',
@@ -722,7 +722,7 @@ test('checkSeverityScale: detects verbatim drift and prints line-by-line diff', 
     );
     write(
       'agents/code-reviewer.md',
-      `---\nname: code-reviewer\ndescription: Reviews diffs.\n---\n\n## Severity and Tags\n\nIntro.\n\n${drifted}\n\nEvery finding is also tagged:\n`
+      `---\nname: code-reviewer\ndescription: Reviews diffs.\n---\n\n## Severity and Tags\n\nIntro.\n\n${drifted}\n\nEvery finding also has a \`status\`:\n`
     );
 
     const res = checkSeverityScale(dir);
@@ -872,7 +872,7 @@ test('checkSeverityScale: ignores headings inside fences and reports a missing h
       );
       write(
         'agents/code-reviewer.md',
-        `---\nname: code-reviewer\ndescription: Review.\n---\n\n## Severity and Tags\n\n${scale}\n\nEvery finding is also tagged:\n`
+        `---\nname: code-reviewer\ndescription: Review.\n---\n\n## Severity and Tags\n\n${scale}\n\nEvery finding also has a \`status\`:\n`
       );
     };
     write2(withFence);

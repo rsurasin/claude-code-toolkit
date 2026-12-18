@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^\|\s*Runtime verification\s*\|[^|\n]*\|\s*NOT RUN\b'
+pattern: '^\| Runtime verification \| [^|\n]* \| NOT RUN(?: \([^)\n]*\))? \|$'
 flags: m
 target:
   source: file

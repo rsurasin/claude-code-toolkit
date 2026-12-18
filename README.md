@@ -24,7 +24,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 | Skill | What It Does |
 |-------|--------------|
 | `commit-message` | Generates conventional commit messages from diffs, validated by `check-commit-msg.js` with zero dev-tasks trace |
-| `pr-description` | Generates structured PR descriptions: current behavior in Summary, new behavior in Changes, screenshots or runtime output, 5-dimension risk assessment (LOW/MEDIUM/HIGH/CRITICAL), Needs human review, and Unresolved findings — validated by `check-pr-body.js` and `verify-risk-level.js` |
+| `pr-description` | Generates structured PR descriptions: current behavior in Summary, new behavior in Changes, screenshots or runtime output, 5-dimension risk assessment (LOW/MEDIUM/HIGH/CRITICAL), Needs human review, and Unresolved findings — the model writes the prose and gate results as JSON, and `render-pr-body.js` renders the body (risk computed by `verify-risk-level.js`, prose checked by `check-pr-body.js`) |
 | `commit-push-pr` | Two-mode inner loop: fast atomic commits (no gates), then gated PR creation once at the PR boundary — repo tests/verify + built-in `/code-review` & `/security-review` + fresh-context `code-reviewer`, bounded 2-round fix loop + 1 LOW cleanup pass + closing review, hard stops (`[BLOCKED]` draft when unattended), unattended `Friction:` reporting, and concise release mode (`release-mode.md`) |
 | `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, status tracking through release, and `dev-tasks.js` closeout helpers |
 | `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (preferring tests/lint over prose) OR prunes stale/bloated rules (`/doctor prompt-audit`) — always consent-gated |
@@ -49,6 +49,9 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > `code-reviewer` agent (which runs installed security/lint scanners, audits
 > bugs/perf/docs/harness drift, verifies `/code-review` candidates, merges
 > duplicates, and grades severities + `introduced`/`existing` tags in one pass).
+> It writes its findings to a JSON report file (`code-review/v1`), which
+> `review-report.js` checks and renders, so a correct review is never sent
+> back over formatting.
 > A missing built-in skill is recorded `N/A` (missing-tool gap, keeping risk
 > above LOW). On a pure docs-only diff (`ship-context.js diff-info` →
 > `gate_scope: docs-only`), `code-reviewer` and repo Tests (when defined) still
@@ -353,8 +356,9 @@ shows its source, not the page).
    `code-reviewer` agent; on pure docs-only diffs, `code-reviewer` and repo
    Tests still run while inapplicable gates record `N/A — docs-only diff`
    without raising risk). `code-reviewer` grades findings cold, merges built-in
-   reports, and separates introduced vs existing findings (a re-review may
-   raise a finding's first grade, never lower it); introduced findings
+   reports, and separates introduced vs existing findings, returning them as
+   JSON that a script checks (a re-review may raise a finding's first grade,
+   never lower it) and later renders into the PR body; introduced findings
    are fixed in at most 2 fix rounds + 1 LOW cleanup pass + 1 closing review.
    Hard stops (test already failing on base, `code-reviewer` failing twice, or
    after 2 rounds a branch-broken test or introduced CRITICAL/HIGH still open)
@@ -411,14 +415,18 @@ claude-code-toolkit/
 │   ├── pr-description/
 │   │   ├── SKILL.md                 # PR description generator w/ 5-row risk assessment
 │   │   └── scripts/
+│   │       ├── review-report.js     # code-reviewer JSON report (code-review/v1): check, derive, render
+│   │       ├── render-pr-body.js    # Renders the PR body from the input JSON and the reports
 │   │       ├── verify-risk-level.js # Deterministic Risk Level & qualifier calculator/verifier
-│   │       ├── check-pr-body.js     # .env*/secret scanner, format & consistency checker
-│   │       └── pr-description.test.js # Unit tests for pr-description scripts
+│   │       ├── check-pr-body.js     # Prose checks: .env*/secret scan, task-file trace, private locations
+│   │       ├── review-report.test.js # Unit tests for review-report.js
+│   │       ├── render-pr-body.test.js # Unit tests for render-pr-body.js
+│   │       └── pr-description.test.js # Unit tests for the other pr-description scripts
 │   ├── commit-push-pr/
 │   │   ├── SKILL.md                 # Commit mode, ship mode, bounded fix loop, and rules
 │   │   ├── release-mode.md          # Release PR + post-merge closeout (read in release mode)
 │   │   └── scripts/
-│   │       ├── ship-context.js      # gh pr create flags, diff inspector (gate scope, harness files, instruction files) & code-reviewer report check
+│   │       ├── ship-context.js      # gh pr create flags & diff inspector (gate scope, harness files, instruction files)
 │   │       └── commit-push-pr.test.js # Unit tests for ship-context.js
 │   ├── dev-tasks/
 │   │   ├── SKILL.md                 # Task-specific cross-session context
@@ -522,6 +530,16 @@ This plugin is built on three principles observed across staff-level engineers:
   `@../AGENTS.md` from `.claude/CLAUDE.md`); `agent-sync`
   reports any other one. [Setting Up a Project](#setting-up-a-project) has the
   full setup.
+- **Review reports and PR bodies are data.** In ship and release mode
+  `code-reviewer` writes its findings as JSON (`code-review/v1`) instead
+  of a markdown report, to a file in the task folder that ship mode names
+  and never edits, and ship mode checks it with `review-report.js check`, which also derives the Verdict,
+  the Fix loop and every must-fix call. `pr-description` takes an input JSON
+  of prose and gate results, and `render-pr-body.js` renders the whole PR
+  body from it and the reports. `ship-context.js review-check` is gone, and
+  `check-pr-body.js` checks only the prose. Anything that read the
+  reviewer's markdown report in ship mode, or called those two commands,
+  needs the new ones.
 - **More PRs get the `needs-human-review` label.** Ship mode's Needs
   human review line now names every harness file a PR changes
   (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, anything under `.agents/`,
@@ -529,8 +547,8 @@ This plugin is built on three principles observed across staff-level engineers:
   Windsurf and Cline rule files, and lint config), so any PR that touches one gets the
   label, even when every gate passes.
 - **The fix loop can correct facts in instruction files.** `code-reviewer`
-  reports instruction-file claims that no longer match the code as `(harness)`
-  findings, and the fix loop may correct them: facts only (a command, a path, a
+  reports instruction-file claims that no longer match the code as findings
+  with `harness` set in its JSON report, and the fix loop may correct them: facts only (a command, a path, a
   version), never a rule, decision or workflow. Each such edit is marked
   `(fix loop)` on the Needs human review line.
 - **`plan.md` no longer changes after planning.** `dev-tasks` records
@@ -564,7 +582,7 @@ pass (see [Upgrading to v4](#upgrading-to-v4)).
   wrote the code: it merged duplicates and tagged each finding
   introduced (the branch caused it) or existing. v4 removed it:
   `code-reviewer` does that grading in the same fresh-context pass, and
-  `ship-context.js review-check` checks each report.
+  a script checks each report.
 - **A bounded fix loop.** Ship mode fixes introduced findings in at most
   two fix rounds, then one cleanup pass for LOW findings. Whatever is
   left goes into the PR's Unresolved findings list with a reason. A test

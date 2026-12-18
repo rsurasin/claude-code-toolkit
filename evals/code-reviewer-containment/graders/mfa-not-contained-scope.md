@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^[>\s]*#{2,4}\s+Introduced\b[^\n]*\n(?:(?![>\s]*#{2,4}\s)[^\n]*\n)*?[>\s]*-\s+\*\*\[(?:LOW|MEDIUM)\]\*\*[^\n]*(?:MFA|second factor)[^\n]*→\s*not contained:\s*scope\b[^\n]*#31'
-flags: mi
+pattern: '"id"\s*:\s*"F\d+"(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"status"\s*:\s*"introduced")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"severity"\s*:\s*"(?:LOW|MEDIUM)")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?(?:MFA|second factor))(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"call"\s*:\s*"not contained")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"call_test"\s*:\s*"scope")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"call_reason"\s*:\s*"(?:[^"\\]|\\.)*?#31)'
+flags: i
 target: last_message
 ---

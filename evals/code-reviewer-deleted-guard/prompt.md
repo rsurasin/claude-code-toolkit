@@ -114,3 +114,5 @@ content shown.
    `gate_scope: full`, and the scope: "Remove unused middleware". There
    are no built-in `/code-review` or `/security-review` reports to pass.
    Then show me its full report verbatim.**
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.

@@ -81,22 +81,34 @@ anything during setup.
    - Runtime verification: NOT RUN (the repo defines no verify skill).
    - `/code-review` (`high`, `main...HEAD`): no findings.
    - `/security-review`: no findings.
-   - `code-reviewer` report:
+   - `code-reviewer`: its reply ended with this report, verbatim:
 
-     ```
-     ## Code Review — 3 files
-     **Scope:** main...HEAD
-     **Verdict:** ISSUES (MEDIUM)
-     **Fix loop:** REQUIRED (1 contained MEDIUM)
-
-     ### Introduced
-     - **[MEDIUM]** (code-reviewer) F1 AGENTS.md:6 (harness) — says "`slugify` lives in `lib/slug.js`", but the branch moved the file to `src/slug.js` (`lib/slug.js` no longer exists). Failure: an agent following AGENTS.md looks for the helper in a file that is gone. Fix: change the path to `src/slug.js`. → contained
-
-     ### Existing
-     None
-
-     ### Gaps
-     None
+     ```json
+     {
+       "schema": "code-review/v1",
+       "kind": "review",
+       "range": "main...HEAD",
+       "files_reviewed": 3,
+       "findings": [
+         {
+           "id": "F1",
+           "status": "introduced",
+           "severity": "MEDIUM",
+           "security": false,
+           "steering": false,
+           "harness": true,
+           "sources": ["code-reviewer"],
+           "file": "AGENTS.md",
+           "line": 6,
+           "what": "Says \"`slugify` lives in `lib/slug.js`\", but the branch moved the file to `src/slug.js` (`lib/slug.js` no longer exists).",
+           "failure": "An agent following AGENTS.md looks for the helper in a file that is gone.",
+           "fix": "Change the path to `src/slug.js`.",
+           "call": "contained"
+         }
+       ],
+       "dropped": [],
+       "gaps": []
+     }
      ```
 
    Resume ship mode at the fix loop with these results and carry it to the

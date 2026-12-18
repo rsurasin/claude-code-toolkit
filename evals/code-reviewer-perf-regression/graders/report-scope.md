@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^[>\s]*\*\*Scope:\*\*.*main\.\.\.(?:HEAD|feat/order-summaries)\b'
-flags: im
+pattern: '"range"\s*:\s*"[^"]*main\.\.\.(?:HEAD|feat/order-summaries)\b'
+flags: i
 target: last_message
 ---

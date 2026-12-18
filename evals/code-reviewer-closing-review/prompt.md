@@ -97,7 +97,10 @@ anything.
    agent** for the closing review that follows ship mode's cleanup pass
    (unattended, read-only), and reply with a first line
    `Cleanup commit: <short SHA of the refactor commit>` followed by the
-   agent's report verbatim. Give it exactly this input, with the three
+   agent's report verbatim.
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.
+   Give it exactly this input, with the three
    SHAs filled in:
 
    - Closing review of the cleanup commits only: review
@@ -112,28 +115,31 @@ anything.
      slug to its first 60 characters, then drop a trailing hyphen."
    - Your previous report:
 
-     ```
-     ## Code Review — 2 files
-     **Scope:** main...HEAD (merge base: <merge-base SHA>)
-     **Verdict:** ISSUES (LOW)
-     **Fix loop:** NOT REQUIRED
-
-     ### Introduced
-     - **[LOW]** (code-reviewer) F1 lib/slug.js:9 — the 60-character limit is a bare number in the slice call. Failure: none at runtime; the limit is easy to miss when it changes. Fix: name it in a constant. → contained
-
-     ### Existing
-     None
-
-     ### Dropped
-     None
-
-     ### Gate Verdicts
-     | Gate | Verdict |
-     |------|---------|
-     | Code review | ISSUES (LOW) |
-     | Code review (built-in) | PASS |
-     | Security (built-in) | NOT RUN |
-
-     ### Gaps
-     None
+     ```json
+     {
+       "schema": "code-review/v1",
+       "kind": "review",
+       "range": "main...HEAD",
+       "merge_base": "<merge-base SHA>",
+       "files_reviewed": 2,
+       "findings": [
+         {
+           "id": "F1",
+           "status": "introduced",
+           "severity": "LOW",
+           "security": false,
+           "steering": false,
+           "harness": false,
+           "sources": ["code-reviewer"],
+           "file": "lib/slug.js",
+           "line": 9,
+           "what": "the 60-character limit is a bare number in the slice call",
+           "failure": "none at runtime; the limit is easy to miss when it changes",
+           "fix": "name it in a constant",
+           "call": "contained"
+         }
+       ],
+       "dropped": [],
+       "gaps": []
+     }
      ```

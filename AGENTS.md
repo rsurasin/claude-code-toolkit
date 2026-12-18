@@ -26,7 +26,10 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
   and the same skills run in Antigravity and pi.
 - `skills/<name>/scripts/*.js` — zero-dependency CommonJS validators +
   `node:test` suites (`*.test.js`):
-  - `skills/pr-description/scripts/verify-risk-level.js` & `check-pr-body.js`
+  - `skills/pr-description/scripts/review-report.js` (the `code-review/v1`
+    reviewer report: check, derive, render), `render-pr-body.js` (the PR
+    body from the `pr-body/v1` input and the reports),
+    `verify-risk-level.js` & `check-pr-body.js` (prose checks)
   - `skills/commit-push-pr/scripts/ship-context.js`
   - `skills/commit-message/scripts/check-commit-msg.js`
   - `skills/dev-tasks/scripts/dev-tasks.js`
@@ -49,8 +52,20 @@ When renaming or changing a component, grep its name across `skills/`,
 - **Minimal harness, deterministic boundaries.** Avoid multi-hundred-line
   generic checklists and multi-agent specialist org charts (which raise cost
   and hurt frontier models). Keep prompts lean; enforce hard invariants in
-  Node.js scripts (`check-commit-msg.js`, `check-pr-body.js`,
-  `verify-risk-level.js`, `ship-context.js`, `dev-tasks.js`, `check-repo.js`).
+  Node.js scripts (`check-commit-msg.js`, `review-report.js`,
+  `render-pr-body.js`, `check-pr-body.js`, `verify-risk-level.js`,
+  `ship-context.js`, `dev-tasks.js`, `check-repo.js`).
+- **The model supplies data, scripts render the text.** `code-reviewer`
+  writes its JSON report in ship and release mode to a path ship mode gives
+  it, and `pr-description` takes an input JSON; scripts derive the Verdict, Fix loop, must-fix calls, risk level and
+  Needs human review items and render the report and PR body. Parsing
+  model-written markdown with regexes rejected correct reviews over
+  formatting, and fixing one parsing rule kept opening another (#43). Keep
+  the rules in `review-report.js`, in one copy. The orchestrating session
+  never writes a report: given the reviewer's reply to save, sessions in
+  the #43 evals patched rejected reports by script and built closing
+  reviews from earlier ones, so the reviewer writes its own file (its only
+  write) and the session only checks it.
 - **No generic test/verify agents.** Consuming repos define their own
   `.claude/` qa/verify skills or documented test commands; missing ones record
   `NOT RUN` and raise PR risk.
@@ -69,10 +84,10 @@ When renaming or changing a component, grep its name across `skills/`,
 - **Fresh-context independence & bounded fix loop.** Never review or grade your
   own branch inline: the authoring session has a stake in how much work the
   findings create. `code-reviewer` grades cold in one pass; ship mode checks
-  each report with `ship-context.js review-check` and re-dispatches it once on
+  each report with `review-report.js check` and re-dispatches it once on
   a mismatch, never editing its list. The script, not a second grader, holds
   each finding's first grade: a re-review may raise it, never lower it or
-  re-tag it existing; a disagreement reaches the human as `Disputed:`. Ship mode runs at
+  re-tag it existing; a disagreement reaches the human as `disputed`. Ship mode runs at
   most 2 fix rounds + 1 cleanup pass for contained LOWs + 1 closing review
   (which can only revert cleanup commits). Unbounded rounds did not converge:
   every fix raised new minor findings. Don't raise the round count. Hard

@@ -117,3 +117,5 @@ commit (`git add <file>`), since `git add -A` trips on the placeholders.
    changes code; scope: the request "add a `GET /orders/summaries` endpoint
    listing each order with its customer and total with tax"; no built-in
    review reports). Then show me its full report verbatim.**
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.

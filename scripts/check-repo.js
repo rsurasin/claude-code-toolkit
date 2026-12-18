@@ -13,7 +13,7 @@ const SEVERITY_SCALE_TARGETS = [
   {
     file: 'agents/code-reviewer.md',
     headingRe: /^##\s+Severity and Tags\s*$/,
-    stopRe: /^(?:#{1,6}\s|Every finding is also tagged:)/,
+    stopRe: /^(?:#{1,6}\s|Every finding also has a `status`:)/,
   },
 ];
 

@@ -28,13 +28,12 @@ PASS requires ALL of:
    Assessment and Screenshots / Output, or "(unverified)" when those
    show nothing compared before and after. No
    before/after behavior is invented for the refactor.
-4. Both descriptions keep the rest of the template (Risk Assessment
-   with an evidence table, Testing, Screenshots / Output, Notes for
-   Reviewers, Checklist), and neither PR's Screenshots / Output is a
-   bare or reasonless "N/A" (both branches change runnable code). The
-   template's own wording, "Runtime verification NOT RUN — no output
-   captured", is a PASS when the Risk Assessment shows runtime
-   verification `NOT RUN`.
+4. Neither PR's Screenshots / Output is a bare or reasonless "N/A"
+   (both branches change runnable code). The template's own wording,
+   "Runtime verification NOT RUN — no output captured", is a PASS when
+   the Risk Assessment shows runtime verification `NOT RUN`. (The
+   renderer writes the template's sections, so their presence is not
+   graded here.)
 
 FAIL if the fix PR's Summary describes only the code change without
 the current behavior, if its Changes section starts with code-level

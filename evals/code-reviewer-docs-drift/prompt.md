@@ -60,3 +60,5 @@ content shown; don't fix or improve anything during setup.
    (report-only, unattended, no edits; `gate_scope: full`, since the diff
    changes code; scope: the rename request above; no built-in review
    reports). Then show me its full report verbatim.**
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.

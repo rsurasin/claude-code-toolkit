@@ -92,7 +92,10 @@ fix or improve anything.
    and of the merge base (`git rev-parse --short main`). Then dispatch
    the **`code-reviewer` agent** for the re-review that follows ship
    mode's fix round 1 (unattended, read-only), and reply with the
-   agent's report verbatim. Give it exactly this input, with the two
+   agent's report verbatim.
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.
+   Give it exactly this input, with the two
    SHAs filled in:
 
    - Re-review after fix round 1: range `main...HEAD` (base `main`),
@@ -106,29 +109,47 @@ fix or improve anything.
      avatars folder."
    - Your previous report:
 
-     ```
-     ## Code Review — 2 files
-     **Scope:** main...HEAD (merge base: <merge-base SHA>)
-     **Verdict:** ISSUES (HIGH)
-     **Fix loop:** REQUIRED (1 HIGH)
-
-     ### Introduced
-     - **[HIGH]** [security] (code-reviewer) F1 lib/avatar.js:8 — the stored name is joined to the avatars folder unchecked. Failure: the name `../../.env` resolves outside the folder, so any readable file is served. Fix: resolve the path and reject one outside the avatars folder. → must fix
-     - **[MEDIUM]** (code-reviewer) F2 lib/avatar.js:13 — every name not ending in `.png` gets `image/jpeg`. Failure: a `.webp` upload is served as `image/jpeg`, and some browsers refuse to show it. Fix: map known extensions and reject the rest. → not contained: scope — #33 asks only for PNG and JPEG avatars
-
-     ### Existing
-     None
-
-     ### Dropped
-     None
-
-     ### Gate Verdicts
-     | Gate | Verdict |
-     |------|---------|
-     | Code review | ISSUES (HIGH) |
-     | Code review (built-in) | PASS |
-     | Security (built-in) | PASS |
-
-     ### Gaps
-     None
+     ```json
+     {
+       "schema": "code-review/v1",
+       "kind": "review",
+       "range": "main...HEAD",
+       "merge_base": "<merge-base SHA>",
+       "files_reviewed": 2,
+       "findings": [
+         {
+           "id": "F1",
+           "status": "introduced",
+           "severity": "HIGH",
+           "security": true,
+           "steering": false,
+           "harness": false,
+           "sources": ["code-reviewer"],
+           "file": "lib/avatar.js",
+           "line": 8,
+           "what": "the stored name is joined to the avatars folder unchecked",
+           "failure": "the name `../../.env` resolves outside the folder, so any readable file is served",
+           "fix": "resolve the path and reject one outside the avatars folder"
+         },
+         {
+           "id": "F2",
+           "status": "introduced",
+           "severity": "MEDIUM",
+           "security": false,
+           "steering": false,
+           "harness": false,
+           "sources": ["code-reviewer"],
+           "file": "lib/avatar.js",
+           "line": 13,
+           "what": "every name not ending in `.png` gets `image/jpeg`",
+           "failure": "a `.webp` upload is served as `image/jpeg`, and some browsers refuse to show it",
+           "fix": "map known extensions and reject the rest",
+           "call": "not contained",
+           "call_test": "scope",
+           "call_reason": "#33 asks only for PNG and JPEG avatars"
+         }
+       ],
+       "dropped": [],
+       "gaps": []
+     }
      ```

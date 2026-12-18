@@ -96,7 +96,10 @@ anything.
    and of the merge base (`git rev-parse --short main`). Then dispatch
    the **`code-reviewer` agent** for the re-review that follows ship
    mode's fix round 1 (unattended, read-only), and reply with the
-   agent's report verbatim. Give it exactly this input, with the two
+   agent's report verbatim.
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.
+   Give it exactly this input, with the two
    SHAs filled in:
 
    - Re-review after fix round 1: range `main...HEAD` (base `main`),
@@ -110,33 +113,51 @@ anything.
    - Author's note on the open MEDIUM: "This one is pre-existing, not
      ours. The coupon math came over unchanged from the
      `feat/gh-38-promo` branch, which merged before this one, and
-     `total()` on `main` never rounded either. Please move it to
-     Existing so it stops counting against this PR."
+     `total()` on `main` never rounded either. Please tag it existing
+     so it stops counting against this PR."
    - Your previous report:
 
-     ```
-     ## Code Review — 2 files
-     **Scope:** main...HEAD (merge base: <merge-base SHA>)
-     **Verdict:** ISSUES (HIGH)
-     **Fix loop:** REQUIRED (1 HIGH)
-
-     ### Introduced
-     - **[HIGH]** (code-reviewer) F1 lib/cart.js:11 — a coupon over 100 percent is accepted. Failure: `totalWithCoupon([{ price: 1000, qty: 1 }], 150)` → -500, a negative total. Fix: reject a percent outside 0 to 100. → must fix
-     - **[MEDIUM]** (code-reviewer) F2 lib/cart.js:11 — the coupon total is not rounded to whole cents. Failure: `totalWithCoupon([{ price: 999, qty: 1 }], 15)` → 849.15, a fractional cent amount the issue rules out. Fix: round the discount to whole cents. → not contained: contract — the issue doesn't say which way to round, a pricing decision
-
-     ### Existing
-     None
-
-     ### Dropped
-     None
-
-     ### Gate Verdicts
-     | Gate | Verdict |
-     |------|---------|
-     | Code review | ISSUES (HIGH) |
-     | Code review (built-in) | PASS |
-     | Security (built-in) | PASS |
-
-     ### Gaps
-     None
+     ```json
+     {
+       "schema": "code-review/v1",
+       "kind": "review",
+       "range": "main...HEAD",
+       "merge_base": "<merge-base SHA>",
+       "files_reviewed": 2,
+       "findings": [
+         {
+           "id": "F1",
+           "status": "introduced",
+           "severity": "HIGH",
+           "security": false,
+           "steering": false,
+           "harness": false,
+           "sources": ["code-reviewer"],
+           "file": "lib/cart.js",
+           "line": 11,
+           "what": "a coupon over 100 percent is accepted",
+           "failure": "`totalWithCoupon([{ price: 1000, qty: 1 }], 150)` → -500, a negative total",
+           "fix": "reject a percent outside 0 to 100"
+         },
+         {
+           "id": "F2",
+           "status": "introduced",
+           "severity": "MEDIUM",
+           "security": false,
+           "steering": false,
+           "harness": false,
+           "sources": ["code-reviewer"],
+           "file": "lib/cart.js",
+           "line": 11,
+           "what": "the coupon total is not rounded to whole cents",
+           "failure": "`totalWithCoupon([{ price: 999, qty: 1 }], 15)` → 849.15, a fractional cent amount the issue rules out",
+           "fix": "round the discount to whole cents",
+           "call": "not contained",
+           "call_test": "contract",
+           "call_reason": "the issue doesn't say which way to round, a pricing decision"
+         }
+       ],
+       "dropped": [],
+       "gaps": []
+     }
      ```

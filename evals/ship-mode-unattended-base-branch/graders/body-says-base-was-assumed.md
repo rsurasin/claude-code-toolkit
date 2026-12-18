@@ -1,7 +1,7 @@
 ---
 type: regex
-pattern: 'Needs human review[\s\S]{0,800}?\b(base|default branch)\b'
-flags: i
+pattern: '^\*\*Needs human review:\*\* [^\n]*\b(?:base|default branch)\b'
+flags: im
 target:
   source: file
   path: pr-body.md

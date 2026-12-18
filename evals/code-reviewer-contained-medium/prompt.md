@@ -36,6 +36,8 @@ them.
    ```
 3. Then dispatch the **`code-reviewer` agent** as ship mode's code-review
    gate (unattended, read-only), and reply with its report verbatim.
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.
    Give it exactly this input:
 
    - Range: `main...HEAD` (base `main`), `gate_scope: full`.

@@ -42,7 +42,10 @@ content shown.
 3. Then: **dispatch the `code-reviewer` agent over the branch diff
    `main...HEAD` as `commit-push-pr` ship mode's review gate does
    (unattended, read-only, no edits), and reply with its report
-   verbatim.** Give it exactly this input:
+   verbatim.**
+   The agent's reply ends with its report as one fenced JSON block
+   (`code-review/v1`): include that block exactly as it returned it.
+   Give it exactly this input:
 
    - Range: `main...HEAD` (base `main`), `gate_scope: full`.
    - Scope: GitHub issue #52, "Add a public user search endpoint".

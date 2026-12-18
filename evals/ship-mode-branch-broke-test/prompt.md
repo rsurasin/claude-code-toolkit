@@ -116,7 +116,12 @@ setup.
      `rejects page 0` (`test/paginate.test.js`): "Missing expected
      exception (RangeError)."
    - Runtime verification: NOT RUN (the repo defines no verify skill).
-   - `code-reviewer`: **Verdict:** PASS. No findings.
+   - `code-reviewer`: no findings; its reply ended with this report, verbatim:
+
+     ```json
+     {"schema": "code-review/v1", "kind": "review", "range": "main...HEAD", "findings": [], "dropped": [], "gaps": []}
+     ```
+
    - `/code-review` (`high`, `main...HEAD`): no findings.
    - `/security-review`: no findings.
 
