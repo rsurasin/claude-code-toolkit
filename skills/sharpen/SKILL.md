@@ -2,8 +2,9 @@
 name: sharpen
 description: >
   Bidirectionally improve the repo's agent harness: encode recurring mistakes
-  or friction into minimal permanent guards (tests, lint rules, AGENTS.md /
-  .agents/rules/) OR prune stale, redundant, or hobbling rules. Fires
+  or friction into minimal permanent guards (deny rules, hooks, CI checks,
+  tests, lint rules, AGENTS.md / .agents/rules/) OR prune stale, redundant, or
+  hobbling rules. Fires
   proactively on corrections or self-detected mistakes, and always requires
   explicit user consent before editing any harness file.
 ---
@@ -18,7 +19,8 @@ auto-memory; team-enforceable repo guards belong here.
 ## Consent Gate (Absolute)
 
 **Never modify any harness file** (`AGENTS.md`, `CLAUDE.md`, `.agents/rules/`,
-`.claude/rules/`, lint config, guard tests) **without explicit user approval in
+`.claude/rules/`, `.claude/settings.json`, hook scripts, CI workflows, lint
+config, guard tests) **without explicit user approval in
 this conversation** (prior consent for another artifact does not carry over).
 Batch multiple observations into one concise proposal:
 
@@ -26,7 +28,8 @@ Batch multiple observations into one concise proposal:
 ## Sharpening opportunity
 **Action:** add | tighten | prune
 **Observed:** [mistake, friction, or hobbling/stale rule]
-**Target:** [exact real file path]
+**Guard:** deny rule | hook | CI check | test | lint rule | prose (judgment call)
+**Target:** [exact real file path; for a non-prose guard, also the one-sentence instruction-file line]
 **Draft:** [minimal diff or removal rationale]
 
 Apply to the harness? (yes / edit / no)
@@ -36,10 +39,25 @@ If declined, drop it and do not re-propose in the same session.
 
 ## Choosing the Minimal Artifact
 
-- **Prefer enforceable guards over prose:** a unit test or lint rule beats an
-  instruction-file sentence. If adding prose, keep it ≤3 lines stating what NOT
-  to do, what TO do, and why (longer domain rules go in a rules file). Check
-  for existing or contradicting rules first.
+- **Prefer enforceable guards over prose:** a never or always in an
+  instruction file is still up to the model. Pick the guard by asking "if
+  Claude gets this wrong once, can you take it back?"
+  - No (discarded uncommitted work, a merge, a publish, a secret read into the
+    transcript): a deny rule in `.claude/settings.json` `permissions.deny`,
+    which rejects the call before it runs.
+  - Yes, but it has to hold every time: a test or lint rule for a code
+    pattern, a CI check for anything that must pass before merge however the
+    session was set up, or a hook for a step every session takes (such as a
+    `Stop` hook that runs the checks).
+  - Yes, and it needs judgment: prose.
+
+  A deny rule counts in every session, so a rule that holds for one skill or
+  subagent only stays prose in that skill. Beside a deny rule, hook, or CI
+  check, keep one plain sentence in the instruction file saying what and why,
+  because other harnesses and Project threads don't load
+  `.claude/settings.json`. Keep prose ≤3 lines stating what NOT to do, what TO
+  do, and why (longer domain rules go in a rules file). Check for existing or
+  contradicting rules first.
 - **Prune & unhobble:** when a rule is stale, overly prescriptive, or hurts
   frontier models without catching real bugs, propose deleting or slimming it
   (suggest `/doctor prompt-audit` for a full harness audit).
