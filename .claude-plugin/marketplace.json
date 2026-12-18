@@ -8,7 +8,7 @@
       "name": "claude-code-toolkit",
       "description": "Minimal development agents and skills with deterministic verification for code review, cross-harness instruction auditing, and PR workflow automation.",
       "source": "./",
-      "version": "3.1.0",
+      "version": "4.0.0",
       "category": "code-quality",
       "keywords": [
         "code-review",

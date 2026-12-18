@@ -1,7 +1,7 @@
 {
   "name": "claude-code-toolkit",
   "description": "Minimal, deterministic development agents and skills: single-pass fresh-context code review (bugs, security scanners, perf, docs/harness drift), cross-harness instruction auditing, conventional commits, two-mode commit-to-PR workflow (atomic commits, PR-boundary gates with bounded fix loop), structured PR descriptions with risk assessment, plan review, gitignored dev-tasks, and bidirectional harness sharpening.",
-  "version": "3.1.0",
+  "version": "4.0.0",
   "author": {
     "name": "Rahul Surasinghe"
   },
