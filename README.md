@@ -279,8 +279,8 @@ capabilities) testID-based element interaction.
 
 ## Recommended Hooks (per-repo, not included in plugin)
 
-Hooks should live in each project's `.claude/hooks/hooks.json` — not in a
-universal plugin. They should be precise, project-specific, and fail loud.
+Hooks should live in each project's `.claude/settings.json` (with their
+scripts under `.claude/hooks/`), not in a universal plugin. They should be precise, project-specific, and fail loud.
 
 **PostToolUse** — format each file immediately after Claude writes it.
 Use your project's actual formatter (prettier, gofmt, black, rustfmt, etc.).
@@ -663,8 +663,9 @@ Releasing a new version:
 
 1. Bump `version` in `.claude-plugin/plugin.json` **and**
    `.claude-plugin/marketplace.json`
-2. Commit and push to `main` — the marketplace serves the plugin from the
-   GitHub repo, so unpushed local changes are never picked up
+2. Open the bump as its own PR to `main` and merge it once CI passes (`main`
+   takes no direct pushes). The marketplace serves the plugin from the GitHub
+   repo, so changes that aren't merged are never picked up
 
 Then update the installed copy from the CLI — the marketplace refresh
 comes **first**, not as a fallback: the plugin is served from the

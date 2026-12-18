@@ -187,8 +187,9 @@ TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case <case> --runs 1 --ablat
    `.claude-plugin/marketplace.json` as the final commit (major bump for
    removed/renamed components). Keep `"source": "./"` in `marketplace.json`.
 2. Run `node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`.
-3. Commit and push to `main`.
-4. Refresh marketplace first, then update plugin and restart Claude Code:
+3. Open the bump as its own PR to `main` and merge it once CI passes.
+   `main` takes no direct pushes.
+4. After the merge, refresh marketplace first, then update plugin and restart Claude Code:
    ```bash
    claude plugin marketplace update rahul-claude-code-toolkit
    claude plugin update claude-code-toolkit@rahul-claude-code-toolkit
