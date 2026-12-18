@@ -91,8 +91,9 @@ Fast path: no review agents, no built-in review skills, no PR.
      `NOT RUN`, never run it yourself). Missing → `N/A`. It diffs against
      `origin/HEAD`, not `<base>` (tell `code-reviewer` when they differ); if
      `origin/HEAD` is unset, run `git remote set-head origin --auto` and retry once.
-   - **`code-reviewer` agent** (always runs, fresh context, unattended &
-     read-only but for its report): pass `<base>...HEAD`, `diff-info`'s
+   - **`code-reviewer` agent** (always runs, fresh context, unattended):
+     tell it that it edits no code and writes only its report. Pass
+     `<base>...HEAD`, `diff-info`'s
      `gate_scope`, scope (issue snapshot, `plan.md`, `tasks.md`, pre-cutoff
      `context.md` Decisions, user request), any raw `/code-review` +
      `/security-review` reports verbatim (no author commentary), naming each
