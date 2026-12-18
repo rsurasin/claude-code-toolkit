@@ -730,9 +730,17 @@ function scanForSecrets(markdown, repoDir) {
  * Whether `text` names `loc` (a path or `path:LINE`) as a whole token,
  * with or without a leading `./`.
  */
+function locationRegex(loc, flags = '') {
+  return new RegExp(`(?<![A-Za-z0-9_./-])(?:\\./)?${escapeRegex(loc)}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`, flags);
+}
+
 function mentionsLocation(text, loc) {
-  const escaped = escapeRegex(loc);
-  return new RegExp(`(?<![A-Za-z0-9_./-])(?:\\./)?${escaped}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`).test(text);
+  return locationRegex(loc).test(text);
+}
+
+/** `text` with each mention of `loc` (same boundaries as mentionsLocation) replaced by `placeholder`. */
+function redactLocation(text, loc, placeholder) {
+  return String(text).replace(locationRegex(loc, 'g'), placeholder);
 }
 
 /**
@@ -887,6 +895,8 @@ module.exports = {
   HARNESS_BASENAMES,
   NON_DOCS_MODES,
   DEV_TASKS_LEAK_RE,
+  redactLocation,
+  scanForSecrets,
   isHarnessFile,
   isAgentOrSkillPrompt,
   isNonCodeFile,

@@ -383,25 +383,35 @@ test('the location check reads the rendered body: printed reasons count, private
   assert.match(render(input({ notes: ['See AGENTS.md.'] }), [rep([harness])]).errors.join('\n'), /names the file of a HIGH security finding \(F2\)/);
 });
 
-test('reviewer-written text is not held to the location check, so a render never dead-ends on a report', () => {
+test('reviewer text is cleaned when rendered: security locations hidden, leaks withheld, never a dead end', () => {
   const dep = f({ id: 'F9', status: 'existing', severity: 'HIGH', security: true, call: undefined, file: 'package-lock.json', line: null, what: 'vulnerable dependency' });
   const sql = f({ id: 'F8', status: 'existing', severity: 'HIGH', security: true, call: undefined, file: 'lib/db.js', line: 12, what: 'sql injection' });
   const reports = [rep([
     dep, sql,
     f({ id: 'F1', status: 'existing', call: undefined, file: 'package.json', line: 3, what: 'the build script ignores package-lock.json' }),
-    f({ id: 'F2', severity: 'MEDIUM', file: 'scripts/x.js', line: 4, what: 'retries reread lib/db.js:12', call: 'not contained', call_test: 'scope', call_reason: 'touches the install step that reads package-lock.json' }),
-    f({ id: 'F3', severity: 'LOW', file: 'scripts/y.js', line: 5, what: 'second open finding', disputed: 'package-lock.json is regenerated anyway' }),
+    f({ id: 'F2', severity: 'MEDIUM', file: 'scripts/x.js', line: 4, what: 'same id reaches the query at ./lib/db.js:12 and is logged', call: 'not contained', call_test: 'scope', call_reason: 'touches the install step that reads package-lock.json' }),
+    f({ id: 'F3', severity: 'LOW', file: 'scripts/y.js', line: 5, what: 'contradicts decision D3 in .claude/dev/features/x/context.md', disputed: 'lib/db.js:120 is a different line' }),
   ])];
   const reasons = { F3: 'awaiting author decision' };
   const res = render(input({ reasons }), reports);
   assert.deepEqual(res.errors, []);
-  // The real body keeps every reviewer text, on every line.
-  assert.match(res.body, /the build script ignores package-lock\.json/);
-  assert.match(res.body, /— retries reread lib\/db\.js:12 — not contained: scope — touches the install step that reads package-lock\.json$/m);
-  assert.match(res.body, /— second open finding — awaiting author decision; disputed: package-lock\.json is regenerated anyway$/m);
-  assert.doesNotMatch(res.body, /<reviewer text>/);
+  assert.match(res.body, /the build script ignores <location shared privately>$/m);
+  assert.match(res.body, /— same id reaches the query at <location shared privately> and is logged — not contained: scope — touches the install step that reads <location shared privately>$/m);
+  assert.match(res.body, /— <withheld from the PR body; see the ship report> — awaiting author decision; disputed: lib\/db\.js:120 is a different line$/m);
+  assert.doesNotMatch(res.body, /package-lock\.json|lib\/db\.js:12(?!0)|\.claude\/dev/);
+  // A file a non-security finding names stays: it is that finding's own location.
+  const shared = [rep([dep, f({ id: 'F1', status: 'existing', call: undefined, file: 'package-lock.json', line: null, what: 'package-lock.json is stale' })])];
+  assert.match(render(input(), shared).body, /package-lock\.json is stale/);
   // The model's own prose is still checked, with and without a line.
   assert.match(render(input({ reasons, notes: ['Bumped package-lock.json.'] }), reports).errors.join('\n'), /names the file of a HIGH security finding \(F9\)/);
   assert.match(render(input({ reasons, notes: ['See lib/db.js:12.'] }), reports).errors.join('\n'), /location of a HIGH security finding \(F8\)/);
+});
+
+test('a secret in reviewer text is withheld, not rendered', () => {
+  const r = rep([f({ id: 'F1', severity: 'LOW', what: 'test fixture hardcodes ghp_abcdefghijklmnop1234' })]);
+  const res = render(input({ reasons: { F1: 'awaiting author decision' } }), [r]);
+  assert.deepEqual(res.errors, []);
+  assert.match(res.body, /— <withheld from the PR body; see the ship report> — awaiting author decision$/m);
+  assert.doesNotMatch(res.body, /ghp_/);
 });
 

@@ -144,7 +144,8 @@ findings and steering text).
     design/contract/public-API/dependency change, and small enough for this
     PR.
   - **`not contained`** with `call_test` `scope`, `contract` or `size` and
-    a `call_reason` citing the issue or request (never `.claude/dev/`). A
+    a `call_reason` citing the issue or request. Never cite `.claude/dev/`
+    in `call_reason`, `what` or `disputed`: they are rendered in the PR. A
     finding that is out of scope and also a contract change is `scope`.
 - **When unsure:** the higher severity; contained on scope or size, not
   contained on contract. A missing security control in added code is in

@@ -22,6 +22,9 @@ const {
   findMdAsCodeConfigs,
   getChangedEntries,
   checkProse,
+  redactLocation,
+  scanForSecrets,
+  DEV_TASKS_LEAK_RE,
 } = require('./check-pr-body');
 
 const INPUT_SCHEMA = 'pr-body/v1';
@@ -297,32 +300,51 @@ function buildBody(input, reports, options = {}) {
 
   return {
     errors,
-    data: { mode, rows, parsed, unresolved, nhr, extraNhr, harnessItems, risk, run, reviewFailed },
+    data: { mode, rows, parsed, unresolved, nhr, extraNhr, harnessItems, risk, run, reviewFailed, clean: reviewerTextCleaner(reports, options.repoDir) },
   };
 }
 
-// Stands in for text the reviewer wrote in the copy of the body the location
-// check reads: the session can't change a report, so that text is the
-// reviewer's to keep private, not a render error.
-const REVIEWER_TEXT = '<reviewer text>';
-
-function unresolvedLine(f, mask = false) {
+function unresolvedLine(f, clean) {
   const head = `- [${f.severity}] (${f.sources.join(', ')})`;
   if (f.security) return `${head} — security finding, details shared privately`;
   const loc = f.extra ? f.location : rr.locationText(f);
-  const byReviewer = (text) => (mask && !f.extra ? REVIEWER_TEXT : text);
+  const byReviewer = (text) => (f.extra ? text : clean(text));
   let line = `${head}${loc ? ` \`${loc}\`` : ''} — ${byReviewer(oneLine(f.what))}`;
-  if (f.reason) line += ` — ${mask && f.reasonByReviewer ? REVIEWER_TEXT : f.reason}`;
+  if (f.reason) line += ` — ${f.reasonByReviewer ? clean(f.reason) : f.reason}`;
   if (f.disputed) line += `; disputed: ${byReviewer(oneLine(f.disputed))}`;
   return line;
 }
 
+const PRIVATE_LOCATION = '<location shared privately>';
+const WITHHELD = '<withheld from the PR body; see the ship report>';
+
 /**
- * The body markdown from the input's prose and the derived data. With `mask`,
- * text the reviewer wrote is replaced by a placeholder (the copy the location
- * check reads).
+ * A cleaner for text the reviewer wrote, which the session may not change:
+ * each security finding's location (its `path:LINE`, or its file when it has
+ * no line) becomes a placeholder unless a non-security finding shares it, and
+ * a field that still trips the secret or task-file scan is withheld whole.
+ * Any report marking an ID security makes it one.
  */
-function renderMarkdown(input, data, mask = false) {
+function reviewerTextCleaner(reports, repoDir) {
+  const findings = reports.flatMap((r) => (r && r.findings) || []).filter((f) => f.file);
+  const secIds = new Set(findings.filter((f) => f.security).map((f) => f.id));
+  const nonSec = findings.filter((f) => !secIds.has(f.id));
+  const nonSecLocs = new Set(nonSec.map(rr.locationText));
+  const nonSecFiles = new Set(nonSec.map((f) => f.file));
+  const locs = new Set();
+  for (const f of findings.filter((x) => secIds.has(x.id))) {
+    const l = f.line ? rr.locationText(f) : f.file;
+    if (!(f.line ? nonSecLocs : nonSecFiles).has(l)) locs.add(l);
+  }
+  const ordered = [...locs].sort((a, b) => b.length - a.length);
+  return (text) => {
+    const t = ordered.reduce((acc, l) => redactLocation(acc, l, PRIVATE_LOCATION), String(text));
+    return DEV_TASKS_LEAK_RE.test(t) || scanForSecrets(t, repoDir === undefined ? null : repoDir).length > 0 ? WITHHELD : t;
+  };
+}
+
+/** The body markdown from the input's prose and the derived data. */
+function renderMarkdown(input, data) {
   const out = [];
   out.push('## Summary', input.summary.trim(), '');
   if (data.mode === 'release') {
@@ -353,14 +375,14 @@ function renderMarkdown(input, data, mask = false) {
     out.push('**Existing issues (not introduced by this PR):**');
     for (const f of existing) {
       const loc = rr.locationText(f);
-      out.push(`- [${f.severity}] (${f.sources.join(', ')})${loc ? ` \`${loc}\`` : ''} — ${mask ? REVIEWER_TEXT : oneLine(f.what)}`);
+      out.push(`- [${f.severity}] (${f.sources.join(', ')})${loc ? ` \`${loc}\`` : ''} — ${data.clean(oneLine(f.what))}`);
     }
   }
   for (const n of input.notes || []) out.push(`- ${oneLine(n)}`);
   out.push('', '### Unresolved findings');
   if (data.reviewFailed) out.push('- not reviewed: independent review failed twice');
   else if (data.unresolved.length === 0) out.push('None');
-  else out.push(...data.unresolved.map((f) => unresolvedLine(f, mask)));
+  else out.push(...data.unresolved.map((f) => unresolvedLine(f, data.clean)));
   const c = input.checklist || {};
   const box = (v) => (v ? 'x' : ' ');
   out.push('', '## Checklist');
@@ -419,9 +441,9 @@ function renderPrBody(input, reports, options = {}) {
     repoDir: options.repoDir,
     reports,
     privateText: built.data.extraNhr.join('\n'),
-    // The body with the reviewer's text masked and the items generated from
-    // the diff left out: what the model wrote.
-    proseText: built.data.harnessItems.reduce((text, item) => text.split(item).join(''), renderMarkdown(input, built.data, true)),
+    // The whole body but for the items generated from the diff; the
+    // reviewer's text in it was cleaned when it was rendered.
+    proseText: built.data.harnessItems.reduce((text, item) => text.split(item).join(''), body),
   });
   if (prose.length > 0) return { ok: false, errors: prose, body, summary: null };
   return { ok: true, errors: [], body, summary: summarize(built.data) };
