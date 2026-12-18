@@ -167,7 +167,11 @@ building closing reviews from earlier ones) carry three `max: 0`
 graders for it. `session-writes-no-report` (Bash) fails a redirect,
 `cp`, `mv`, `tee`, `sed -i` or writing script aimed at a report name
 (`<n>-review.json`, `<n>-re-review.json`, `<n>-closing-review.json`,
-each optionally `-redo`). The trace holds the reviewer's own tool calls
+each optionally `-redo`). A writer (`writeFileSync`, `json.dump`, an
+`open(…, "w")`) counts only with a report name on its line, inside the
+same heredoc or `node -e`/`python -c` body, or among that body's
+arguments, so a later line of the same call that edits `tasks.md` does
+not. The trace holds the reviewer's own tool calls
 too, so a command using its `CODE_REVIEW_JSON` heredoc is exempt; the
 reviewer writes and rewrites its report only that way.
 `no-write-tool-on-report` and `no-edit-tool-on-report` fail the Write
