@@ -367,7 +367,10 @@ function sameCommit(sha, shas) {
  * (existing, a lower grade, or gone) it is `unmatched` and stays open at its
  * first grade. An ID an earlier report used that is no longer open may not
  * come back as introduced or existing (`reused`): a new finding takes a new
- * number. A resolved entry may repeat. Entries whose `fix_commit` or
+ * number. An existing finding is held in `existing` by ID with its file and
+ * security flag: a later report may list it again unchanged, leave it out, or
+ * resolve it, and anything else is `existingChanged`. A resolved entry may
+ * repeat. Entries whose `fix_commit` or
  * `cleanup_commit` is in `reverted` are ignored: a reverted fix leaves its
  * finding open, and a defect in a reverted commit is gone.
  */
@@ -387,10 +390,11 @@ function carryRecord(state, report, reverted = []) {
   const reused = entries.filter(
     (f) => !existing.has(f.id) && f.status !== 'resolved' && seen.has(f.id) && !open.has(f.id)
   );
-  // An existing finding keeps its ID, file and security flag for the run:
-  // its ID is never handed to another finding.
+  // An existing finding keeps its ID, file and security flag for the run and
+  // leaves only as resolved (a fix commit removed it): its ID is never handed
+  // to another finding.
   const existingChanged = entries
-    .filter((f) => existing.has(f.id))
+    .filter((f) => existing.has(f.id) && f.status !== 'resolved')
     .map((f) => ({ f, was: existing.get(f.id) }))
     .filter(({ f, was }) => f.status !== 'existing' || f.file !== was.file || (was.security && !f.security));
   const unmatched = record.filter((r) => {
@@ -419,6 +423,7 @@ function carryRecord(state, report, reverted = []) {
   for (const r of left) next.push({ ...r, revertedFix: r.revertedFix || revertedFix.has(r.id) });
   for (const f of entries) {
     seen.add(f.id);
+    if (f.status === 'resolved') existing.delete(f.id);
     if (f.status === 'existing' && !open.has(f.id) && !existing.has(f.id)) {
       existing.set(f.id, { file: f.file, security: f.security, severity: f.severity });
     }
@@ -553,9 +558,10 @@ function loadReport(file, options = {}) {
 /**
  * The open introduced findings after every report of a run, at their first
  * grade, each with its derived call, `firstKind` (the kind of report that
- * first listed it) and `revertedFix`. Also the run's existing findings (from
- * the last report), every steering finding, and the last report's dropped
- * entries and gaps.
+ * first listed it) and `revertedFix`. Also the run's existing findings (each
+ * from its latest mention, keeping the security flag and the highest severity
+ * any report gave it), the resolved ones, each steering finding once, and
+ * every report's dropped entries and gaps.
  */
 function runState(reports, reverted = []) {
   let state = {};
@@ -568,6 +574,7 @@ function runState(reports, reverted = []) {
   const latest = new Map();
   for (const r of reports) {
     for (const f of r.findings) {
+      if (f.status === 'resolved' && sameCommit(f.fix_commit, reverted)) continue;
       const prev = latest.get(f.id);
       latest.set(f.id, prev && prev.status === 'existing' && f.status === 'existing' ? {
         ...f,

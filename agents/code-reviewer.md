@@ -157,7 +157,9 @@ findings and steering text).
   every earlier report's introduced finding again by its ID: `resolved` with
   its `fix_commit`, or `introduced` at the same or a higher severity, keeping
   `security`. The first grade stands: never lower, never existing. To
-  disagree, keep it and set `disputed` to your argument. A re-review also
+  disagree, keep it and set `disputed` to your argument. An existing finding
+  keeps its ID, file and `security`, and leaves only as `resolved`; a new
+  finding never takes its ID. A re-review also
   reviews the fix commits as in section 2, within the whole
   `<base>...HEAD` range, and lists any new correctness or security finding
   they introduce with the next unused ID. On a closing review of cleanup

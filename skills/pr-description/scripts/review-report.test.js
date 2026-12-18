@@ -480,3 +480,20 @@ test('CLI check: a fix_commit outside the branch fails', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('an existing finding a fix commit removed leaves as resolved', () => {
+  const ex = finding({ id: 'F2', status: 'existing', severity: 'MEDIUM', call: undefined, file: 'src/a.js', line: 40 });
+  const r1 = report([finding({ id: 'F1', severity: 'HIGH', call: undefined, file: 'src/a.js', line: 10 }), ex]);
+  const fixed = (id, sev) => finding({ id, status: 'resolved', severity: sev, call: undefined, file: 'src/a.js', line: id === 'F1' ? 10 : 40, fix_commit: 'c1c1c1c' });
+  const r2 = report([fixed('F1', 'HIGH'), fixed('F2', 'MEDIUM')], { kind: 're-review' });
+  assert.strictEqual(carried([r1], r2), '');
+  const st = rr.runState([valid(r1), valid(r2)]);
+  assert.deepStrictEqual(st.existing, []);
+  assert.deepStrictEqual(st.resolved.map((f) => f.id), ['F1', 'F2']);
+  // Once resolved, its ID is not handed to a new finding.
+  const r3 = report([fixed('F1', 'HIGH'), finding({ id: 'F2', severity: 'LOW' })], { kind: 're-review' });
+  assert.match(carried([r1, r2], r3), /F2: an earlier report used this ID/);
+  // A resolution by a reverted commit leaves it existing.
+  const reverted = rr.runState([valid(r1), valid(r2)], ['c1c1c1c']);
+  assert.deepStrictEqual(reverted.existing.map((f) => f.id), ['F2']);
+});
+
