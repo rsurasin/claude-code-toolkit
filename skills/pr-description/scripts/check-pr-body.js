@@ -726,14 +726,15 @@ function scanForSecrets(markdown, repoDir) {
   return issues;
 }
 
-/**
- * Whether `text` names `loc` (a path or `path:LINE`) as a whole token,
- * with or without a leading `./`.
- */
+/** A regex for `loc` as a whole token, with or without a leading `./`. */
 function locationRegex(loc, flags = '') {
   return new RegExp(`(?<![A-Za-z0-9_./-])(?:\\./)?${escapeRegex(loc)}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`, flags);
 }
 
+/**
+ * Whether `text` names `loc` (a path or `path:LINE`) as a whole token,
+ * with or without a leading `./`.
+ */
 function mentionsLocation(text, loc) {
   return locationRegex(loc).test(text);
 }
@@ -773,13 +774,13 @@ function getChangedEntries(repoDir, baseBranch, headRef = 'HEAD') {
 
 
 /**
- * The checks on model-written prose, the only text in a PR body the model
- * writes (everything else is rendered by render-pr-body.js from data):
- * no secret, no `.claude/dev/` trace, and no location of a security finding.
- * `reports` are the run's validated code-review/v1 reports. The location
- * checks read `proseText` (default: `markdown`; render-pr-body.js passes
- * the body with the reviewer's text masked and the items it generates from
- * the diff left out, which is what the model wrote): a security finding's
+ * The checks on a PR body: no secret, no `.claude/dev/` trace, and no
+ * location of a security finding. render-pr-body.js runs them on the body it
+ * rendered, whose reviewer text `reviewerTextCleaner` has already cleaned,
+ * so in practice they hold the model's prose to them. `reports` are the
+ * run's validated code-review/v1 reports. The location checks read
+ * `proseText` (default: `markdown`; render-pr-body.js passes the body less
+ * the "changed harness file" items it generates from the diff): a security finding's
  * `path:LINE` may not appear there (unless a non-security finding has the
  * same location), nor the file of one with no line; and any
  * security finding's file may not appear in `privateText` (the model's own

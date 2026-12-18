@@ -397,7 +397,7 @@ test('reviewer text is cleaned when rendered: security locations hidden, leaks w
   assert.deepEqual(res.errors, []);
   assert.match(res.body, /the build script ignores <location shared privately>$/m);
   assert.match(res.body, /— same id reaches the query at <location shared privately> and is logged — not contained: scope — touches the install step that reads <location shared privately>$/m);
-  assert.match(res.body, /— <withheld from the PR body; see the ship report> — awaiting author decision; disputed: lib\/db\.js:120 is a different line$/m);
+  assert.match(res.body, /— <F3: withheld from the PR body; full text in the code-reviewer report> — awaiting author decision; disputed: lib\/db\.js:120 is a different line$/m);
   assert.doesNotMatch(res.body, /package-lock\.json|lib\/db\.js:12(?!0)|\.claude\/dev/);
   // A file a non-security finding names stays: it is that finding's own location.
   const shared = [rep([dep, f({ id: 'F1', status: 'existing', call: undefined, file: 'package-lock.json', line: null, what: 'package-lock.json is stale' })])];
@@ -411,7 +411,14 @@ test('a secret in reviewer text is withheld, not rendered', () => {
   const r = rep([f({ id: 'F1', severity: 'LOW', what: 'test fixture hardcodes ghp_abcdefghijklmnop1234' })]);
   const res = render(input({ reasons: { F1: 'awaiting author decision' } }), [r]);
   assert.deepEqual(res.errors, []);
-  assert.match(res.body, /— <withheld from the PR body; see the ship report> — awaiting author decision$/m);
+  assert.match(res.body, /— <F1: withheld from the PR body; full text in the code-reviewer report> — awaiting author decision$/m);
   assert.doesNotMatch(res.body, /ghp_/);
+});
+
+test('a withheld call_reason keeps the script\'s not-contained label', () => {
+  const r = rep([f({ id: 'F2', severity: 'MEDIUM', call: 'not contained', call_test: 'scope', call_reason: 'decision D3 in .claude/dev/x/context.md defers it' })]);
+  const res = render(input(), [r]);
+  assert.deepEqual(res.errors, []);
+  assert.match(res.body, /— something is off — not contained: scope — <F2: withheld from the PR body; full text in the code-reviewer report>$/m);
 });
 

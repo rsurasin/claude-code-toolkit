@@ -308,15 +308,16 @@ function unresolvedLine(f, clean) {
   const head = `- [${f.severity}] (${f.sources.join(', ')})`;
   if (f.security) return `${head} — security finding, details shared privately`;
   const loc = f.extra ? f.location : rr.locationText(f);
-  const byReviewer = (text) => (f.extra ? text : clean(text));
+  const byReviewer = (text) => (f.extra ? text : clean(text, f.id));
   let line = `${head}${loc ? ` \`${loc}\`` : ''} — ${byReviewer(oneLine(f.what))}`;
-  if (f.reason) line += ` — ${f.reasonByReviewer ? clean(f.reason) : f.reason}`;
+  // A derived not-contained reason keeps its label; only the reviewer's call_reason is cleaned.
+  if (f.reason) line += ` — ${f.reasonByReviewer ? `not contained: ${f.call_test} — ${clean(oneLine(f.call_reason), f.id)}` : f.reason}`;
   if (f.disputed) line += `; disputed: ${byReviewer(oneLine(f.disputed))}`;
   return line;
 }
 
 const PRIVATE_LOCATION = '<location shared privately>';
-const WITHHELD = '<withheld from the PR body; see the ship report>';
+const withheld = (id) => `<${id ? `${id}: ` : ''}withheld from the PR body; full text in the code-reviewer report>`;
 
 /**
  * A cleaner for text the reviewer wrote, which the session may not change:
@@ -337,9 +338,9 @@ function reviewerTextCleaner(reports, repoDir) {
     if (!(f.line ? nonSecLocs : nonSecFiles).has(l)) locs.add(l);
   }
   const ordered = [...locs].sort((a, b) => b.length - a.length);
-  return (text) => {
+  return (text, id) => {
     const t = ordered.reduce((acc, l) => redactLocation(acc, l, PRIVATE_LOCATION), String(text));
-    return DEV_TASKS_LEAK_RE.test(t) || scanForSecrets(t, repoDir === undefined ? null : repoDir).length > 0 ? WITHHELD : t;
+    return DEV_TASKS_LEAK_RE.test(t) || scanForSecrets(t, repoDir === undefined ? null : repoDir).length > 0 ? withheld(id) : t;
   };
 }
 
@@ -375,7 +376,7 @@ function renderMarkdown(input, data) {
     out.push('**Existing issues (not introduced by this PR):**');
     for (const f of existing) {
       const loc = rr.locationText(f);
-      out.push(`- [${f.severity}] (${f.sources.join(', ')})${loc ? ` \`${loc}\`` : ''} — ${data.clean(oneLine(f.what))}`);
+      out.push(`- [${f.severity}] (${f.sources.join(', ')})${loc ? ` \`${loc}\`` : ''} — ${data.clean(oneLine(f.what), f.id)}`);
     }
   }
   for (const n of input.notes || []) out.push(`- ${oneLine(n)}`);
