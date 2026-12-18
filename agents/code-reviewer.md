@@ -167,8 +167,10 @@ findings and steering text).
 ## Output
 
 **Ship and release mode:** write your report as JSON to the report path
-ship mode gives you, with Bash (`cat > <path> <<'CODE_REVIEW_JSON'` …
-`CODE_REVIEW_JSON`), confirm it parses
+ship mode gives you, with Bash, creating its folder in the same command
+(`mkdir -p "$(dirname <path>)" && cat > <path> <<'CODE_REVIEW_JSON'` …
+`CODE_REVIEW_JSON`). To change it, write the whole file again the same
+way, never patch it with a script or another command. Confirm it parses
 (`node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' <path>`),
 and end your reply with a short summary and the path, not the JSON. Write
 no other file, and never write over an earlier report: each report and

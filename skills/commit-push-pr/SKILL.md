@@ -99,7 +99,7 @@ Fast path: no review agents, no built-in review skills, no PR.
      built-in recorded `NOT RUN` or `N/A` and why, and a new absolute report
      path: `reviews/<n>-<kind>.json` in the active dev-tasks folder
      (`1-review.json`, `2-re-review.json`, …; with no task folder, a new file
-     outside the repo).
+     outside the repo). The reviewer creates `reviews/`.
      It reviews correctness, security + installed scanners, perf, docs/harness
      factual drift, verifies `/code-review` candidates, merges duplicates, and
      writes its graded findings (`code-review/v1`) to that path itself. The
