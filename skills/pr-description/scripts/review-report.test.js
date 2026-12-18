@@ -435,7 +435,7 @@ test('an existing finding keeps its ID, file and security flag across the run', 
   assert.match(carried([r1], reusedAsIntroduced), /F2: an earlier report listed it as an existing security finding \(lib\/legacy\.js\)/);
   // Re-listed without its security flag, or at another file.
   const flagCleared = report([resolvedF1, { ...ex, security: false }], { kind: 're-review' });
-  assert.match(carried([r1], flagCleared), /F2: .*stays existing, at that file and a security finding/);
+  assert.match(carried([r1], flagCleared), /F2: .*it stays existing, at that file and a security finding, or leaves as resolved with the "fix_commit"/);
   const moved = report([resolvedF1, { ...ex, file: 'lib/other.js' }], { kind: 're-review' });
   assert.match(carried([r1], moved), /F2: an earlier report listed it as an existing/);
   // Re-listed unchanged, or left out: fine.

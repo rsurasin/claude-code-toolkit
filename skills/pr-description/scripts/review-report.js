@@ -446,7 +446,7 @@ function checkCarriedForward(previous, report, reverted = []) {
   }
   for (const { f, was } of res.existingChanged) {
     errors.push(
-      `${f.id}: an earlier report listed it as an existing${was.security ? ' security' : ''} finding (${was.file || 'no file'}); an existing finding stays existing, at that file${was.security ? ' and a security finding' : ''}, under its ID for the whole run, and a new finding takes a new ID`
+      `${f.id}: an earlier report listed it as an existing${was.security ? ' security' : ''} finding (${was.file || 'no file'}); under its ID it stays existing, at that file${was.security ? ' and a security finding' : ''}, or leaves as resolved with the "fix_commit" that removed it, and a new finding takes a new ID`
     );
   }
   for (const r of res.unmatched) {

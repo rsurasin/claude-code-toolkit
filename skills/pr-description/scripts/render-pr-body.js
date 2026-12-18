@@ -393,9 +393,11 @@ function summarize(data) {
 function proseOf(input) {
   const keys = ['summary', 'new_behavior', 'changes', 'testing', 'output', 'how_to_review', 'notes', 'risk_note', 'reversibility_note', 'release', 'reasons', 'default_reason', 'needs_human_review'];
   const texts = (v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(texts) : []);
-  const gateText = Object.values(input.gates || {}).map((g) => g && g.verified_by);
-  // A security finding from findings renders in the private form, without its text.
-  const findingText = (Array.isArray(input.findings) ? input.findings : []).filter((f) => f && !f.security).flatMap((f) => [f.what, f.location]);
+  const gateText = Object.values(input.gates || {}).flatMap((g) => (g ? [g.verified_by, g.result] : []));
+  // A security finding from findings (security set, or from /security-review)
+  // renders in the private form, without its text.
+  const isSecurity = (f) => f.security || (Array.isArray(f.sources) && f.sources.includes('/security-review'));
+  const findingText = (Array.isArray(input.findings) ? input.findings : []).filter((f) => f && !isSecurity(f)).flatMap((f) => [f.what, f.location]);
   return [...keys.flatMap((k) => texts(input[k])), ...texts(gateText), ...texts(findingText)].join('\n');
 }
 

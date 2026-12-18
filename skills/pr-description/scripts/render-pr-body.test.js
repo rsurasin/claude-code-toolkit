@@ -352,6 +352,16 @@ test('the file of a line-less security finding fails in gate evidence and test f
   assert.match(render(input({ gates }), [r]).errors.join('\n'), /names the file of a HIGH security finding \(F2\)/);
   const findings = [{ severity: 'LOW', sources: ['tests'], what: 'flaky after deps/lock.json bump', location: 'test/a.test.js', reason: 'author chose to proceed' }];
   assert.match(render(input({ findings }), [r]).errors.join('\n'), /names the file of a HIGH security finding \(F2\)/);
+  const notRun = { ...input().gates, 'Runtime verification': { result: 'NOT RUN (deps/lock.json install failed)' } };
+  assert.match(render(input({ gates: notRun }), [r]).errors.join('\n'), /names the file of a HIGH security finding \(F2\)/);
   assert.deepEqual(render(input(), [r]).errors, []);
+});
+
+test('a /security-review finding in findings renders private, so its text is not checked', () => {
+  const r = rep([f({ id: 'F2', status: 'existing', severity: 'HIGH', security: true, call: undefined, file: 'deps/lock.json', line: null, what: 'vulnerable dependency' })]);
+  const findings = [{ severity: 'HIGH', sources: ['/security-review'], what: 'vulnerable lodash in deps/lock.json', location: 'deps/lock.json', reason: 'author chose to proceed' }];
+  const res = render(input({ mode: 'standalone', findings }), [r]);
+  assert.deepEqual(res.errors, []);
+  assert.doesNotMatch(res.body, /deps\/lock\.json/);
 });
 
