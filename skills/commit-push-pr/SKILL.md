@@ -152,7 +152,7 @@ Fast path: no review agents, no built-in review skills, no PR.
         `## Release Steps` entry a fix needs, until the PR opens).
      2. Apply the smallest contract-preserving fix (include open `contained`
         LOWs). Never weaken, skip, or delete a test. In harness files, fix
-        factual claims only (`(harness)` findings, editing real path via
+        factual claims only (findings with `harness` set, editing real path via
         `readlink -f`, never rules/decisions). If a fix requires a design,
         contract, or one-way-door change, don't make it: ask the user and mark
         `awaiting author decision` (hard stop if CRITICAL/HIGH). A `contained`

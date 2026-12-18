@@ -483,8 +483,8 @@ function printHelp() {
     --gate "Code review=PASS" --gate "Code review (built-in)=PASS" \\
     --gate "Security (built-in)=N/A" [flags]
 
-An inapplicable "N/A — docs-only diff" result is taken as given here; run
-check-pr-body.js --base <ref> to verify the diff really is docs-only.
+An inapplicable "N/A — docs-only diff" result is taken as given here;
+render-pr-body.js --base <ref> checks that the diff really is docs-only.
 
 Flags:
   --unresolved <LOW,MEDIUM,...>  Additional unresolved introduced finding severities

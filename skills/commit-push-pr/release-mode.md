@@ -44,9 +44,9 @@ the user.
 5. **Open or update the release PR:** invoke `pr-description` with input
    `"mode": "release"` and its `release` fields: the features, the release
    steps, and one `Closes #N` per same-repo issue (zero `.claude/dev/`
-   trace, zero secret values). Render with `render-pr-body.js --base
-   <release-point> --head origin/<integration> --review-file <code-reviewer
-   report>` and check the flags with
+   trace, zero secret values). Render with `render-pr-body.js --input <pr.json> --base
+   <release-point> --head origin/<integration> --out <file> --review-file
+   <code-reviewer report>` and check the flags with
    `ship-context.js flags --hard-stop <none|unattended-blocked|attended-proceed>`
    (always explicit: the default is `none`; add `--existing-pr` when updating
    and apply its output), then create/edit via

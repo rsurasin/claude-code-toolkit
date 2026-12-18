@@ -547,8 +547,8 @@ This plugin is built on three principles observed across staff-level engineers:
   Windsurf and Cline rule files, and lint config), so any PR that touches one gets the
   label, even when every gate passes.
 - **The fix loop can correct facts in instruction files.** `code-reviewer`
-  reports instruction-file claims that no longer match the code as `(harness)`
-  findings, and the fix loop may correct them: facts only (a command, a path, a
+  reports instruction-file claims that no longer match the code as findings
+  with `harness` set in its JSON report, and the fix loop may correct them: facts only (a command, a path, a
   version), never a rule, decision or workflow. Each such edit is marked
   `(fix loop)` on the Needs human review line.
 - **`plan.md` no longer changes after planning.** `dev-tasks` records
