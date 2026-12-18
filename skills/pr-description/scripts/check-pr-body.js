@@ -768,11 +768,12 @@ function getChangedEntries(repoDir, baseBranch, headRef = 'HEAD') {
  * The checks on model-written prose, the only text in a PR body the model
  * writes (everything else is rendered by render-pr-body.js from data):
  * no secret, no `.claude/dev/` trace, and no location of a security finding.
- * `reports` are the run's validated code-review/v1 reports: a security
- * finding's `path:LINE` may appear nowhere in `markdown` (unless a
- * non-security finding has the same location); the file of one with no line
- * may not appear in `proseText` (default: `markdown`; render-pr-body.js
- * passes the body less the items it generates from the diff); and any
+ * `reports` are the run's validated code-review/v1 reports. The location
+ * checks read `proseText` (default: `markdown`; render-pr-body.js passes
+ * the body with the reviewer's text masked and the items it generates from
+ * the diff left out, which is what the model wrote): a security finding's
+ * `path:LINE` may not appear there (unless a non-security finding has the
+ * same location), nor the file of one with no line; and any
  * security finding's file may not appear in `privateText` (the model's own
  * Needs human review items). A file a non-security finding names is exempt
  * from both file checks. Any report marking an ID security makes it one.
@@ -797,7 +798,7 @@ function checkProse(markdown, options = {}) {
   const reported = new Set();
   for (const f of findings.filter((x) => x.security)) {
     const l = locationText(f);
-    if (f.line && !nonSecLocs.has(l) && !reported.has(l) && mentionsLocation(markdown, l)) {
+    if (f.line && proseText && !nonSecLocs.has(l) && !reported.has(l) && mentionsLocation(proseText, l)) {
       reported.add(l);
       errors.push(`The PR body names the location of a ${f.severity} security finding (${f.id}); keep it in the ship report`);
     }

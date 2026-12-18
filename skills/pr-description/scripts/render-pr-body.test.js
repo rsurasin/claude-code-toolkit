@@ -383,3 +383,25 @@ test('the location check reads the rendered body: printed reasons count, private
   assert.match(render(input({ notes: ['See AGENTS.md.'] }), [rep([harness])]).errors.join('\n'), /names the file of a HIGH security finding \(F2\)/);
 });
 
+test('reviewer-written text is not held to the location check, so a render never dead-ends on a report', () => {
+  const dep = f({ id: 'F9', status: 'existing', severity: 'HIGH', security: true, call: undefined, file: 'package-lock.json', line: null, what: 'vulnerable dependency' });
+  const sql = f({ id: 'F8', status: 'existing', severity: 'HIGH', security: true, call: undefined, file: 'lib/db.js', line: 12, what: 'sql injection' });
+  const reports = [rep([
+    dep, sql,
+    f({ id: 'F1', status: 'existing', call: undefined, file: 'package.json', line: 3, what: 'the build script ignores package-lock.json' }),
+    f({ id: 'F2', severity: 'MEDIUM', file: 'scripts/x.js', line: 4, what: 'retries reread lib/db.js:12', call: 'not contained', call_test: 'scope', call_reason: 'touches the install step that reads package-lock.json' }),
+    f({ id: 'F3', severity: 'LOW', file: 'scripts/y.js', line: 5, what: 'second open finding', disputed: 'package-lock.json is regenerated anyway' }),
+  ])];
+  const reasons = { F3: 'awaiting author decision' };
+  const res = render(input({ reasons }), reports);
+  assert.deepEqual(res.errors, []);
+  // The real body keeps every reviewer text, on every line.
+  assert.match(res.body, /the build script ignores package-lock\.json/);
+  assert.match(res.body, /— retries reread lib\/db\.js:12 — not contained: scope — touches the install step that reads package-lock\.json$/m);
+  assert.match(res.body, /— second open finding — awaiting author decision; disputed: package-lock\.json is regenerated anyway$/m);
+  assert.doesNotMatch(res.body, /<reviewer text>/);
+  // The model's own prose is still checked, with and without a line.
+  assert.match(render(input({ reasons, notes: ['Bumped package-lock.json.'] }), reports).errors.join('\n'), /names the file of a HIGH security finding \(F9\)/);
+  assert.match(render(input({ reasons, notes: ['See lib/db.js:12.'] }), reports).errors.join('\n'), /location of a HIGH security finding \(F8\)/);
+});
+

@@ -227,8 +227,12 @@ function buildBody(input, reports, options = {}) {
   const unresolved = [];
   for (const f of open) {
     let reason = reasons[f.id] ? String(reasons[f.id]).trim() : null;
+    let reasonByReviewer = false;
     if (!reason) {
-      if (f.call === 'not contained') reason = `not contained: ${f.call_test} — ${oneLine(f.call_reason)}`;
+      if (f.call === 'not contained') {
+        reason = `not contained: ${f.call_test} — ${oneLine(f.call_reason)}`;
+        reasonByReviewer = true;
+      }
       else if (f.revertedFix) reason = 'cleanup fix not confirmed';
       else if (f.firstKind === 'closing-review') reason = 'found by the closing review';
       else if (input.fix_rounds === 2 && f.severity === 'MEDIUM') reason = 'stopped after 2 fix rounds';
@@ -238,7 +242,7 @@ function buildBody(input, reports, options = {}) {
       errors.push(`${f.id} (${f.severity}) is still open: give its reason in "reasons" (e.g. "awaiting author decision", "author chose to proceed") or a "default_reason"`);
       continue;
     }
-    unresolved.push({ ...f, reason });
+    unresolved.push({ ...f, reason, reasonByReviewer });
   }
   for (const id of Object.keys(reasons)) {
     if (!open.some((f) => f.id === id)) errors.push(`input: reasons.${id} names no open finding`);
@@ -297,18 +301,28 @@ function buildBody(input, reports, options = {}) {
   };
 }
 
-function unresolvedLine(f) {
+// Stands in for text the reviewer wrote in the copy of the body the location
+// check reads: the session can't change a report, so that text is the
+// reviewer's to keep private, not a render error.
+const REVIEWER_TEXT = '<reviewer text>';
+
+function unresolvedLine(f, mask = false) {
   const head = `- [${f.severity}] (${f.sources.join(', ')})`;
   if (f.security) return `${head} — security finding, details shared privately`;
   const loc = f.extra ? f.location : rr.locationText(f);
-  let line = `${head}${loc ? ` \`${loc}\`` : ''} — ${oneLine(f.what)}`;
-  if (f.reason) line += ` — ${f.reason}`;
-  if (f.disputed) line += `; disputed: ${oneLine(f.disputed)}`;
+  const byReviewer = (text) => (mask && !f.extra ? REVIEWER_TEXT : text);
+  let line = `${head}${loc ? ` \`${loc}\`` : ''} — ${byReviewer(oneLine(f.what))}`;
+  if (f.reason) line += ` — ${mask && f.reasonByReviewer ? REVIEWER_TEXT : f.reason}`;
+  if (f.disputed) line += `; disputed: ${byReviewer(oneLine(f.disputed))}`;
   return line;
 }
 
-/** The body markdown from the input's prose and the derived data. */
-function renderMarkdown(input, data) {
+/**
+ * The body markdown from the input's prose and the derived data. With `mask`,
+ * text the reviewer wrote is replaced by a placeholder (the copy the location
+ * check reads).
+ */
+function renderMarkdown(input, data, mask = false) {
   const out = [];
   out.push('## Summary', input.summary.trim(), '');
   if (data.mode === 'release') {
@@ -339,14 +353,14 @@ function renderMarkdown(input, data) {
     out.push('**Existing issues (not introduced by this PR):**');
     for (const f of existing) {
       const loc = rr.locationText(f);
-      out.push(`- [${f.severity}] (${f.sources.join(', ')})${loc ? ` \`${loc}\`` : ''} — ${oneLine(f.what)}`);
+      out.push(`- [${f.severity}] (${f.sources.join(', ')})${loc ? ` \`${loc}\`` : ''} — ${mask ? REVIEWER_TEXT : oneLine(f.what)}`);
     }
   }
   for (const n of input.notes || []) out.push(`- ${oneLine(n)}`);
   out.push('', '### Unresolved findings');
   if (data.reviewFailed) out.push('- not reviewed: independent review failed twice');
   else if (data.unresolved.length === 0) out.push('None');
-  else out.push(...data.unresolved.map(unresolvedLine));
+  else out.push(...data.unresolved.map((f) => unresolvedLine(f, mask)));
   const c = input.checklist || {};
   const box = (v) => (v ? 'x' : ' ');
   out.push('', '## Checklist');
@@ -405,8 +419,9 @@ function renderPrBody(input, reports, options = {}) {
     repoDir: options.repoDir,
     reports,
     privateText: built.data.extraNhr.join('\n'),
-    // The whole rendered body, but for the items generated from the diff.
-    proseText: built.data.harnessItems.reduce((text, item) => text.split(item).join(''), body),
+    // The body with the reviewer's text masked and the items generated from
+    // the diff left out: what the model wrote.
+    proseText: built.data.harnessItems.reduce((text, item) => text.split(item).join(''), renderMarkdown(input, built.data, true)),
   });
   if (prose.length > 0) return { ok: false, errors: prose, body, summary: null };
   return { ok: true, errors: [], body, summary: summarize(built.data) };
