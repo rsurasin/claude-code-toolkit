@@ -68,7 +68,8 @@ description: >
   `N/A — docs-only diff` (inapplicable on a docs-only diff; `Tests` only
   without a test command or qa skill), or for a built-in `N/A` (missing
   from this Claude Code version) or `ran` (its row then comes from the
-  reports). Never invent evidence: fill it from what actually ran.
+  reports); ship and release mode need a record for each built-in. Never
+  invent evidence: fill it from what actually ran.
 - `findings`: unfixed findings from `tests`, `verify` or
   `runtime-verification` (in `standalone` mode also from `code-reviewer`,
   `/code-review` or `/security-review`, one for every reviewing row that
@@ -79,8 +80,9 @@ description: >
   derive, by ID: `awaiting author decision`, `author chose to proceed`,
   `not attempted: run stopped at <hard stop>` or `release shipped without a
   fix PR` (`default_reason` applies one to all). It derives `not contained:
-  …`, `cleanup fix not confirmed`, `found by the closing review`, and with
-  `"fix_rounds": 2`, `stopped after 2 fix rounds`.
+  …`, `cleanup fix not confirmed`, `found by the closing review`, and for
+  a MEDIUM with `"fix_rounds": 2`, `stopped after 2 fix rounds` (an open
+  CRITICAL or HIGH after round 2 is a hard stop and needs its reason).
 - `needs_human_review`: what the script can't see: pending decisions, an
   assumed base branch. It adds unresolved MEDIUM+, disputes, one-way doors,
   gates not run, changed harness files (`fix_loop_harness_files` marks

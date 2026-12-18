@@ -93,6 +93,13 @@ function validateInput(input) {
     for (const g of ['Tests', 'Runtime verification']) {
       if (!gates[g] || !str(gates[g].result)) errors.push(`input: gates["${g}"].result is required`);
     }
+    if ((input.mode || 'ship') !== 'standalone') {
+      for (const g of BUILTIN_GATES) {
+        if (!gates[g] || !str(gates[g].result)) {
+          errors.push(`input: gates["${g}"].result is required in ship and release mode: "ran", "NOT RUN — <why>" or "N/A — <why>"`);
+        }
+      }
+    }
   }
   if (input.findings !== undefined) {
     if (!Array.isArray(input.findings)) errors.push('input: "findings" must be an array');
@@ -224,7 +231,7 @@ function buildBody(input, reports, options = {}) {
       if (f.call === 'not contained') reason = `not contained: ${f.call_test} — ${oneLine(f.call_reason)}`;
       else if (f.revertedFix) reason = 'cleanup fix not confirmed';
       else if (f.firstKind === 'closing-review') reason = 'found by the closing review';
-      else if (input.fix_rounds === 2 && SEVERITY_RANK[f.severity] >= SEVERITY_RANK.MEDIUM) reason = 'stopped after 2 fix rounds';
+      else if (input.fix_rounds === 2 && f.severity === 'MEDIUM') reason = 'stopped after 2 fix rounds';
       else if (input.default_reason) reason = String(input.default_reason).trim();
     }
     if (!reason) {
@@ -479,6 +486,14 @@ function main(argv) {
       errors.push(`report ${i + 1} (${file}): ${err.message}`);
     }
   });
+  if (errors.length === 0) {
+    // The same carried-forward rules review-report.js check applies, over the run in order.
+    for (let i = 1; i < reports.length; i++) {
+      for (const e of rr.checkCarriedForward(reports.slice(0, i), reports[i], opts.reverted)) {
+        errors.push(`report ${i + 1} (${opts.reviewFiles[i]}): ${e}`);
+      }
+    }
+  }
   const res = errors.length > 0 ? { ok: false, errors } : renderPrBody(input, reports, { ...opts, repoDir });
   if (!res.ok) {
     console.log(`INVALID: ${res.errors.length} problem(s); nothing written:`);

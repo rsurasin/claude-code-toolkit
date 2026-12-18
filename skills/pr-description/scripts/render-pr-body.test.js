@@ -137,10 +137,25 @@ test('open findings across rounds: first grades, derived reasons, security priva
 test('a lowered grade in a later report still renders at its first grade', () => {
   const r1 = rep([f({ severity: 'HIGH', call: undefined })]);
   const r2 = rep([f({ severity: 'LOW' })], { kind: 're-review' });
-  const res = render(input({ fix_rounds: 2 }), [r1, r2]);
+  const res = render(input({ fix_rounds: 2, reasons: { F1: 'author chose to proceed' } }), [r1, r2]);
   assert.deepEqual(res.errors, []);
-  assert.match(res.body, /^- \[HIGH\] \(code-reviewer\) `lib\/a\.js:2` — something is off — stopped after 2 fix rounds$/m);
+  assert.match(res.body, /^- \[HIGH\] \(code-reviewer\) `lib\/a\.js:2` — something is off — author chose to proceed$/m);
   assert.match(res.body, /ISSUES \(HIGH\)/);
+});
+
+test('"stopped after 2 fix rounds" is derived only for a MEDIUM: an open HIGH after round 2 needs its hard-stop reason', () => {
+  const high = render(input({ fix_rounds: 2 }), [rep([f({ severity: 'HIGH', call: undefined })])]);
+  assert.match(high.errors.join('\n'), /F1 \(HIGH\) is still open: give its reason/);
+  const medium = render(input({ fix_rounds: 2 }), [rep([f({ severity: 'MEDIUM' })])]);
+  assert.deepEqual(medium.errors, []);
+  assert.match(medium.body, /— something is off — stopped after 2 fix rounds$/m);
+});
+
+test('ship and release mode need a record for each built-in gate', () => {
+  const gates = { Tests: { result: 'PASS', verified_by: '`npm test`' }, 'Runtime verification': { result: 'PASS', verified_by: '`npm run verify`' } };
+  const res = render(input({ gates }), [rep()], { head: 'docs' });
+  assert.match(res.errors.join('\n'), /gates\["Code review \(built-in\)"\]\.result is required in ship and release mode/);
+  assert.match(res.errors.join('\n'), /gates\["Security \(built-in\)"\]\.result is required/);
 });
 
 test('reverted cleanup fix and closing-review findings get their reasons', () => {
@@ -295,6 +310,15 @@ test('CLI: writes the body and prints the summary; INVALID writes nothing', () =
     assert.equal(fs.existsSync(out), false);
     r = run(['--input', inFile]);
     assert.equal(r.code, 2);
+    // The reports are held to the same carried-forward rules as review-report.js check.
+    const first = path.join(tmp, 'first.json');
+    const later = path.join(tmp, 'later.json');
+    fs.writeFileSync(first, JSON.stringify({ schema: rr.SCHEMA, findings: [f({ severity: 'HIGH', call: undefined })] }));
+    fs.writeFileSync(later, JSON.stringify({ schema: rr.SCHEMA, kind: 're-review', findings: [f({ severity: 'LOW' })] }));
+    r = run(['--input', inFile, '--review-file', first, '--review-file', later, '--base', 'main', '--out', out]);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /report 2 \(.*later\.json\): F1: an earlier report graded it introduced HIGH/);
+    assert.equal(fs.existsSync(out), false);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
