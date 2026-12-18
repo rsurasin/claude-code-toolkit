@@ -784,14 +784,22 @@ function checkProse(markdown, options = {}) {
     }
   }
   const findings = (options.reports || []).flatMap((r) => (r && r.findings) || []).filter((f) => f.file);
-  const nonSecLocs = new Set(findings.filter((f) => !f.security).map(locationText));
-  const nonSecFiles = new Set(findings.filter((f) => !f.security).map((f) => f.file));
+  // A finding any report marked security stays one: no copy of it exempts its location.
+  const secIds = new Set(findings.filter((f) => f.security).map((f) => f.id));
+  const nonSec = findings.filter((f) => !secIds.has(f.id));
+  const nonSecLocs = new Set(nonSec.map(locationText));
+  const nonSecFiles = new Set(nonSec.map((f) => f.file));
+  const proseText = options.proseText === undefined ? markdown : options.proseText;
   const reported = new Set();
   for (const f of findings.filter((x) => x.security)) {
     const l = locationText(f);
     if (f.line && !nonSecLocs.has(l) && !reported.has(l) && mentionsLocation(markdown, l)) {
       reported.add(l);
       errors.push(`The PR body names the location of a ${f.severity} security finding (${f.id}); keep it in the ship report`);
+    }
+    if (!f.line && proseText && !nonSecFiles.has(f.file) && !reported.has(f.file) && mentionsLocation(proseText, f.file)) {
+      reported.add(f.file);
+      errors.push(`The PR body names the file of a ${f.severity} security finding (${f.id}); keep it in the ship report`);
     }
     if (options.privateText && !nonSecFiles.has(f.file) && !reported.has(f.file) && mentionsLocation(options.privateText, f.file)) {
       reported.add(f.file);

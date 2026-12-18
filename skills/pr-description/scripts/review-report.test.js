@@ -425,3 +425,33 @@ test('runState carries existing findings, dropped candidates and gaps that a re-
   assert.deepStrictEqual(st.gaps, ['semgrep not installed']);
   assert.deepStrictEqual(st.open, []);
 });
+
+test('an existing finding keeps its ID, file and security flag across the run', () => {
+  const ex = finding({ id: 'F2', status: 'existing', severity: 'CRITICAL', security: true, call: undefined, file: 'lib/legacy.js', line: 40 });
+  const r1 = report([finding({ id: 'F1', severity: 'HIGH', call: undefined }), ex]);
+  const resolvedF1 = finding({ id: 'F1', status: 'resolved', severity: 'HIGH', call: undefined, fix_commit: 'c1c1c1c' });
+  // The ID handed to a new introduced finding.
+  const reusedAsIntroduced = report([resolvedF1, finding({ id: 'F2', severity: 'LOW' })], { kind: 're-review' });
+  assert.match(carried([r1], reusedAsIntroduced), /F2: an earlier report listed it as an existing security finding \(lib\/legacy\.js\)/);
+  // Re-listed without its security flag, or at another file.
+  const flagCleared = report([resolvedF1, { ...ex, security: false }], { kind: 're-review' });
+  assert.match(carried([r1], flagCleared), /F2: .*stays existing, at that file and a security finding/);
+  const moved = report([resolvedF1, { ...ex, file: 'lib/other.js' }], { kind: 're-review' });
+  assert.match(carried([r1], moved), /F2: an earlier report listed it as an existing/);
+  // Re-listed unchanged, or left out: fine.
+  assert.strictEqual(carried([r1], report([resolvedF1, ex], { kind: 're-review' })), '');
+  assert.strictEqual(carried([r1], report([resolvedF1], { kind: 're-review' })), '');
+});
+
+test('runState keeps an existing finding a security finding once any report said so', () => {
+  const ex = finding({ id: 'F2', status: 'existing', severity: 'CRITICAL', security: true, call: undefined, file: 'lib/legacy.js', line: 40 });
+  const st = rr.runState([valid(report([ex])), valid(report([{ ...ex, security: false, severity: 'LOW' }], { kind: 're-review' }))]);
+  assert.deepStrictEqual(st.existing.map((f) => [f.id, f.severity, f.security]), [['F2', 'CRITICAL', true]]);
+});
+
+test('runState lists each steering finding once', () => {
+  const st = finding({ id: 'F1', severity: 'MEDIUM', security: true, steering: true, file: 'README.md', line: 3 });
+  const res = rr.runState([valid(report([st])), valid(report([st], { kind: 're-review' })), valid(report([st], { kind: 're-review' }))]);
+  assert.deepStrictEqual(res.steering.map((f) => f.id), ['F1']);
+});
+

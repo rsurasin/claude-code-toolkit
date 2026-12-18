@@ -374,6 +374,7 @@ function sameCommit(sha, shas) {
 function carryRecord(state, report, reverted = []) {
   const record = state.record || [];
   const seen = new Set(state.seen || []);
+  const existing = new Map(state.existing || []);
   const open = new Set(record.map((r) => r.id));
   const reportIndex = (state.reportIndex || 0) + 1;
   const entries = report.findings.filter(
@@ -383,7 +384,15 @@ function carryRecord(state, report, reverted = []) {
     report.findings.filter((f) => f.status === 'resolved' && sameCommit(f.fix_commit, reverted)).map((f) => f.id)
   );
   const byId = new Map(entries.map((f) => [f.id, f]));
-  const reused = entries.filter((f) => f.status !== 'resolved' && seen.has(f.id) && !open.has(f.id));
+  const reused = entries.filter(
+    (f) => !existing.has(f.id) && f.status !== 'resolved' && seen.has(f.id) && !open.has(f.id)
+  );
+  // An existing finding keeps its ID, file and security flag for the run:
+  // its ID is never handed to another finding.
+  const existingChanged = entries
+    .filter((f) => existing.has(f.id))
+    .map((f) => ({ f, was: existing.get(f.id) }))
+    .filter(({ f, was }) => f.status !== 'existing' || f.file !== was.file || (was.security && !f.security));
   const unmatched = record.filter((r) => {
     const f = byId.get(r.id);
     const closes = f && (f.status === 'introduced' || f.status === 'resolved');
@@ -408,8 +417,13 @@ function carryRecord(state, report, reverted = []) {
     });
   }
   for (const r of left) next.push({ ...r, revertedFix: r.revertedFix || revertedFix.has(r.id) });
-  for (const f of entries) if (f.status !== 'existing') seen.add(f.id);
-  return { record: next, seen: [...seen], reportIndex, unmatched, reused };
+  for (const f of entries) {
+    seen.add(f.id);
+    if (f.status === 'existing' && !open.has(f.id) && !existing.has(f.id)) {
+      existing.set(f.id, { file: f.file, security: f.security, severity: f.severity });
+    }
+  }
+  return { record: next, seen: [...seen], existing: [...existing], reportIndex, unmatched, reused, existingChanged };
 }
 
 /**
@@ -424,6 +438,11 @@ function checkCarriedForward(previous, report, reverted = []) {
   const res = carryRecord(state, report, reverted);
   for (const f of res.reused) {
     errors.push(`${f.id}: an earlier report used this ID and it is no longer open (it was resolved); an ID is never reused`);
+  }
+  for (const { f, was } of res.existingChanged) {
+    errors.push(
+      `${f.id}: an earlier report listed it as an existing${was.security ? ' security' : ''} finding (${was.file || 'no file'}); an existing finding stays existing, at that file${was.security ? ' and a security finding' : ''}, under its ID for the whole run, and a new finding takes a new ID`
+    );
   }
   for (const r of res.unmatched) {
     errors.push(
@@ -544,8 +563,19 @@ function runState(reports, reverted = []) {
   // A re-review lists earlier introduced findings again, but not always the
   // existing ones, dropped candidates or gaps: carry each finding by ID from
   // its latest mention, and keep every report's dropped and gaps entries.
+  // An existing finding keeps the security flag and the highest severity any
+  // report gave it.
   const latest = new Map();
-  for (const r of reports) for (const f of r.findings) latest.set(f.id, f);
+  for (const r of reports) {
+    for (const f of r.findings) {
+      const prev = latest.get(f.id);
+      latest.set(f.id, prev && prev.status === 'existing' && f.status === 'existing' ? {
+        ...f,
+        security: Boolean(prev.security || f.security),
+        severity: SEVERITY_RANK[prev.severity] > SEVERITY_RANK[f.severity] ? prev.severity : f.severity,
+      } : f);
+    }
+  }
   const union = (key) => {
     const seen = new Set();
     return reports.flatMap((r) => r[key] || []).filter((x) => {
@@ -553,7 +583,9 @@ function runState(reports, reverted = []) {
       return seen.has(k) ? false : (seen.add(k), true);
     });
   };
-  const steering = reports.flatMap((r) => r.findings.filter((f) => f.steering));
+  const steeringById = new Map();
+  for (const r of reports) for (const f of r.findings) if (f.steering) steeringById.set(f.id, f);
+  const steering = [...steeringById.values()];
   const openIds = new Set((state.record || []).map((f) => f.id));
   const carried = [...latest.values()].filter((f) => !openIds.has(f.id));
   return {

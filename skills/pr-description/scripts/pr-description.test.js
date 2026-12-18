@@ -816,6 +816,22 @@ test('checkProse: the bare file of a security finding fails only in the private 
   assert.ok(errs.some((e) => /Needs human review item names the file/.test(e)));
 });
 
+test('checkProse: a later non-security copy of a security finding exempts nothing', () => {
+  const sec = { id: 'F2', severity: 'CRITICAL', security: true, file: 'lib/legacy.js', line: '40' };
+  const copy = { ...sec, security: false };
+  const errs = checkProse('Existing: `lib/legacy.js:40` is unsafe.', { repoDir: null, reports: [secReport([sec]), secReport([copy])] });
+  assert.ok(errs.some((e) => /location of a CRITICAL security finding \(F2\)/.test(e)));
+});
+
+test('checkProse: the file of a security finding with no line fails in the prose', () => {
+  const sec = { id: 'F1', severity: 'HIGH', security: true, file: 'package.json', line: null };
+  const errs = checkProse('Bumped the vulnerable package in package.json.', { repoDir: null, reports: [secReport([sec])] });
+  assert.ok(errs.some((e) => /names the file of a HIGH security finding \(F1\)/.test(e)));
+  assert.deepEqual(checkProse('Rendered list: package.json', { repoDir: null, reports: [secReport([sec])], proseText: 'nothing here' }), []);
+  const other = { id: 'F2', severity: 'LOW', security: false, file: 'package.json', line: null };
+  assert.deepEqual(checkProse('Bumped package.json.', { repoDir: null, reports: [secReport([sec, other])] }), []);
+});
+
 test('check-pr-body CLI: prose checks with --review-file; exit 0/1/2', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-prose-'));
   try {

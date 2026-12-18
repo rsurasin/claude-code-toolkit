@@ -386,6 +386,13 @@ function summarize(data) {
  * Validate, derive, render and prose-check. Returns `{ ok, errors, body, summary }`.
  * `reports` are validated code-review/v1 reports in run order.
  */
+/** The model-written prose fields of the input, as one text to check. */
+function proseOf(input) {
+  const keys = ['summary', 'new_behavior', 'changes', 'testing', 'output', 'how_to_review', 'notes', 'risk_note', 'reversibility_note', 'release', 'reasons', 'default_reason', 'needs_human_review'];
+  const texts = (v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(texts) : []);
+  return keys.flatMap((k) => texts(input[k])).join('\n');
+}
+
 function renderPrBody(input, reports, options = {}) {
   const errors = validateInput(input);
   if (errors.length > 0) return { ok: false, errors, body: null, summary: null };
@@ -396,6 +403,7 @@ function renderPrBody(input, reports, options = {}) {
     repoDir: options.repoDir,
     reports,
     privateText: built.data.extraNhr.join('\n'),
+    proseText: proseOf(input),
   });
   if (prose.length > 0) return { ok: false, errors: prose, body, summary: null };
   return { ok: true, errors: [], body, summary: summarize(built.data) };
