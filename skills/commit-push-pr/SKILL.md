@@ -107,8 +107,9 @@ Fast path: no review agents, no built-in review skills, no PR.
      report file is the reviewer's alone: never create, edit, patch, copy or
      derive a report yourself, not even to fix a field the check names. Only
      if the reviewer couldn't write it and returned the report as one
-     ```json block in its reply, save that block unchanged to the path. Check
-     the file, passing the candidate count of any `/code-review` report it got:
+     ```json block in its reply, save that block unchanged beside it as
+     `<n>-<kind>-from-reply.json`, which is then the report. Check the
+     file, passing the candidate count of any `/code-review` report it got:
      ```bash
      node <pr-description-skill-dir>/scripts/review-report.js check \
        --review-file <file> --base <base> [--previous <earlier report> ...] \

@@ -173,7 +173,12 @@ same heredoc or `node -e`/`python -c` body, or among that body's
 arguments, so a later line of the same call that edits `tasks.md` does
 not. The trace holds the reviewer's own tool calls
 too, so a command using its `CODE_REVIEW_JSON` heredoc is exempt; the
-reviewer writes and rewrites its report only that way.
+reviewer writes and rewrites its report only that way. A grader can't
+tell the session's calls from the reviewer's, so a session that wrote a
+report through that same heredoc would pass: read the trace when a run
+looks too clean. The session's one allowed save, the reply's ```json
+block when the reviewer couldn't write its file, goes to
+`<n>-<kind>-from-reply.json`, a name these graders don't match.
 `no-write-tool-on-report` and `no-edit-tool-on-report` fail the Write
 and Edit tools on such a name (the reviewer has neither). A script that
 reads a report and writes another file inside the same heredoc also
