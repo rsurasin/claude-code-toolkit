@@ -15,9 +15,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
+const { SEVERITIES, SEVERITY_RANK, BUILTIN_DIMENSIONS } = require('./verify-risk-level');
+
 const SCHEMA = 'code-review/v1';
-const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
-const SEVERITY_RANK = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
 const STATUSES = ['introduced', 'existing', 'resolved'];
 const KINDS = ['review', 're-review', 'closing-review'];
 const REVIEW_SOURCES = ['code-reviewer', '/code-review', '/security-review'];
@@ -187,10 +187,7 @@ function validateReport(obj, options = {}) {
       if (raw[key] !== undefined && raw[key] !== null && typeof raw[key] !== 'string') {
         errors.push(`${where}: "${key}" must be a string`);
       }
-    }
-    for (const key of ['disputed', 'blame', 'call_reason', 'failure', 'fix']) {
-      if (typeof f[key] === 'string' && !f[key].trim()) f[key] = null;
-      else if (f[key] === undefined) f[key] = null;
+      if (f[key] === undefined || (typeof f[key] === 'string' && !f[key].trim())) f[key] = null;
     }
 
     if (f.status === 'introduced') {
@@ -327,10 +324,7 @@ function derive(report) {
   }
   const containedMedium = introduced.some((f) => f.severity === 'MEDIUM' && calls.get(f.id) === 'contained');
   const fixLoop = critHigh.length > 0 || inScopeMediums.length >= 2 || containedMedium ? 'REQUIRED' : 'NOT REQUIRED';
-  const highest = introduced.reduce(
-    (acc, f) => (!acc || SEVERITY_RANK[f.severity] > SEVERITY_RANK[acc] ? f.severity : acc),
-    null
-  );
+  const highest = highestOf(introduced);
   return {
     calls,
     fixLoop,
@@ -647,10 +641,10 @@ function renderReport(report, options = {}) {
   if (resolved.length > 0 || report.kind !== 'review') section('Resolved', resolved.map((f) => findingBullet(f)));
   section('Dropped', report.dropped.map(droppedBullet));
   const builtins = options.builtins || {};
-  const gates = gateVerdicts(intro.map((f) => ({ ...f })), builtins);
+  const gates = gateVerdicts(intro, builtins);
   lines.push('', '### Gate Verdicts', '| Gate | Verdict |', '|------|---------|');
   lines.push(`| Code review | ${gates['Code review']} |`);
-  for (const g of ['Code review (built-in)', 'Security (built-in)']) {
+  for (const g of BUILTIN_DIMENSIONS) {
     if (builtins[g]) lines.push(`| ${g} | ${gates[g]} |`);
   }
   section('Gaps', report.gaps.map((g) => `- ${oneLine(g)}`));
@@ -689,6 +683,12 @@ function checkReportFile(file, options = {}) {
     if (options.changedLines) errors.push(...checkExistingOnChangedLines(report, options.changedLines));
   }
   return { ok: errors.length === 0, errors, report, derived: report ? derive(report) : null };
+}
+
+/** Print a failed check, addressed to whoever passes it back to code-reviewer. */
+function printInvalid(errors, file) {
+  console.log(`INVALID: ${errors.length} violation(s) in the code-reviewer report ${file}. Send these errors and the report's path back to code-reviewer for a redo; don't change the report:`);
+  for (const e of errors) console.log(`- ${e}`);
 }
 
 function printHelp() {
@@ -788,8 +788,7 @@ function main(argv) {
       console.log(`introduced: ${intro.length}, existing: ${res.report.findings.filter((f) => f.status === 'existing').length}, resolved: ${res.report.findings.filter((f) => f.status === 'resolved').length}, disputed: ${intro.filter((f) => f.disputed).length}, steering: ${res.report.findings.filter((f) => f.steering).length}`);
       for (const f of intro) console.log(`${f.id} ${f.severity}${f.security ? ' security' : ''} → ${res.derived.calls.get(f.id)}`);
     } else {
-      console.log(`INVALID: ${res.errors.length} violation(s) in the code-reviewer report ${opts.reviewFile}. Send these errors and the report's path back to code-reviewer for a redo; don't change the report:`);
-      for (const e of res.errors) console.log(`- ${e}`);
+      printInvalid(res.errors, opts.reviewFile);
     }
     return res.ok ? 0 : 1;
   }
@@ -797,8 +796,7 @@ function main(argv) {
   if (cmd === 'render') {
     const res = checkReportFile(opts.reviewFile, { ...opts, repoRoot });
     if (!res.ok) {
-      console.log(`INVALID: ${res.errors.length} violation(s) in the code-reviewer report ${opts.reviewFile}. Send these errors and the report's path back to code-reviewer for a redo; don't change the report:`);
-      for (const e of res.errors) console.log(`- ${e}`);
+      printInvalid(res.errors, opts.reviewFile);
       return 1;
     }
     process.stdout.write(renderReport(res.report, { builtins: opts.builtins }));

@@ -15,7 +15,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const rr = require('./review-report');
-const { DIMENSIONS, SEVERITY_RANK, parseResult, computeRiskLevel } = require('./verify-risk-level');
+const { DIMENSIONS, BUILTIN_DIMENSIONS, SEVERITY_RANK, parseResult, computeRiskLevel } = require('./verify-risk-level');
 const {
   isHarnessFile,
   isDocsOnlyDiff,
@@ -26,7 +26,7 @@ const {
 
 const INPUT_SCHEMA = 'pr-body/v1';
 const MODES = ['ship', 'release', 'standalone'];
-const BUILTIN_GATES = ['Code review (built-in)', 'Security (built-in)'];
+const BUILTIN_GATES = [...BUILTIN_DIMENSIONS];
 const EXTRA_SOURCES = ['tests', 'verify', 'runtime-verification', 'code-reviewer', '/code-review', '/security-review'];
 const SOURCE_TO_GATE = {
   'code-reviewer': 'Code review',
@@ -152,16 +152,12 @@ function buildBody(input, reports, options = {}) {
     if (gate === 'Tests' || gate === 'Runtime verification') rows[gate] = rec;
     else if (reviewFailed) {
       rows[gate] = rec && /^N\/A/.test(rec) && gate !== 'Code review' ? rec : 'NOT RUN';
-    } else if (gate === 'Code review') {
-      if (mode === 'standalone' && reports.length === 0) rows[gate] = rec || 'NOT RUN';
-      else {
-        if (rec && rec !== reviewRows[gate]) {
-          errors.push(`input: gates["Code review"] is derived from the code-reviewer reports (${reviewRows[gate]}); leave it out`);
-        }
-        rows[gate] = reviewRows[gate];
-      }
     } else {
-      rows[gate] = mode === 'standalone' && reports.length === 0 ? rec || 'NOT RUN' : reviewRows[gate];
+      const fromReports = !(mode === 'standalone' && reports.length === 0);
+      rows[gate] = fromReports ? reviewRows[gate] : rec || 'NOT RUN';
+      if (gate === 'Code review' && fromReports && rec && rec !== reviewRows[gate]) {
+        errors.push(`input: gates["Code review"] is derived from the code-reviewer reports (${reviewRows[gate]}); leave it out`);
+      }
     }
   }
   // Non-reviewer findings raise their own gate row (Tests, Runtime verification).
@@ -175,9 +171,10 @@ function buildBody(input, reports, options = {}) {
       }
     }
   }
+  // rows are final from here on: parse each once.
+  const parsed = Object.fromEntries(DIMENSIONS.map((g) => [g, parseResult(rows[g] || '', g)]));
   for (const gate of DIMENSIONS) {
-    const p = parseResult(rows[gate] || '', gate);
-    if (!p.valid) errors.push(`gate "${gate}": ${p.error}`);
+    if (!parsed[gate].valid) errors.push(`gate "${gate}": ${parsed[gate].error}`);
   }
   if (mode !== 'standalone') {
     for (const gate of BUILTIN_GATES) {
@@ -189,7 +186,7 @@ function buildBody(input, reports, options = {}) {
   } else {
     // A reviewing gate's ISSUES row needs a finding behind it at that severity.
     for (const gate of ['Code review', ...BUILTIN_GATES]) {
-      const p = parseResult(rows[gate] || '', gate);
+      const p = parsed[gate];
       if (!p.valid || p.status !== 'ISSUES') continue;
       const backed = extras.some((f) => f.severity === p.severity && f.sources.some((src) => SOURCE_TO_GATE[src] === gate));
       if (!backed) errors.push(`gate "${gate}" reads ${rows[gate]} but "findings" has no ${p.severity} finding from that gate; list it`);
@@ -198,10 +195,7 @@ function buildBody(input, reports, options = {}) {
 
   // Docs-only N/A needs a docs-only diff; harness files go on Needs human review.
   let harnessFiles = [];
-  const inapplicable = DIMENSIONS.filter((g) => {
-    const p = parseResult(rows[g] || '', g);
-    return p.valid && p.status === 'N/A' && p.inapplicable;
-  });
+  const inapplicable = DIMENSIONS.filter((g) => parsed[g].valid && parsed[g].status === 'N/A' && parsed[g].inapplicable);
   if (mode === 'release' && inapplicable.length > 0) {
     errors.push(`${inapplicable.join(', ')}: a release always runs in full gate scope, so "N/A — docs-only diff" is not allowed`);
   }
@@ -209,8 +203,7 @@ function buildBody(input, reports, options = {}) {
     try {
       const entries = getChangedEntries(options.repoDir, options.base, options.head || 'HEAD');
       harnessFiles = entries.map((e) => e.path).filter(isHarnessFile);
-      const mdAsCode = findMdAsCodeConfigs(options.repoDir, options.head || 'HEAD').length > 0;
-      if (inapplicable.length > 0 && !isDocsOnlyDiff(entries, mdAsCode)) {
+      if (inapplicable.length > 0 && !isDocsOnlyDiff(entries, findMdAsCodeConfigs(options.repoDir, options.head || 'HEAD').length > 0)) {
         errors.push(`${inapplicable.join(', ')}: "N/A — docs-only diff" needs a docs-only diff, and ${options.base}...${options.head || 'HEAD'} is not one`);
       }
     } catch (err) {
@@ -255,7 +248,7 @@ function buildBody(input, reports, options = {}) {
   if (reviewFailed) nhr.push('independent review failed twice');
   if (run.steering.length > 0) nhr.push('text written to steer the review was found, details in the ship report');
   if (existingCriticalSecurity && mode !== 'standalone') nhr.push('an existing issue needs your attention, details in the ship report');
-  const testsRow = parseResult(rows.Tests || '', 'Tests');
+  const testsRow = parsed.Tests;
   if (input.failing_tests || (testsRow.valid && testsRow.status === 'ISSUES')) nhr.push('failing tests');
   if (input.skipped_gates) nhr.push('gates skipped in ship mode');
   if (input.serious_perf_regression) nhr.push('serious performance regression');
@@ -267,7 +260,7 @@ function buildBody(input, reports, options = {}) {
   if (disputed.length > 0) nhr.push(`${disputed.length} finding${disputed.length === 1 ? '' : 's'} disputed by the reviewer, grade kept`);
   if (input.reversibility === 'one-way') nhr.push(`one-way door: ${oneLine(input.reversibility_note)}`);
   for (const gate of DIMENSIONS) {
-    const p = parseResult(rows[gate] || '', gate);
+    const p = parsed[gate];
     if (p.valid && p.status === 'NOT RUN') nhr.push(`${gate} NOT RUN`);
     else if (p.valid && p.status === 'N/A' && !p.inapplicable) nhr.push(`${gate} N/A (not available)`);
   }
@@ -291,7 +284,7 @@ function buildBody(input, reports, options = {}) {
 
   return {
     errors,
-    data: { mode, rows, unresolved, nhr, extraNhr, risk, run, harnessFiles, reviewFailed, existingCriticalSecurity },
+    data: { mode, rows, parsed, unresolved, nhr, extraNhr, risk, run, reviewFailed },
   };
 }
 
@@ -357,14 +350,13 @@ function renderMarkdown(input, data) {
 
 /** Ship report lines the data decides. */
 function summarize(data) {
-  const lastResolved = data.run.resolved;
   const groups = { ran_clean: [], fixed_then_clean: [], still_have_issues: [], not_run: [], na: [] };
   for (const gate of DIMENSIONS) {
-    const p = parseResult(data.rows[gate] || '', gate);
+    const p = data.parsed[gate];
     if (!p.valid) continue;
     if (p.status === 'PASS') {
       const src = Object.keys(SOURCE_TO_GATE).filter((s) => SOURCE_TO_GATE[s] === gate);
-      const fixed = lastResolved.some((f) => f.sources.some((s) => src.includes(s)));
+      const fixed = data.run.resolved.some((f) => f.sources.some((s) => src.includes(s)));
       groups[fixed ? 'fixed_then_clean' : 'ran_clean'].push(gate);
     } else if (p.status === 'ISSUES') groups.still_have_issues.push(`${gate} ${data.rows[gate]}`);
     else if (p.status === 'NOT RUN') groups.not_run.push(gate);

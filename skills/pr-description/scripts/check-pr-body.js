@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { loadReport, locationText } = require('./review-report');
 
 const SECRET_KEY_RE = /(TOKEN|KEY|SECRET|PASS|AUTH|DSN)/i;
 
@@ -730,12 +731,8 @@ function scanForSecrets(markdown, repoDir) {
  * with or without a leading `./`.
  */
 function mentionsLocation(text, loc) {
-  const escaped = loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = escapeRegex(loc);
   return new RegExp(`(?<![A-Za-z0-9_./-])(?:\\./)?${escaped}(?![0-9A-Za-z_/-]|\\.[0-9A-Za-z_])`).test(text);
-}
-
-function getChangedFiles(repoDir, baseBranch, headRef = 'HEAD') {
-  return getChangedEntries(repoDir, baseBranch, headRef).map((e) => e.path);
 }
 
 /**
@@ -766,13 +763,6 @@ function getChangedEntries(repoDir, baseBranch, headRef = 'HEAD') {
   return parseRawDiff(out);
 }
 
-/**
- * Get changed harness files from git diff <base>...<head>.
- */
-function getChangedHarnessFiles(repoDir, baseBranch, headRef = 'HEAD') {
-  return getChangedFiles(repoDir, baseBranch, headRef).filter(isHarnessFile);
-}
-
 
 /**
  * The checks on model-written prose, the only text in a PR body the model
@@ -794,12 +784,11 @@ function checkProse(markdown, options = {}) {
     }
   }
   const findings = (options.reports || []).flatMap((r) => (r && r.findings) || []).filter((f) => f.file);
-  const loc = (f) => (f.line ? `${f.file}:${f.line}` : f.file);
-  const nonSecLocs = new Set(findings.filter((f) => !f.security).map(loc));
+  const nonSecLocs = new Set(findings.filter((f) => !f.security).map(locationText));
   const nonSecFiles = new Set(findings.filter((f) => !f.security).map((f) => f.file));
   const reported = new Set();
   for (const f of findings.filter((x) => x.security)) {
-    const l = loc(f);
+    const l = locationText(f);
     if (f.line && !nonSecLocs.has(l) && !reported.has(l) && mentionsLocation(markdown, l)) {
       reported.add(l);
       errors.push(`The PR body names the location of a ${f.severity} security finding (${f.id}); keep it in the ship report`);
@@ -853,7 +842,6 @@ function main(argv) {
     console.error(`Error: ${err.message}`);
     return 2;
   }
-  const { loadReport } = require('./review-report');
   const errors = [];
   const reports = [];
   for (const f of opts.reviewFiles) {
@@ -902,7 +890,6 @@ module.exports = {
   scanForSecrets,
   mentionsLocation,
   getChangedEntries,
-  getChangedHarnessFiles,
   checkProse,
   main,
 };
