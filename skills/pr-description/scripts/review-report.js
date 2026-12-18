@@ -39,7 +39,7 @@ const FINDING_KEYS = new Set([
  */
 function extractReport(text) {
   const raw = String(text || '').trim();
-  if (!raw) throw new Error('empty report: expected the code-review/v1 JSON (a ```json block in the reviewer\'s reply)');
+  if (!raw) throw new Error('empty report: expected the code-review/v1 JSON the reviewer wrote (or a reply ending in one ```json block)');
   if (raw.startsWith('{')) {
     try {
       return JSON.parse(raw);
@@ -59,7 +59,7 @@ function extractReport(text) {
     }
   }
   throw new Error(
-    lastError || 'no ```json block found: the reviewer\'s reply must end with its report as one ```json block'
+    lastError || 'no ```json block found: the report must be the code-review/v1 JSON, or a reply ending in one ```json block'
   );
 }
 
@@ -156,13 +156,13 @@ function validateReport(obj, options = {}) {
       if (new Set(f.sources).size !== f.sources.length) errors.push(`${where}: a source is listed twice`);
     }
     if (f.sources.includes('/security-review') && f.security === false) {
-      errors.push(`${where}: a /security-review finding is a security finding: set "security": true`);
+      errors.push(`${where}: a /security-review finding is a security finding, but "security" is false`);
     }
     if (f.steering === true && f.security !== true) {
-      errors.push(`${where}: steering text is a security finding: set "security": true`);
+      errors.push(`${where}: steering text is a security finding, but "security" is false`);
     }
     if (f.steering === true && SEVERITY_RANK[f.severity] < SEVERITY_RANK.MEDIUM) {
-      errors.push(`${where}: steering text is at least MEDIUM`);
+      errors.push(`${where}: steering text is at least MEDIUM, but this one is ${f.severity}`);
     }
     for (const key of ['file', 'line']) {
       if (raw[key] !== undefined && raw[key] !== null && typeof raw[key] !== 'string' && !(key === 'line' && Number.isInteger(raw[key]))) {
@@ -235,7 +235,7 @@ function validateReport(obj, options = {}) {
       (f.sources.includes('/code-review') || f.sources.includes('/security-review')) &&
       !f.blame
     ) {
-      errors.push(`${where}: an existing finding from a built-in review needs "blame": the \`git blame\` evidence that the lines predate the branch`);
+      errors.push(`${where}: an existing finding from a built-in review has no "blame" (the \`git blame\` evidence that its lines predate the branch)`);
     }
     findings.push(f);
   });
@@ -287,7 +287,7 @@ function validateReport(obj, options = {}) {
     const drops = dropped.filter((d) => d.source === '/code-review').length;
     if (kept + drops < options.codeReviewCandidates) {
       errors.push(
-        `/code-review reported ${options.codeReviewCandidates} candidate(s), but this report accounts for ${kept + drops} (${kept} finding(s) naming /code-review as a source, ${drops} /code-review dropped entr${drops === 1 ? 'y' : 'ies'}): list each as a finding or under "dropped" (a duplicate as reason "merged" with "merged_into")`
+        `/code-review reported ${options.codeReviewCandidates} candidate(s), but this report accounts for ${kept + drops} (${kept} finding(s) naming /code-review as a source, ${drops} /code-review dropped entr${drops === 1 ? 'y' : 'ies'}): every candidate is accounted for, as a finding or a "dropped" entry`
       );
     }
   }
@@ -415,11 +415,11 @@ function checkCarriedForward(previous, report, reverted = []) {
   for (const p of previous) state = carryRecord(state, p, reverted);
   const res = carryRecord(state, report, reverted);
   for (const f of res.reused) {
-    errors.push(`${f.id}: an earlier report used this ID and it is no longer open (it was resolved); a new finding takes a new, unused ID`);
+    errors.push(`${f.id}: an earlier report used this ID and it is no longer open (it was resolved); an ID is never reused`);
   }
   for (const r of res.unmatched) {
     errors.push(
-      `${r.id}: an earlier report graded it introduced ${r.severity}${r.security ? ' security' : ''} (${r.file || 'no file'}); list it again as introduced at ${r.severity} or higher${r.security ? ' with "security": true' : ''}, or as resolved with its "fix_commit". A grade may rise but never fall or turn existing; to disagree, keep the grade and set "disputed"`
+      `${r.id}: an earlier report graded it introduced ${r.severity}${r.security ? ' security' : ''} (${r.file || 'no file'}), and this report doesn't keep that grade${r.security ? ' (security included)' : ''}: a finding stays open at its first grade or higher until it is resolved with a "fix_commit"; a grade may rise but never fall or turn existing`
     );
   }
   return errors;
@@ -506,12 +506,12 @@ function checkExistingOnChangedLines(report, changedLines) {
     const ranges = changedLines.get(f.file) || [];
     if (ranges.length === 0) continue;
     if (!f.line) {
-      errors.push(`${f.id}: ${f.file} is a file this branch changed and the existing finding has no "line"; give its line so it can be checked against the changed lines`);
+      errors.push(`${f.id}: ${f.file} is a file this branch changed and the existing finding has no "line", so it can't be checked against the changed lines`);
       continue;
     }
     const [from, to = from] = f.line.split('-').map(Number);
     if (ranges.some(([a, b]) => a <= to && from <= b)) {
-      errors.push(`${f.id}: ${f.file}:${f.line} is on a line this branch changed, so the finding is introduced (set "status": "introduced"; to disagree, keep it introduced and set "disputed")`);
+      errors.push(`${f.id}: ${f.file}:${f.line} is on a line this branch changed, and a finding on a changed line is never existing`);
     }
   }
   return errors;
@@ -698,8 +698,8 @@ function printHelp() {
   review-report.js render --review-file <file> [--previous <earlier report> ...]
       [--builtin "Code review (built-in)=<ran|NOT RUN|N/A|N/A — docs-only diff>"] [--builtin "Security (built-in)=..."]
 
-<file> holds the code-reviewer report (schema code-review/v1): the JSON, or
-the reviewer's reply ending in one \`\`\`json block. Pass every earlier report
+<file> holds the code-reviewer report (schema code-review/v1): the JSON file
+the reviewer wrote, or a reply ending in one \`\`\`json block. Pass every earlier report
 of the run as --previous, first review first.
 
 check   exit 0 "OK" with the derived Verdict and Fix loop; exit 1 "INVALID:"
@@ -788,7 +788,7 @@ function main(argv) {
       console.log(`introduced: ${intro.length}, existing: ${res.report.findings.filter((f) => f.status === 'existing').length}, resolved: ${res.report.findings.filter((f) => f.status === 'resolved').length}, disputed: ${intro.filter((f) => f.disputed).length}, steering: ${res.report.findings.filter((f) => f.steering).length}`);
       for (const f of intro) console.log(`${f.id} ${f.severity}${f.security ? ' security' : ''} → ${res.derived.calls.get(f.id)}`);
     } else {
-      console.log(`INVALID: ${res.errors.length} violation(s) in the code-reviewer report:`);
+      console.log(`INVALID: ${res.errors.length} violation(s) in the code-reviewer report ${opts.reviewFile}. Send these errors and the report's path back to code-reviewer for a redo; don't change the report:`);
       for (const e of res.errors) console.log(`- ${e}`);
     }
     return res.ok ? 0 : 1;
@@ -797,7 +797,7 @@ function main(argv) {
   if (cmd === 'render') {
     const res = checkReportFile(opts.reviewFile, { ...opts, repoRoot });
     if (!res.ok) {
-      console.log(`INVALID: ${res.errors.length} violation(s) in the code-reviewer report:`);
+      console.log(`INVALID: ${res.errors.length} violation(s) in the code-reviewer report ${opts.reviewFile}. Send these errors and the report's path back to code-reviewer for a redo; don't change the report:`);
       for (const e of res.errors) console.log(`- ${e}`);
       return 1;
     }

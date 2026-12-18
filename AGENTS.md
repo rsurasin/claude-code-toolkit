@@ -56,12 +56,16 @@ When renaming or changing a component, grep its name across `skills/`,
   `render-pr-body.js`, `check-pr-body.js`, `verify-risk-level.js`,
   `ship-context.js`, `dev-tasks.js`, `check-repo.js`).
 - **The model supplies data, scripts render the text.** `code-reviewer`
-  returns JSON in ship and release mode and `pr-description` takes an input
-  JSON; scripts derive the Verdict, Fix loop, must-fix calls, risk level and
+  writes its JSON report in ship and release mode to a path ship mode gives
+  it, and `pr-description` takes an input JSON; scripts derive the Verdict, Fix loop, must-fix calls, risk level and
   Needs human review items and render the report and PR body. Parsing
   model-written markdown with regexes rejected correct reviews over
   formatting, and fixing one parsing rule kept opening another (#43). Keep
-  the rules in `review-report.js`, in one copy.
+  the rules in `review-report.js`, in one copy. The orchestrating session
+  never writes a report: given the reviewer's reply to save, sessions in
+  the #43 evals patched rejected reports by script and built closing
+  reviews from earlier ones, so the reviewer writes its own file (its only
+  write) and the session only checks it.
 - **No generic test/verify agents.** Consuming repos define their own
   `.claude/` qa/verify skills or documented test commands; missing ones record
   `NOT RUN` and raise PR risk.

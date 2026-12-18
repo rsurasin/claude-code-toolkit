@@ -92,18 +92,22 @@ Fast path: no review agents, no built-in review skills, no PR.
      `origin/HEAD`, not `<base>` (tell `code-reviewer` when they differ); if
      `origin/HEAD` is unset, run `git remote set-head origin --auto` and retry once.
    - **`code-reviewer` agent** (always runs, fresh context, unattended &
-     read-only): pass `<base>...HEAD`, `diff-info`'s `gate_scope`, scope
-     (issue snapshot, `plan.md`, `tasks.md`, pre-cutoff `context.md`
-     Decisions, user request), and any raw `/code-review` + `/security-review`
-     reports verbatim (no author commentary), naming each built-in recorded
-     `NOT RUN` or `N/A` and why.
+     read-only but for its report): pass `<base>...HEAD`, `diff-info`'s
+     `gate_scope`, scope (issue snapshot, `plan.md`, `tasks.md`, pre-cutoff
+     `context.md` Decisions, user request), any raw `/code-review` +
+     `/security-review` reports verbatim (no author commentary), naming each
+     built-in recorded `NOT RUN` or `N/A` and why, and a new absolute report
+     path: `reviews/<n>-<kind>.json` in the active dev-tasks folder
+     (`1-review.json`, `2-re-review.json`, …; with no task folder, a new file
+     outside the repo).
      It reviews correctness, security + installed scanners, perf, docs/harness
      factual drift, verifies `/code-review` candidates, merges duplicates, and
-     ends its reply with its graded findings as one ```json block
-     (`code-review/v1`). Save that JSON as `reviews/<n>-<kind>.json` in the
-     active dev-tasks folder (`1-review.json`, `2-re-review.json`, …; with
-     no task folder, a file outside the repo) and check it, passing the
-     candidate count of any `/code-review` report it got:
+     writes its graded findings (`code-review/v1`) to that path itself. The
+     report file is the reviewer's alone: never create, edit, patch, copy or
+     derive a report yourself, not even to fix a field the check names. Only
+     if the reviewer couldn't write it and returned the report as one
+     ```json block in its reply, save that block unchanged to the path. Check
+     the file, passing the candidate count of any `/code-review` report it got:
      ```bash
      node <pr-description-skill-dir>/scripts/review-report.js check \
        --review-file <file> --base <base> [--previous <earlier report> ...] \
@@ -116,10 +120,11 @@ Fast path: no review agents, no built-in review skills, no PR.
      existing finding is on no changed line and that a built-in's existing
      finding carries its `git blame` evidence, but not that a new path to
      unchanged vulnerable lines is absent: that rests on the evidence).
-     If the reply has no valid JSON, or either check fails, dispatch it once
-     more with the same inputs plus its report and the script's errors
-     verbatim (never edit its JSON yourself). The redo replaces the failed
-     report, which is never passed as `--previous` or `--review-file`. A
+     If the report file is missing or holds no valid JSON, or either check
+     fails, dispatch it once more with the same inputs plus the failed
+     report's path, the script's errors verbatim and a new path
+     (`<n>-<kind>-redo.json`). The redo replaces the failed report, which is
+     never passed as `--previous` or `--review-file`. A
      second failure is a hard stop — record
      every applicable reviewing gate (`Code review`, `Code review (built-in)`,
      `Security (built-in)`) as `NOT RUN` (unless already `N/A` / `N/A —

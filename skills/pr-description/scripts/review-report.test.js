@@ -130,7 +130,7 @@ test('fields that belong to one status are rejected on another', () => {
 
 test('an existing finding from a built-in needs its blame evidence', () => {
   const ex = finding({ status: 'existing', call: undefined, sources: ['/code-review'] });
-  assert.match(errorsOf(report([ex])), /needs "blame"/);
+  assert.match(errorsOf(report([ex])), /has no "blame"/);
   valid(report([{ ...ex, blame: 'lines 3-5 from 1a2b3c4 (2025-01-02), before the branch' }]));
   valid(report([{ ...ex, sources: ['code-reviewer'] }]));
 });
@@ -208,7 +208,7 @@ test('the first grade holds: same or higher passes, lower or existing fails, sec
   ], { kind: 're-review' });
   assert.match(carried([firstHigh], existing), /F2: .*never fall or turn existing/);
   const lostSecurity = report([finding({ id: 'F1', severity: 'HIGH', call: undefined }), finding({ id: 'F2', severity: 'MEDIUM' })]);
-  assert.match(carried([firstHigh], lostSecurity), /F1: .*"security": true/);
+  assert.match(carried([firstHigh], lostSecurity), /F1: .*security included/);
   const dropped = report([finding({ id: 'F2', severity: 'MEDIUM' })]);
   assert.match(carried([firstHigh], dropped), /F1: /);
 });
@@ -364,7 +364,8 @@ test('CLI check: OK with derived values, INVALID with every violation, --base re
   fs.writeFileSync(bad, JSON.stringify(report([finding({ status: 'existing', line: 2 })])));
   r = run(dir, ['check', '--review-file', bad, '--base', 'main']);
   assert.strictEqual(r.code, 1);
-  assert.match(r.out, /INVALID: 2 violation/);
+  assert.match(r.out, /INVALID: 2 violation\(s\) in the code-reviewer report .*bad\.json\. Send these errors and the report.s path back to code-reviewer for a redo; don.t change the report:/);
+  assert.doesNotMatch(r.out, /set "status"|set "security"/);
   assert.match(r.out, /"call" goes only on an introduced finding/);
   assert.match(r.out, /lib\/a\.js:2 is on a line this branch changed/);
 

@@ -49,7 +49,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > `code-reviewer` agent (which runs installed security/lint scanners, audits
 > bugs/perf/docs/harness drift, verifies `/code-review` candidates, merges
 > duplicates, and grades severities + `introduced`/`existing` tags in one pass).
-> It hands ship mode its findings as JSON (`code-review/v1`), which
+> It writes its findings to a JSON report file (`code-review/v1`), which
 > `review-report.js` checks and renders, so a correct review is never sent
 > back over formatting.
 > A missing built-in skill is recorded `N/A` (missing-tool gap, keeping risk
@@ -531,9 +531,9 @@ This plugin is built on three principles observed across staff-level engineers:
   reports any other one. [Setting Up a Project](#setting-up-a-project) has the
   full setup.
 - **Review reports and PR bodies are data.** In ship and release mode
-  `code-reviewer` returns its findings as JSON (`code-review/v1`) instead
-  of a markdown report; ship mode saves each one in the task folder and
-  checks it with `review-report.js check`, which also derives the Verdict,
+  `code-reviewer` writes its findings as JSON (`code-review/v1`) instead
+  of a markdown report, to a file in the task folder that ship mode names
+  and never edits, and ship mode checks it with `review-report.js check`, which also derives the Verdict,
   the Fix loop and every must-fix call. `pr-description` takes an input JSON
   of prose and gate results, and `render-pr-body.js` renders the whole PR
   body from it and the reports. `ship-context.js review-check` is gone, and

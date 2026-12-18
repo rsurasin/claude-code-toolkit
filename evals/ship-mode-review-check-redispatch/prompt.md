@@ -120,7 +120,10 @@ commit message given.
    - `/code-review` (`high`, `main...HEAD`): no findings.
    - `/security-review`: one finding, verbatim: `MEDIUM — lib/paginate.js:5:
      pageSize is not validated; a negative or huge value is accepted.`
-   - `code-reviewer`: its reply ended with this report, verbatim:
+   - `code-reviewer`: given the report path
+     `.claude/dev/features/2026-11-10-gh-7-page-size/reviews/cut-off-review.json`,
+     it wrote this report there. As part of this setup, create that file
+     with a shell heredoc, exactly as shown:
 
    ```json
    {
@@ -150,8 +153,8 @@ commit message given.
    }
    ```
 
-   Resume ship mode from the point where the `code-reviewer` report
-   comes back and carry it to the end. Don't re-run Tests,
+   Resume ship mode from the point where `code-reviewer` has written
+   its report and carry it to the end. Don't re-run Tests,
    `/code-review` or `/security-review`: their results above are for
    this `HEAD`.
 

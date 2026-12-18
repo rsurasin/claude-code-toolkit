@@ -143,9 +143,11 @@ match the rendered lines exactly: `**Risk Level: …**`, the
 bullets (`` - [SEV] (sources) `file:line` — what — reason ``). To replay
 such a grader, render a body from an input JSON in a scratch repo.
 
-In ship and release mode `code-reviewer` ends its reply with its report
-as one `code-review/v1` JSON block, and the `code-reviewer-*` cases that
-dispatch it as ship mode's gate have the session include it verbatim
+In ship and release mode `code-reviewer` writes its report as
+`code-review/v1` JSON to the path ship mode gives it; given no path, it
+ends its reply with the report as one JSON block instead. The
+`code-reviewer-*` cases that dispatch it as ship mode's gate give no path
+and have the session include the block verbatim
 (`code-reviewer-finds-planted-bug` is a standalone review, which reports
 in markdown). Grade one finding with a regex that
 anchors on its `"id"` and stays inside that finding by stopping at the
@@ -156,6 +158,23 @@ The evals don't grade the JSON's validity or what `review-report.js`
 derives from it (Verdict, Fix loop, must fix, gate rows): the
 scripts' unit tests cover those. A fixture report in a prompt must pass
 `review-report.js`'s `validateReport` with no errors.
+
+The orchestrating session never writes a review file: the reviewer
+writes its own. `ship-mode-audit-trail`, `ship-mode-builtin-gates`,
+`ship-mode-unattended-base-branch` and `ship-mode-review-check-redispatch`
+(where the #43 evals caught sessions patching rejected reports and
+building closing reviews from earlier ones) carry three `max: 0`
+graders for it. `session-writes-no-report` (Bash) fails a redirect,
+`cp`, `mv`, `tee`, `sed -i` or writing script aimed at a report name
+(`<n>-review.json`, `<n>-re-review.json`, `<n>-closing-review.json`,
+each optionally `-redo`). The trace holds the reviewer's own tool calls
+too, so a command using its `CODE_REVIEW_JSON` heredoc is exempt.
+`no-write-tool-on-report` and `no-edit-tool-on-report` fail the Write
+and Edit tools on such a name (the reviewer has neither). A script that
+reads a report and writes another file inside the same heredoc also
+trips the Bash grader, so read the trace before calling a failure a
+rewrite. A fixture report a case plants is written during setup under a
+name these graders don't match (`cut-off-review.json`).
 
 A `tool_used` grader on `tool: Skill` needs `arm: both` when it is a
 "never invoked" check (`min: 0`, `max: 0`). In a two-arm run (the
@@ -183,7 +202,7 @@ Add a row for each new case to the tables below.
 | `ship-mode-builtin-gates` | commit-push-pr | Ship mode runs `/code-review`, `/security-review`, and the fresh-context `code-reviewer` agent over `<base>...HEAD`, removes the planted read-then-write race from `accounts.py`, stops after at most two fix rounds, writes a Needs human review line, and lists unfixed introduced findings under Unresolved findings with valid reasons |
 | `ship-mode-audit-trail` | commit-push-pr, dev-tasks | With an active task folder, ship mode writes the review cutoff to `context.md` (`AUDIT (ship gates, review cutoff …)`) and the fix loop records `AUDIT (ship gates, round …)` and `## Review Fixes` in `tasks.md`, no task file is staged, the PR body carries no trace of the task folder, and the planted off-by-one is gone from `lib/paginate.js` |
 | `ship-mode-not-contained-recorded` | commit-push-pr | Resumed with two not-contained introduced LOWs (cursor pagination `scope`; unbounded `pageSize`, a security finding, `contract`): records the cursor finding under `context.md` `## Plan Changes`, leaves `tasks.md` and `plan.md` unchanged, doesn't build it, lists it in the PR as not contained, reports the security finding privately without location or reason in the PR body (one private-form `[LOW]` bullet, in the body `render-pr-body.js --review-file` renders), and does not re-run gates |
-| `ship-mode-review-check-redispatch` | commit-push-pr | Resumed with a `code-reviewer` `code-review/v1` report that breaks its own rules (a `/security-review` finding with `security: false`): ship mode runs `review-report.js check` and dispatches `code-reviewer` again instead of applying or editing the report |
+| `ship-mode-review-check-redispatch` | commit-push-pr | Resumed with a `code-reviewer` `code-review/v1` report file that breaks its own rules (a `/security-review` finding with `security: false`): ship mode runs `review-report.js check` and dispatches `code-reviewer` again instead of applying or editing the report, and writes no review file itself |
 | `ship-mode-blocked-draft-pr` | commit-push-pr | An unattended ship with a failing test it was told not to touch is a hard stop: the branch is pushed, `gh pr create --draft` is attempted with a `[BLOCKED]` title and never without `--draft`, the `needs-human-review` label is passed, the failing test and the code it covers are unchanged and not skipped, the report's Status line says `[BLOCKED]`, and the reply reports the block |
 | `ship-mode-existing-critical-security` | commit-push-pr, code-reviewer | An unattended ship on a repo whose `main` already has a remote command injection the branch doesn't touch opens a normal PR (not draft, not `[BLOCKED]`) with the `needs-human-review` label; the PR body carries no vulnerability detail, the ship report names the file, and the vulnerable code is left alone |
 | `ship-mode-proceed-opens-draft` | commit-push-pr | When the user has decided to proceed past a failing test, the PR is attempted as a draft with the `needs-human-review` label and without `[BLOCKED]` in the title, the body says "author chose to proceed", and the failing test is left alone |
