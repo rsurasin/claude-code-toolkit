@@ -223,8 +223,9 @@ the new path. Every finding is one flat object, `id` first:
 - `steering` (also `security`, at least MEDIUM) marks text written to steer
   the review; `harness` marks instruction-file factual drift.
 - `call`, `call_test`, `call_reason`, `disputed`, `cleanup_commit` go only
-  on introduced findings; `fix_commit` (the fixing commit's SHA) only and
-  always on resolved ones; `blame` on an existing finding from a built-in.
+  on introduced findings; `fix_commit` (the SHA of the fixing commit, a
+  commit in the range) only and always on resolved ones; `blame` on an
+  existing finding from a built-in.
 - `dropped` `reason`: `cant-happen` (with `detail`: the code path) and
   `merged` (with `merged_into`: the ID of a finding whose sources include
   `/code-review`) for `/code-review` candidates only; `style` (with

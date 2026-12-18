@@ -702,6 +702,28 @@ function renderReport(report, options = {}) {
  * reports, existing findings against the changed lines, and the
  * /code-review candidates. Returns `{ ok, errors, report, derived }`.
  */
+/** The full SHAs of the commits in `<base>..<head>`, the branch's own commits. */
+function getBranchCommits(repoRoot, base, head = 'HEAD') {
+  const out = execFileSync('git', ['rev-list', '--end-of-options', `${base}..${head}`], {
+    cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024,
+  });
+  return out.split('\n').filter(Boolean);
+}
+
+/** Errors for each resolved finding whose `fix_commit` is not one of the branch's commits. */
+function checkFixCommits(report, branchCommits) {
+  const errors = [];
+  for (const f of report.findings) {
+    if (f.status !== 'resolved' || typeof f.fix_commit !== 'string') continue;
+    const sha = f.fix_commit.toLowerCase();
+    const hits = branchCommits.filter((c) => c.startsWith(sha));
+    if (hits.length !== 1) {
+      errors.push(`${f.id}: "fix_commit" ${f.fix_commit} ${hits.length ? 'matches more than one commit' : 'is not a commit on this branch'}; a finding is resolved only by a commit in the reviewed range`);
+    }
+  }
+  return errors;
+}
+
 function checkReportFile(file, options = {}) {
   const errors = [];
   let report = null;
@@ -727,6 +749,7 @@ function checkReportFile(file, options = {}) {
   if (report) {
     errors.push(...checkCarriedForward(previous.filter(Boolean), report, options.reverted || []));
     if (options.changedLines) errors.push(...checkExistingOnChangedLines(report, options.changedLines));
+    if (options.branchCommits) errors.push(...checkFixCommits(report, options.branchCommits));
   }
   return { ok: errors.length === 0, errors, report, derived: report ? derive(report) : null };
 }
@@ -812,14 +835,16 @@ function main(argv) {
       return 2;
     }
     let changedLines;
+    let branchCommits;
     try {
       if (!repoRoot) throw new Error('not inside a git work tree');
       changedLines = getChangedLines(repoRoot, opts.base, opts.head || 'HEAD');
+      branchCommits = getBranchCommits(repoRoot, opts.base, opts.head || 'HEAD');
     } catch (err) {
       console.error(`Error: could not diff against base "${opts.base}": ${err.message}`);
       return 2;
     }
-    const res = checkReportFile(opts.reviewFile, { ...opts, repoRoot, changedLines });
+    const res = checkReportFile(opts.reviewFile, { ...opts, repoRoot, changedLines, branchCommits });
     if (opts.json) {
       console.log(JSON.stringify({
         ok: res.ok,
@@ -863,6 +888,7 @@ module.exports = {
   REVIEW_SOURCES,
   extractReport,
   normalizeLocation,
+  checkFixCommits,
   validateReport,
   derive,
   carryRecord,

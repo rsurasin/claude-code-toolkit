@@ -455,3 +455,28 @@ test('runState lists each steering finding once', () => {
   assert.deepStrictEqual(res.steering.map((f) => f.id), ['F1']);
 });
 
+test('a resolved finding\'s fix_commit must be one of the branch\'s commits', () => {
+  const rep = valid(report([finding({ id: 'F1', status: 'resolved', severity: 'HIGH', call: undefined, fix_commit: 'deadbee' })], { kind: 're-review' }));
+  const commits = ['c1c1c1c0000000000000000000000000000000aa', 'deadbeef00000000000000000000000000000000'];
+  assert.deepStrictEqual(rr.checkFixCommits(rep, commits), []);
+  assert.match(rr.checkFixCommits(rep, commits.slice(0, 1)).join('\n'), /F1: "fix_commit" deadbee is not a commit on this branch/);
+  assert.match(rr.checkFixCommits(rep, [...commits, 'deadbee1' + '0'.repeat(32)]).join('\n'), /matches more than one commit/);
+});
+
+test('CLI check: a fix_commit outside the branch fails', () => {
+  const dir = scratchRepo();
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+  const first = path.join(dir, 'first.json');
+  fs.writeFileSync(first, JSON.stringify(report([finding({ id: 'F1', severity: 'HIGH', call: undefined, file: 'lib/new.js', line: 1 })])));
+  const resolved = (sha) => report([finding({ id: 'F1', status: 'resolved', severity: 'HIGH', call: undefined, file: 'lib/new.js', line: 1, fix_commit: sha })], { kind: 're-review' });
+  const later = path.join(dir, 'later.json');
+  fs.writeFileSync(later, JSON.stringify(resolved(head.slice(0, 7))));
+  let r = run(dir, ['check', '--review-file', later, '--previous', first, '--base', 'main']);
+  assert.strictEqual(r.code, 0, r.out);
+  fs.writeFileSync(later, JSON.stringify(resolved('0000000')));
+  r = run(dir, ['check', '--review-file', later, '--previous', first, '--base', 'main']);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /F1: "fix_commit" 0000000 is not a commit on this branch/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
