@@ -402,6 +402,10 @@ for it.
 
 ```
 claude-code-toolkit/
+├── .claude/
+│   ├── settings.json                # This repo's Stop hook and deny rules for agent sessions
+│   └── hooks/
+│       └── on-stop.js               # Stop hook: runs the verify command, sends Claude back on failure (3 tries)
 ├── .claude-plugin/
 │   ├── plugin.json                  # Plugin manifest
 │   └── marketplace.json             # Distribution catalog
@@ -443,7 +447,8 @@ claude-code-toolkit/
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)
 ├── scripts/
 │   ├── check-repo.js                # Repo consistency checker (manifests, frontmatter, evals, README, Severity Scale)
-│   └── check-repo.test.js           # Unit tests for check-repo.js
+│   ├── check-repo.test.js           # Unit tests for check-repo.js
+│   └── stop-hook.test.js            # Unit tests for .claude/hooks/on-stop.js
 ├── .gitignore
 ├── AGENTS.md                        # Guidance for coding agents working on this repo (Claude Code 2.1.277+ reads it when no CLAUDE.md exists)
 └── README.md

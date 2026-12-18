@@ -13,6 +13,11 @@ deterministic validation. There is no build step; verify changes with:
 node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'
 ```
 
+In Claude Code, a `Stop` hook (`.claude/settings.json` → `.claude/hooks/on-stop.js`)
+runs this command each time Claude ends a turn and sends Claude back on a
+failure, at most 3 times per session. Deny rules keep agents from editing the
+hook and the settings files.
+
 ## Structure
 
 - `agents/*.md` (2) — `code-reviewer` (single-pass fresh-context PR/branch
