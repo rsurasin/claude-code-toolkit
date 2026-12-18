@@ -365,3 +365,21 @@ test('a /security-review finding in findings renders private, so its text is not
   assert.doesNotMatch(res.body, /deps\/lock\.json/);
 });
 
+test('the location check reads the rendered body: printed reasons count, private ones and generated harness items do not', () => {
+  const sec = f({ id: 'F2', status: 'existing', severity: 'HIGH', security: true, call: undefined, file: 'deps/lock.json', line: null, what: 'vulnerable dependency' });
+  // A test finding's reason is printed, so naming the file there fails.
+  const findings = [{ severity: 'LOW', sources: ['tests'], what: 'flaky test', location: 'test/a.test.js', reason: 'not attempted: run stopped at the deps/lock.json install' }];
+  assert.match(render(input({ findings }), [rep([sec])]).errors.join('\n'), /names the file of a HIGH security finding \(F2\)/);
+  // A security finding's reason renders in the private form, so naming the file there is fine.
+  const open = f({ id: 'F3', severity: 'HIGH', security: true, call: undefined, file: 'deps/lock.json', line: null, what: 'pin is unsafe' });
+  const res = render(input({ reasons: { F3: 'not contained: scope — the deps/lock.json pin waits on upstream' } }), [rep([open])]);
+  assert.deepEqual(res.errors, []);
+  assert.doesNotMatch(res.body, /deps\/lock\.json/);
+  // The branch changes AGENTS.md: its generated "changed harness file" item doesn't trip the check.
+  const harness = f({ id: 'F2', status: 'existing', severity: 'HIGH', security: true, call: undefined, file: 'AGENTS.md', line: null, what: 'unsafe instruction' });
+  const h = render(input(), [rep([harness])]);
+  assert.deepEqual(h.errors, []);
+  assert.match(h.body, /changed harness file `AGENTS\.md`/);
+  assert.match(render(input({ notes: ['See AGENTS.md.'] }), [rep([harness])]).errors.join('\n'), /names the file of a HIGH security finding \(F2\)/);
+});
+

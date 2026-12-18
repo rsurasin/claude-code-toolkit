@@ -272,7 +272,9 @@ function buildBody(input, reports, options = {}) {
     else if (p.valid && p.status === 'N/A' && !p.inapplicable) nhr.push(`${gate} N/A (not available)`);
   }
   const fixLoopHarness = new Set(input.fix_loop_harness_files || []);
-  for (const h of harnessFiles) nhr.push(`changed harness file \`${h}\`${fixLoopHarness.has(h) ? ' (fix loop)' : ''}`);
+  // Generated from the diff: a changed file is public there, and the item doesn't tie it to a finding.
+  const harnessItems = harnessFiles.map((h) => `changed harness file \`${h}\`${fixLoopHarness.has(h) ? ' (fix loop)' : ''}`);
+  nhr.push(...harnessItems);
   const extraNhr = (input.needs_human_review || []).map(oneLine);
   nhr.push(...extraNhr);
 
@@ -291,7 +293,7 @@ function buildBody(input, reports, options = {}) {
 
   return {
     errors,
-    data: { mode, rows, parsed, unresolved, nhr, extraNhr, risk, run, reviewFailed },
+    data: { mode, rows, parsed, unresolved, nhr, extraNhr, harnessItems, risk, run, reviewFailed },
   };
 }
 
@@ -389,18 +391,6 @@ function summarize(data) {
   };
 }
 
-/** The model-written prose fields of the input, as one text to check. */
-function proseOf(input) {
-  const keys = ['summary', 'new_behavior', 'changes', 'testing', 'output', 'how_to_review', 'notes', 'risk_note', 'reversibility_note', 'release', 'reasons', 'default_reason', 'needs_human_review'];
-  const texts = (v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(texts) : []);
-  const gateText = Object.values(input.gates || {}).flatMap((g) => (g ? [g.verified_by, g.result] : []));
-  // A security finding from findings (security set, or from /security-review)
-  // renders in the private form, without its text.
-  const isSecurity = (f) => f.security || (Array.isArray(f.sources) && f.sources.includes('/security-review'));
-  const findingText = (Array.isArray(input.findings) ? input.findings : []).filter((f) => f && !isSecurity(f)).flatMap((f) => [f.what, f.location]);
-  return [...keys.flatMap((k) => texts(input[k])), ...texts(gateText), ...texts(findingText)].join('\n');
-}
-
 /**
  * Validate, derive, render and prose-check. Returns `{ ok, errors, body, summary }`.
  * `reports` are validated code-review/v1 reports in run order.
@@ -415,7 +405,8 @@ function renderPrBody(input, reports, options = {}) {
     repoDir: options.repoDir,
     reports,
     privateText: built.data.extraNhr.join('\n'),
-    proseText: proseOf(input),
+    // The whole rendered body, but for the items generated from the diff.
+    proseText: built.data.harnessItems.reduce((text, item) => text.split(item).join(''), body),
   });
   if (prose.length > 0) return { ok: false, errors: prose, body, summary: null };
   return { ok: true, errors: [], body, summary: summarize(built.data) };

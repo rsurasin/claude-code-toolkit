@@ -770,9 +770,13 @@ function getChangedEntries(repoDir, baseBranch, headRef = 'HEAD') {
  * no secret, no `.claude/dev/` trace, and no location of a security finding.
  * `reports` are the run's validated code-review/v1 reports: a security
  * finding's `path:LINE` may appear nowhere in `markdown` (unless a
- * non-security finding has the same location), and its file may not appear
- * in `privateText` (the model's own Needs human review items) unless a
- * non-security finding names the same file. Returns the errors.
+ * non-security finding has the same location); the file of one with no line
+ * may not appear in `proseText` (default: `markdown`; render-pr-body.js
+ * passes the body less the items it generates from the diff); and any
+ * security finding's file may not appear in `privateText` (the model's own
+ * Needs human review items). A file a non-security finding names is exempt
+ * from both file checks. Any report marking an ID security makes it one.
+ * Returns the errors.
  */
 function checkProse(markdown, options = {}) {
   const errors = [];
