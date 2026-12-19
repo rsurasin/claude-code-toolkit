@@ -49,7 +49,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
   runs in every repo that uses this toolkit; it writes the `code-review/v2`
   report) and zero-dependency `scripts/*.js` with `node:test` suites:
   `risk.js` (the risk rubric, the one-way-door call and code-owner
-  overrides).
+  overrides) and `publish.js` (the per-round summary comment and its hidden
+  state, trusted rounds, first grades, the append-only scope log, inline
+  comments, threads to resolve, withheld security details, the status).
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
   sync, `"source": "./"`), component frontmatter, eval frontmatter +
   `evals/README.md` parity, `README.md` roster/tree parity, and verbatim

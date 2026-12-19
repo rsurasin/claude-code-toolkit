@@ -447,6 +447,8 @@ claude-code-toolkit/
 ├── ci/
 │   ├── reviewer.md                  # The shared CI review prompt (writes the code-review/v2 report)
 │   └── scripts/
+│       ├── publish.js               # CI review comments: per-round summary + hidden state, threads, withheld security details
+│       ├── publish.test.js          # Fixture tests for publish.js
 │       ├── risk.js                  # CI risk rubric, one-way-door call, code-owner overrides
 │       └── risk.test.js             # Truth-table and parser tests for risk.js
 ├── docs/
