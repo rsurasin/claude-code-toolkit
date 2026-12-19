@@ -411,6 +411,7 @@ claude-code-toolkit/
 │   └── marketplace.json             # Distribution catalog
 ├── .github/
 │   ├── pull_request_template.md     # The PR format every agent fills in
+│   ├── CODEOWNERS                   # The maintainer owns every path
 │   └── workflows/
 │       └── ci.yml                   # CI: repo consistency check + unit tests on pushes and PRs to main
 ├── agents/

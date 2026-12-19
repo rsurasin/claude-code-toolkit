@@ -1,0 +1,3 @@
+# The maintainer owns every path. With "Require review from Code Owners" on
+# the main ruleset, no PR merges without the maintainer's approval.
+* @rsurasin
