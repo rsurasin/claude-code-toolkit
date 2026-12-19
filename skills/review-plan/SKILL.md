@@ -5,8 +5,10 @@ description: >
   execution. Acts as a skeptical staff engineer checking edge cases,
   architecture, ordering, one-way doors, and testing, returning a
   LOW/MEDIUM/HIGH/CRITICAL risk level (pr-description's levels, adapted for
-  plans). Use when the user asks, right after Plan Mode produces a plan, or
-  proactively before executing a non-trivial or one-way-door plan.
+  plans). Use when the user asks, once a complicated feature or bug fix has
+  its plan written to the dev-tasks `plan.md` (auto mode is the default; a
+  Plan Mode plan counts too), or proactively before executing a one-way-door
+  plan.
 ---
 
 # Review Plan — Staff Engineer Critique
@@ -16,8 +18,8 @@ Critique a plan before execution, while changing course is cheap.
 ## Independent Subagent Dispatch
 
 **Always spawn a fresh-context subagent** — never critique in the session that
-authored the plan (inherited assumptions blind self-review). Pass the plan,
-pointers to project instruction/rule files (`AGENTS.md`/`CLAUDE.md`,
+authored the plan (inherited assumptions blind self-review). Pass the plan
+(the active dev-tasks `plan.md` when there is one), pointers to project instruction/rule files (`AGENTS.md`/`CLAUDE.md`,
 `.agents/rules/`, `.claude/rules/`), and the critique instructions below. Relay
 its output to the user unfiltered.
 
