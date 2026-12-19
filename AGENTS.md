@@ -45,10 +45,12 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
   pushes and PRs to `main`.
 - `.github/workflows/claude-review.yml` — an advisory Claude review of each
   PR from a branch in this repo (`anthropics/claude-code-action`). It
-  follows `REVIEW.md` read from the base branch and posts one comment, as
-  the Claude-Reborn App, that updates on each push. On a fork's PR or a
-  draft the job fails rather than skips, since GitHub counts a skipped
-  required check as passed. It is not a required check yet.
+  follows `REVIEW.md` read from the base branch and keeps one comment, as
+  the Claude-Reborn App, with a Round section appended on each push (fixed
+  findings struck through), plus inline comments on the changed lines. On
+  a fork's PR or a draft the job fails rather than skips, since GitHub
+  counts a skipped required check as passed. It is not a required check
+  yet.
 
 When renaming or changing a component, grep its name across `skills/`,
 `agents/`, `README.md`, `docs/` and `evals/`: `check-repo.js` doesn't check prose.
