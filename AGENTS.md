@@ -43,6 +43,10 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
   changing workflow, risk rubric, fix-loop bounds, or hard stops.
 - `.github/workflows/ci.yml` — runs `check-repo.js` and all unit tests on
   pushes and PRs to `main`.
+- `.github/workflows/claude-review.yml` — an advisory Claude review of each
+  PR from a branch in this repo (`anthropics/claude-code-action`). It
+  follows `REVIEW.md` read from the base branch and posts one comment that
+  updates on each push. It is not a required check.
 
 When renaming or changing a component, grep its name across `skills/`,
 `agents/`, `README.md`, `docs/` and `evals/`: `check-repo.js` doesn't check prose.

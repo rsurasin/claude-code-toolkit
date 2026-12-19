@@ -402,7 +402,8 @@ claude-code-toolkit/
 │   └── marketplace.json             # Distribution catalog
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                   # CI: repo consistency check + unit tests on pushes and PRs to main
+│       ├── ci.yml                   # CI: repo consistency check + unit tests on pushes and PRs to main
+│       └── claude-review.yml        # Advisory Claude review of each PR, following REVIEW.md from the base
 ├── agents/
 │   ├── code-reviewer.md             # Single-pass fresh-context PR/branch review & grading
 │   └── agent-sync.md                # Cross-harness instruction file auditor & rule-pruning checker
@@ -445,7 +446,8 @@ claude-code-toolkit/
 │   └── check-repo.test.js           # Unit tests for check-repo.js
 ├── .gitignore
 ├── AGENTS.md                        # Guidance for coding agents working on this repo (Claude Code 2.1.277+ reads it when no CLAUDE.md exists)
-└── README.md
+├── README.md
+└── REVIEW.md                        # Review rules the CI review job reads from the base branch
 ```
 
 The `dev-tasks` skill maintains its own working notes at runtime under a
