@@ -445,7 +445,10 @@ claude-code-toolkit/
 │   └── review-plan/
 │       └── SKILL.md                 # Fresh-context plan critique with risk rubric
 ├── ci/
-│   └── reviewer.md                  # The shared CI review prompt (writes the code-review/v2 report)
+│   ├── reviewer.md                  # The shared CI review prompt (writes the code-review/v2 report)
+│   └── scripts/
+│       ├── risk.js                  # CI risk rubric, one-way-door call, code-owner overrides
+│       └── risk.test.js             # Truth-table and parser tests for risk.js
 ├── docs/
 │   └── agentic-loop.html            # Visual overview of the workflow and ship mode's fix loop
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)

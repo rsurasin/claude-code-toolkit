@@ -10,7 +10,7 @@ zero-dependency Node.js helper scripts (`skills/<name>/scripts/*.js`) for
 deterministic validation. There is no build step; verify changes with:
 
 ```bash
-node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'
+node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js' 'ci/scripts/*.test.js'
 ```
 
 In Claude Code, a `Stop` hook (`.claude/settings.json` → `.claude/hooks/on-stop.js`)
@@ -47,7 +47,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
 - `ci/` — the shared CI review: `reviewer.md` (the prompt the CI review job
   runs in every repo that uses this toolkit; it writes the `code-review/v2`
-  report).
+  report) and zero-dependency `scripts/*.js` with `node:test` suites:
+  `risk.js` (the risk rubric, the one-way-door call and code-owner
+  overrides).
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
   sync, `"source": "./"`), component frontmatter, eval frontmatter +
   `evals/README.md` parity, `README.md` roster/tree parity, and verbatim
@@ -203,7 +205,7 @@ TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case <case> --runs 1 --ablat
 1. Bump `version` in **both** `.claude-plugin/plugin.json` and
    `.claude-plugin/marketplace.json` as the final commit (major bump for
    removed/renamed components). Keep `"source": "./"` in `marketplace.json`.
-2. Run `node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`.
+2. Run `node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js' 'ci/scripts/*.test.js'`.
 3. Open the bump as its own PR to `main`; the maintainer merges it once CI
    passes. `main` takes no direct pushes.
 4. After the merge, refresh marketplace first, then update plugin and restart Claude Code:
