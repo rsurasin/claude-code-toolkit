@@ -444,6 +444,8 @@ claude-code-toolkit/
 │   │   └── SKILL.md                 # Bidirectional mistake → harness & rule-pruning loop (consent-gated)
 │   └── review-plan/
 │       └── SKILL.md                 # Fresh-context plan critique with risk rubric
+├── ci/
+│   └── reviewer.md                  # The shared CI review prompt (writes the code-review/v2 report)
 ├── docs/
 │   └── agentic-loop.html            # Visual overview of the workflow and ship mode's fix loop
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)

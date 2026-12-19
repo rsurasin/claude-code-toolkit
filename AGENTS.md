@@ -45,11 +45,14 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
+- `ci/` — the shared CI review: `reviewer.md` (the prompt the CI review job
+  runs in every repo that uses this toolkit; it writes the `code-review/v2`
+  report).
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
   sync, `"source": "./"`), component frontmatter, eval frontmatter +
   `evals/README.md` parity, `README.md` roster/tree parity, and verbatim
-  Severity Scale parity across `skills/pr-description/SKILL.md` and
-  `agents/code-reviewer.md`. Also update `docs/agentic-loop.html` when
+  Severity Scale parity across `skills/pr-description/SKILL.md`,
+  `agents/code-reviewer.md` and `ci/reviewer.md`. Also update `docs/agentic-loop.html` when
   changing workflow, risk rubric, fix-loop bounds, or hard stops.
 - `.github/workflows/ci.yml` — runs `check-repo.js` and all unit tests on
   pushes and PRs to `main`.
