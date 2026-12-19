@@ -1,3 +1,3 @@
-# The maintainer owns every path. With "Require review from Code Owners" on
-# the main ruleset, no PR merges without the maintainer's approval.
+# The maintainer owns every path. The CI review honors its overrides
+# (/accept, /two-way) only from a code owner.
 * @rsurasin
