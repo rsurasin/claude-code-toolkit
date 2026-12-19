@@ -66,6 +66,7 @@ jobs:
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
             BASE: ${{ github.event.pull_request.base.ref }}
+            HEAD SHA: ${{ github.event.pull_request.head.sha }}
 
             Review this pull request. The PR branch is checked out in the
             working directory.
@@ -89,8 +90,12 @@ jobs:
                  is round 1: put its text, unchanged, under `## Round 1`.
                - Never reword or delete an earlier round. The one change you
                  make to it: strike through each finding this push fixed
-                 (`~~...~~`) and add "resolved in round N" after it.
-               - Append `## Round N` with the head commit's short SHA. Under
+                 (`~~...~~`) and add "resolved in round N" after it. Say how
+                 you know only from what you read or ran here; never claim a
+                 check your tools couldn't do.
+               - Append `## Round N` with the first 7 characters of HEAD SHA
+                 above (the checkout is a merge commit, so not `git rev-parse
+                 HEAD`). Under
                  it, list only new findings, ranked by severity, each with
                  file:line, the failure it causes, and a suggested fix. Then
                  one line "Still open from earlier rounds:" naming the open
