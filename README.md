@@ -19,11 +19,10 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > generic agents — define a qa/verify skill in each repo's `.claude/`
 > directory instead. See [Migrating from v2](#migrating-from-v2).
 
-### Skills (6) — auto-loaded by Claude when context matches
+### Skills (5) — auto-loaded by Claude when context matches
 
 | Skill | What It Does |
 |-------|--------------|
-| `commit-message` | Generates conventional commit messages from diffs, validated by `check-commit-msg.js` with zero dev-tasks trace |
 | `pr-description` | Generates structured PR descriptions: current behavior in Summary, new behavior in Changes, screenshots or runtime output, 5-dimension risk assessment (LOW/MEDIUM/HIGH/CRITICAL), Needs human review, and Unresolved findings — the model writes the prose and gate results as JSON, and `render-pr-body.js` renders the body (risk computed by `verify-risk-level.js`, prose checked by `check-pr-body.js`) |
 | `commit-push-pr` | Two-mode inner loop: fast atomic commits (no gates), then gated PR creation once at the PR boundary — repo tests/verify + built-in `/code-review` & `/security-review` + fresh-context `code-reviewer`, bounded 2-round fix loop + 1 LOW cleanup pass + closing review, hard stops (`[BLOCKED]` draft when unattended), unattended `Friction:` reporting, and concise release mode (`release-mode.md`) |
 | `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, status tracking through release, and `dev-tasks.js` closeout helpers |
@@ -309,7 +308,6 @@ each repo's `.claude/` directory — see [Migrating from v2](#migrating-from-v2)
 ### Skills activate automatically
 
 ```
-"write a commit message"         → commit-message skill
 "generate a PR description"      → pr-description skill (with risk assessment)
 "commit this"                    → commit-push-pr skill (commit mode: fast atomic commit + push)
 "ship this / open a PR"          → commit-push-pr skill (ship mode: gates over full branch diff, then PR)
@@ -407,11 +405,6 @@ claude-code-toolkit/
 │   ├── code-reviewer.md             # Single-pass fresh-context PR/branch review & grading
 │   └── agent-sync.md                # Cross-harness instruction file auditor & rule-pruning checker
 ├── skills/
-│   ├── commit-message/
-│   │   ├── SKILL.md                 # Git conventional commit generator
-│   │   └── scripts/
-│   │       ├── check-commit-msg.js  # Conventional commit & dev-tasks/staged-file validator
-│   │       └── commit-message.test.js # Unit tests for check-commit-msg.js
 │   ├── pr-description/
 │   │   ├── SKILL.md                 # PR description generator w/ 5-row risk assessment
 │   │   └── scripts/

@@ -38,9 +38,9 @@ Fast path: no review agents, no built-in review skills, no PR.
    changes into sequential commits; if one file mixes unrelated edits, ask.
 3. **Stage & commit:** stage files explicitly (`git add <files>`, never
    `git add -A`). Never stage `.env*`, secrets, build artifacts, or
-   `.claude/dev/` (add `.claude/dev/` to `.gitignore` if untracked). Generate
-   each message with the `commit-message` skill (validating via
-   `check-commit-msg.js`, zero `.claude/dev/` trace) and commit via
+   `.claude/dev/` (add `.claude/dev/` to `.gitignore` if untracked). Write
+   each message to the repo's commit rules in `AGENTS.md` (Conventional
+   Commits, zero `.claude/dev/` trace) and commit via
    `git commit -F - <<'EOF'`.
 4. **Push:** `git push -u origin <branch>` (never force push; stop on
    conflicts). If an active dev-tasks folder exists, set `Status: in progress`
