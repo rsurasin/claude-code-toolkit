@@ -202,3 +202,12 @@ test('normalizeLogin drops @ and [bot] and ignores case', () => {
   assert.strictEqual(risk.normalizeLogin('claude-reborn'), 'claude-reborn');
   assert.strictEqual(risk.normalizeLogin(undefined), '');
 });
+
+test("this repo's REVIEW.md lists one-way-door paths the risk script can read", () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const md = fs.readFileSync(path.join(__dirname, '..', '..', 'REVIEW.md'), 'utf8');
+  assert.ok(risk.parseOneWayPaths(md).length > 0, 'REVIEW.md has a "One-way-door paths" section with backticked patterns');
+  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'ci/reviewer.md'], reviewMd: md }).one_way, true);
+  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'docs/agentic-loop.html'], reviewMd: md }).one_way, false);
+});
