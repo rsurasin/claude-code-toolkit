@@ -127,6 +127,13 @@ When renaming or changing a component, grep its name across `skills/`,
 - **Style is the linter's job.** Style-only preferences without a project rule
   or linter config are not findings.
 
+## Pull Requests
+
+Every PR body follows `.github/pull_request_template.md`, whichever agent
+writes it: Summary (before and after), Changes, Testing, Output, Checks,
+Risk, Needs human review, and Unresolved findings. Fill each section from
+what actually ran, and pass the body to `gh pr create --body-file`.
+
 ## Working Tree vs Installed Plugin
 
 The installed plugin (`claude-code-toolkit@rahul-claude-code-toolkit`) serves
