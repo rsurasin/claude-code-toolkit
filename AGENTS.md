@@ -19,7 +19,7 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
   reviewer covering bugs, caller impact, security + installed scanners, perf,
   docs/harness factual drift, grading & containment) and `agent-sync`
   (cross-harness instruction file auditor + rule-pruning checks).
-- `skills/<name>/SKILL.md` (6) — `commit-message`, `pr-description`,
+- `skills/<name>/SKILL.md` (5) — `pr-description`,
   `commit-push-pr` (+ `release-mode.md`), `dev-tasks`, `sharpen`, and
   `review-plan`. Phrase argument handling in prose ("if the user provided
   X") rather than with `$ARGUMENTS` placeholders: those are Claude Code-only,
@@ -31,7 +31,6 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
     body from the `pr-body/v1` input and the reports),
     `verify-risk-level.js` & `check-pr-body.js` (prose checks)
   - `skills/commit-push-pr/scripts/ship-context.js`
-  - `skills/commit-message/scripts/check-commit-msg.js`
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
@@ -47,12 +46,24 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
 When renaming or changing a component, grep its name across `skills/`,
 `agents/`, `README.md`, `docs/` and `evals/`: `check-repo.js` doesn't check prose.
 
+## Commits
+
+- **Atomic:** one commit is one logical change. Split unrelated edits into
+  separate commits, and stage files by name, never with `git add -A`.
+- **Conventional Commits:** `type(scope): subject`, with the subject in the
+  imperative and 72 characters at most. Types are `feat`, `fix`, `docs`,
+  `refactor`, `test`, `chore`, `ci`, `perf` and `build`. A breaking change gets
+  `!` after the type and a `BREAKING CHANGE:` footer. Reference issues as
+  `Refs #N` or `Closes #N`.
+- **No working-state trace:** never put `.claude/dev/` paths or dev-tasks IDs
+  in a commit message. GitHub `#N` references are fine.
+
 ## Deliberate Design Decisions (Do Not Undo)
 
 - **Minimal harness, deterministic boundaries.** Avoid multi-hundred-line
   generic checklists and multi-agent specialist org charts (which raise cost
   and hurt frontier models). Keep prompts lean; enforce hard invariants in
-  Node.js scripts (`check-commit-msg.js`, `review-report.js`,
+  Node.js scripts (`review-report.js`,
   `render-pr-body.js`, `check-pr-body.js`, `verify-risk-level.js`,
   `ship-context.js`, `dev-tasks.js`, `check-repo.js`).
 - **The model supplies data, scripts render the text.** `code-reviewer`
