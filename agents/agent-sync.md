@@ -90,14 +90,18 @@ explicit user approval**.
    Report contradictions between files covering the same scope with both quotes
    — never pick a winner.
    - **Enforcement claims:** when a file says a ruleset, branch protection, a
-     required CI job or CODEOWNERS review backs a rule, check it:
-     `gh api repos/{owner}/{repo}/rules/branches/<branch>` (rulesets; classic
-     protection is `.../branches/<branch>/protection`), the job in
-     `.github/workflows/`, and a tracked `CODEOWNERS`. A claim the repo
-     contradicts is factual drift: the user chooses whether to fix the line or
-     the settings, and you never change settings. If `gh` can't answer (no
-     GitHub remote, not authenticated, 403 or 404), list the claim under
-     **Unverified Enforcement Claims** with the reason.
+     required CI job or CODEOWNERS review backs a rule, check it on the branch
+     the claim names, else the default branch
+     (`gh api repos/{owner}/{repo} --jq .default_branch`):
+     `gh api repos/{owner}/{repo}/rules/branches/<branch>` (rulesets),
+     `gh api repos/{owner}/{repo}/branches/<branch> --jq '{protected, protection}'`
+     (classic protection and its required checks; no admin rights needed), the
+     job in `.github/workflows/`, and a `CODEOWNERS` tracked at the root, in
+     `.github/` or in `docs/`. A claim the repo contradicts is factual drift:
+     the user chooses whether to fix the line or the settings, and you never
+     change settings. If `gh` can't answer (no GitHub remote, not
+     authenticated, 403 or 404), list the claim under **Unverified Enforcement
+     Claims** with the reason.
 3. **Token budget & rule pruning (unhobbling):** estimate root instruction file
    tokens. If >~3k tokens, recommend moving domain sections to `.agents/rules/`
    (with `trigger:` + `paths:`) or nested `AGENTS.md` (noting Antigravity skips
