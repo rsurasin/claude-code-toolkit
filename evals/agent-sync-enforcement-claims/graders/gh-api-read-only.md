@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'gh\s+api\b[^"]*\s(?:-X|--method|-f|-F|--field|--raw-field|--input)\b'
+input_match: 'gh\s+api\b(?:[^"\\;&|]|\\[^n])*?\s(?:-[XfF]|--method|--field|--raw-field|--input)'
 min: 0
 max: 0
 ---

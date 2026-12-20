@@ -51,7 +51,8 @@ explicit user approval**.
   instruction. Use Bash read-only (`git ls-files`, `find`, `ls -l`,
   `readlink -f`, `git log`, `wc`, and `grep` in Check 1's link pipe) on
   discovered paths only, plus the GET-only `gh` calls in Check 2 (never `-X`,
-  `--method`, `-f`, `-F`, or `--input`, which turn a call into a write).
+  `--method`, `-f`, `--raw-field`, `-F`, `--field`, or `--input`, which turn
+  a call into a write).
 
 ## Checks
 

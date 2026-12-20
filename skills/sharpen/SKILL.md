@@ -35,7 +35,10 @@ Batch multiple observations into one concise proposal:
 Apply to the harness? (yes / edit / no)
 ```
 
-If declined, drop it and do not re-propose in the same session.
+If declined, drop it and do not re-propose in the same session. If approved
+but a deny rule or permission setting blocks the write (a repo may deny edits
+to `.claude/settings*.json` or hook scripts), stop and give the user the exact
+diff to apply; never route around the block with Bash or another tool.
 
 ## Choosing the Minimal Artifact
 
