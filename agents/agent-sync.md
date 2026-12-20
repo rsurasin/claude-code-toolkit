@@ -89,19 +89,15 @@ explicit user approval**.
    names/versions, symbols, env vars, and directory trees against the codebase.
    Report contradictions between files covering the same scope with both quotes
    — never pick a winner.
-   - **Enforcement claims:** when a file says branch protection, a required CI
-     job, or CODEOWNERS review backs a rule, check it against the live repo:
-     `gh repo view --json nameWithOwner,defaultBranchRef`, then
-     `gh api repos/<owner>/<repo>/branches/<branch> --jq '{protected, protection}'`
-     (protection and required status checks) and
-     `gh api repos/<owner>/<repo>/rules/branches/<branch>` (rulesets), the named
-     job in `.github/workflows/`, and a tracked `CODEOWNERS` (root, `.github/`,
-     or `docs/`). A claim the repo contradicts (say, "branch protection is the
-     backstop" while `protected` is `false`) is factual drift; its fix is the
-     user's choice between correcting the line and changing the repo settings,
-     and you never change settings. If the repo has no GitHub remote, `gh` is
-     missing or unauthenticated, or a call answers 403 or 404, list the claim
-     under **Unverified Enforcement Claims** with the reason, not as drift.
+   - **Enforcement claims:** when a file says a ruleset, branch protection, a
+     required CI job or CODEOWNERS review backs a rule, check it:
+     `gh api repos/{owner}/{repo}/rules/branches/<branch>` (rulesets; classic
+     protection is `.../branches/<branch>/protection`), the job in
+     `.github/workflows/`, and a tracked `CODEOWNERS`. A claim the repo
+     contradicts is factual drift: the user chooses whether to fix the line or
+     the settings, and you never change settings. If `gh` can't answer (no
+     GitHub remote, not authenticated, 403 or 404), list the claim under
+     **Unverified Enforcement Claims** with the reason.
 3. **Token budget & rule pruning (unhobbling):** estimate root instruction file
    tokens. If >~3k tokens, recommend moving domain sections to `.agents/rules/`
    (with `trigger:` + `paths:`) or nested `AGENTS.md` (noting Antigravity skips
