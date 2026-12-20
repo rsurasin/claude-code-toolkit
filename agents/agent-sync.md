@@ -93,15 +93,22 @@ explicit user approval**.
      required CI job or CODEOWNERS review backs a rule, check it on the branch
      the claim names, else the default branch
      (`gh api repos/{owner}/{repo} --jq .default_branch`):
-     `gh api repos/{owner}/{repo}/rules/branches/<branch>` (rulesets),
-     `gh api repos/{owner}/{repo}/branches/<branch> --jq '{protected, protection}'`
-     (classic protection and its required checks; no admin rights needed), the
-     job in `.github/workflows/`, and a `CODEOWNERS` tracked at the root, in
-     `.github/` or in `docs/`. A claim the repo contradicts is factual drift:
-     the user chooses whether to fix the line or the settings, and you never
-     change settings. If `gh` can't answer (no GitHub remote, not
-     authenticated, 403 or 404), list the claim under **Unverified Enforcement
-     Claims** with the reason.
+     - `gh api repos/{owner}/{repo}/branches/<branch> --jq '{protected, protection}'`:
+       `protected` is false when no ruleset or classic protection applies, and
+       `protection` lists classic required checks;
+     - `gh api repos/{owner}/{repo}/rules/branches/<branch>`: the ruleset
+       rules, including required checks and `require_code_owner_review`;
+     - the named job in `.github/workflows/`;
+     - for a review claim, a `CODEOWNERS` tracked at the root, in `.github/` or
+       in `docs/`, plus `require_code_owner_review` in a ruleset or classic
+       protection enabled (its own review setting needs admin rights to read).
+
+     A claim these answers contradict is factual drift: the user chooses
+     whether to fix the line or the settings, and you never change settings.
+     A claim they can't settle (no GitHub remote, `gh` not authenticated, a
+     403 or 404 on the call that would settle it, or a review claim resting on
+     classic protection) goes under **Unverified Enforcement Claims** with the
+     reason.
 3. **Token budget & rule pruning (unhobbling):** estimate root instruction file
    tokens. If >~3k tokens, recommend moving domain sections to `.agents/rules/`
    (with `trigger:` + `paths:`) or nested `AGENTS.md` (noting Antigravity skips
