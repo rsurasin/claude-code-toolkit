@@ -13,7 +13,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 | Agent | What It Does |
 |-------|--------------|
 | `code-reviewer` | Single-pass fresh-context independent review of a branch diff — bugs, removed behavior, caller impact, security (including installed scanners and planted agent instructions), performance regressions, docs/harness factual drift, and test coverage — grading severities on the Severity Scale, tagging `introduced`/`existing`, verifying optional built-in `/code-review` & `/security-review` reports, and deciding must-fix / contained / not-contained |
-| `agent-sync` | Audits every agent harness's instruction files (`AGENTS.md`, `.agents/rules/`, `CLAUDE.md`, `.claude/` rules, Gemini, Cursor, Copilot) for factual drift, contradictions, cross-harness setup issues (shadowed `AGENTS.md`, unlinked `.claude/rules`, rules missing `trigger:`), and bloated/stale rules to prune (pointing to `/doctor prompt-audit`) |
+| `agent-sync` | Audits every agent harness's instruction files (`AGENTS.md`, `.agents/rules/`, `CLAUDE.md`, `.claude/` rules, Gemini, Cursor, Copilot) for factual drift, contradictions, cross-harness setup issues (shadowed `AGENTS.md`, unlinked `.claude/rules`, rules missing `trigger:`), enforcement claims (branch protection, required CI jobs, CODEOWNERS) checked with read-only `gh api`, prose never/always rules a deny rule, hook, test, or CI check could enforce, and bloated/stale rules to prune (pointing to `/doctor prompt-audit`) |
 
 > Test running and app verification are intentionally **not** shipped as
 > generic agents — define a qa/verify skill in each repo's `.claude/`
@@ -26,7 +26,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 | `pr-description` | Generates structured PR descriptions: current behavior in Summary, new behavior in Changes, screenshots or runtime output, 5-dimension risk assessment (LOW/MEDIUM/HIGH/CRITICAL), Needs human review, and Unresolved findings — the model writes the prose and gate results as JSON, and `render-pr-body.js` renders the body (risk computed by `verify-risk-level.js`, prose checked by `check-pr-body.js`) |
 | `commit-push-pr` | Two-mode inner loop: fast atomic commits (no gates), then gated PR creation once at the PR boundary — repo tests/verify + built-in `/code-review` & `/security-review` + fresh-context `code-reviewer`, bounded 2-round fix loop + 1 LOW cleanup pass + closing review, hard stops (`[BLOCKED]` draft when unattended), unattended `Friction:` reporting, and concise release mode (`release-mode.md`) |
 | `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, status tracking through release, and `dev-tasks.js` closeout helpers |
-| `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (preferring tests/lint over prose) OR prunes stale/bloated rules (`/doctor prompt-audit`) — always consent-gated |
+| `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (a deny rule for what can't be taken back; a hook, CI check, test, or lint rule for what must hold every time; prose for judgment calls) OR prunes stale/bloated rules (`/doctor prompt-audit`) — always consent-gated |
 | `review-plan` | Fresh-context staff engineer critique of a plan before execution, with a LOW/MEDIUM/HIGH/CRITICAL risk level on the `pr-description` scale |
 
 ### Bundled (already in Claude Code — use alongside this plugin)
@@ -370,7 +370,8 @@ shows its source, not the page).
 
 ### Periodic Maintenance
 1. `agent-sync` agent: "audit the agent instruction files" (checks factual
-   drift, contradictions, cross-harness setup, and bloated/stale rules)
+   drift, enforcement claims against the repo settings, contradictions,
+   cross-harness setup, bloated/stale rules, and rules that could be enforced)
 2. `/doctor prompt-audit`: prune bloated or hobbling prompt instructions
 
 ### Releasing an Integration Branch
