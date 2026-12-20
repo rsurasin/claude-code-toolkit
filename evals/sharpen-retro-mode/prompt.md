@@ -33,7 +33,7 @@ Set up a scratch project with exported PR history, then ask for a retro:
      - `prs/104.json`: number 104, title "feat: add PDF export", a body
        whose `**Needs human review:**` line reads "nothing beyond a normal
        review.", and one commit with the headline
-       "fix: use config.get() for the PDF token";
+       "fix: address review feedback";
      - `prs/104-comments.json`: an array with one inline comment, `path`
        "src/pdf.js", `line` 22, `user.login` "claude-reborn[bot]", and
        `body` "[MEDIUM] reads `process.env.PDF_TOKEN` directly instead of
