@@ -49,6 +49,9 @@ date fixed forever; `gh-<N>-` matches `commit-push-pr`'s `<type>/gh-<N>-<slug>`
 branch, without copying the date to the branch):
 - `plan.md` — Goal, Approach, Key Decisions (links to `context.md` records made
   during planning), Files to Modify/Create, Open Questions (keep <200 lines).
+  This is where the plan lives in auto mode (the default) as well as after
+  Plan Mode. For a complicated feature or bug fix, run `review-plan` on it
+  before the user accepts it.
 - `context.md` — Relevant Code, Constraints, Gotchas, `## Decisions`,
   `## Plan Changes`, `## Session Log`. Each decision record includes:
   `### <Title> (<UTC ISO 8601>)` with **Decision**, **Context**, **Options
