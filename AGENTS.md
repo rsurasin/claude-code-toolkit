@@ -130,9 +130,11 @@ When renaming or changing a component, grep its name across `skills/`,
 ## Pull Requests
 
 Every PR body follows `.github/pull_request_template.md`, whichever agent
-writes it: Summary (before and after), Changes, Testing, Output, Checks,
-Risk, Needs human review, and Unresolved findings. Fill each section from
-what actually ran, and pass the body to `gh pr create --body-file`.
+writes it: Summary (before and after), Decisions, Changes, Testing, Output,
+Evidence, Checks, Risk, Needs human review, and Unresolved findings. Fill
+each section from what actually ran, and pass the body to
+`gh pr create --body-file`. Security details depend on the repo's
+visibility: withheld on a public repo, given in full on a private one.
 
 ## Working Tree vs Installed Plugin
 

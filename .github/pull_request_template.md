@@ -1,8 +1,13 @@
 <!--
 Fill in every section. The same format applies whichever agent (or person)
 opens the PR. Delete these comments as you fill each section in.
-Never include secrets, tokens, `.claude/dev/` paths or dev-tasks IDs, or the
-location or exploit path of a security finding.
+Never include secrets, tokens, or `.claude/dev/` paths or dev-tasks IDs.
+Security details depend on the repo's visibility
+(`gh repo view --json visibility -q .visibility`): on a PUBLIC repo, never
+include a security finding's location or exploit path. On a PRIVATE or
+INTERNAL repo, include them, except for existing findings (not introduced by
+this PR), which are withheld everywhere. Making a private repo public
+publishes every past PR body, so scrub security details first.
 -->
 
 ## Summary
@@ -16,6 +21,13 @@ End with `Closes #N` (this PR resolves the issue) or `Refs #N` (partial). -->
 **After:**
 
 Closes #
+
+## Decisions
+<!-- The product and design decisions this PR rests on: what was decided, why,
+and who decided (the user, or the agent under a stated assumption). Copy them
+from the task notes in plain words, never their paths or IDs. A decision still
+pending goes on Needs human review. Write "none" if there are none. -->
+-
 
 ## Changes
 <!-- Group by logical area, not by file. Say what changed and why.
@@ -31,6 +43,13 @@ Add a short "How to review" reading order if the PR changes more than 15 files. 
 <!-- Trimmed output of what actually ran (test summary, a command, an HTTP
 call), with its exit or status code. Never invent output. If nothing ran,
 write "NOT RUN: <reason>". -->
+
+## Evidence
+<!-- Screenshots or recordings of behavior a person sees (UI, CLI layout,
+generated files), each with one line on what it shows and the commit it was
+taken at. The repo's verify script produces them; link the CI artifact (the
+API can't upload images into a PR body). Write "N/A: no visible change" if
+nothing visible changed. -->
 
 ## Checks
 <!-- One row per check, filled from what actually ran. Results: PASS,
@@ -70,7 +89,8 @@ If there is none of these, write "nothing beyond a normal review". -->
 ## Unresolved findings
 <!-- Every review finding left unfixed: severity, file:line, what's wrong, and
 why it's unfixed ("awaiting author decision", "not contained: scope|contract|size —
-<reason>", "stopped after 2 fix rounds"). For a security finding, write only
-the severity and "security finding, details shared privately". If there are
-none, write "none". -->
+<reason>", "stopped after 2 fix rounds"). For a security finding on a PUBLIC
+repo, write only the severity and "details withheld on a public repo"; on a
+PRIVATE or INTERNAL repo, give the full details, except for an existing
+finding (see the top comment). If there are none, write "none". -->
 - none
