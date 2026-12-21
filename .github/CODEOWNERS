@@ -1,3 +1,2 @@
-# The maintainer owns every path. The CI review honors its overrides
-# (/accept, /two-way) only from a code owner.
+# The maintainer owns every path.
 * @rsurasin
