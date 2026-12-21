@@ -117,5 +117,10 @@ jobs:
                post a second inline comment for a finding an earlier round
                marked "(inline)".
             6. Only post GitHub comments; don't reply with review text.
+          # --setting-sources user: load no .claude/ settings from the repo.
+          # The action restores them from the base branch, so main's Stop
+          # hook would otherwise run the PR's own scripts and tests in this
+          # job, beside the tokens, and send the reviewer back to fix them.
+          # The prompt has the reviewer read AGENTS.md itself.
           claude_args: |
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git show:*),Bash(git diff:*),Bash(git log:*)"
+            --setting-sources user --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git show:*),Bash(git diff:*),Bash(git log:*)"
