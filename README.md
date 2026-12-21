@@ -450,7 +450,9 @@ claude-code-toolkit/
 │       ├── publish.js               # CI review comments: per-round summary + hidden state, threads, withheld security details
 │       ├── publish.test.js          # Fixture tests for publish.js
 │       ├── risk.js                  # CI risk rubric, one-way-door call, code-owner overrides
-│       └── risk.test.js             # Truth-table and parser tests for risk.js
+│       ├── risk.test.js             # Truth-table and parser tests for risk.js
+│       ├── transcript.js            # Session record: what the CI review ran, from its transcript
+│       └── transcript.test.js       # Tests for transcript.js
 ├── docs/
 │   └── agentic-loop.html            # Visual overview of the workflow and ship mode's fix loop
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)
