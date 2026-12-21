@@ -98,6 +98,19 @@ function decide({ input, stateDir, check }) {
   };
 }
 
+// The checkout Claude is working in: the nearest folder at or above `cwd` that
+// holds this repo's check script. CLAUDE_PROJECT_DIR stays on the folder the
+// session started in, even after Claude moves into a worktree.
+function repoDir(cwd, fallback) {
+  if (cwd) {
+    for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+      if (fs.existsSync(path.join(dir, 'scripts', 'check-repo.js'))) return dir;
+      if (dir === path.dirname(dir)) break;
+    }
+  }
+  return fallback || cwd || process.cwd();
+}
+
 function main() {
   let input = {};
   try {
@@ -105,7 +118,7 @@ function main() {
   } catch {
     // run the checks even without a readable hook input
   }
-  const cwd = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+  const cwd = repoDir(input.cwd, process.env.CLAUDE_PROJECT_DIR);
   const { code, stdout, stderr } = decide({
     input,
     stateDir: os.tmpdir(),
