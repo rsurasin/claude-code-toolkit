@@ -15,8 +15,14 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
 
 In Claude Code, a `Stop` hook (`.claude/settings.json` → `.claude/hooks/on-stop.js`)
 runs this command each time Claude ends a turn and sends Claude back on a
-failure, at most 3 times per session. Deny rules keep agents from editing the
-hook and the settings files.
+failure, at most 3 times per session.
+
+The deny rules in `.claude/settings.json` load only in Claude Code, so in any
+harness: never merge a PR, force-push, run `git reset --hard`, read `*.pem` or
+`*.key` files, or edit `.claude/hooks/` or `.claude/settings*.json`. Hand the
+user the command or diff instead. The rules catch the usual spellings, not
+every route (a script that writes files itself, `git -C . push --force`); the
+ruleset on `main` is what blocks a direct or forced push there.
 
 ## Structure
 
