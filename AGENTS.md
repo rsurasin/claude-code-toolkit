@@ -15,14 +15,14 @@ node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/
 
 In Claude Code, a `Stop` hook (`.claude/settings.json` → `.claude/hooks/on-stop.js`)
 runs this command each time Claude ends a turn and sends Claude back on a
-failure, at most 3 times per session.
+failure, at most 3 times in a row per session.
 
 The deny rules in `.claude/settings.json` load only in Claude Code, so in any
 harness: never merge a PR, force-push, run `git reset --hard`, read `*.pem` or
 `*.key` files, or edit `.claude/hooks/` or `.claude/settings*.json`. Hand the
-user the command or diff instead. The rules catch the usual spellings, not
-every route (a script that writes files itself, `git -C . push --force`); the
-ruleset on `main` is what blocks a direct or forced push there.
+user the command or diff instead. The rules match command text and
+miss some routes (a script that writes files itself, `git -C . push --force`);
+the ruleset on `main` is what blocks a direct or forced push there.
 
 ## Structure
 
@@ -193,8 +193,8 @@ TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case <case> --runs 1 --ablat
    `.claude-plugin/marketplace.json` as the final commit (major bump for
    removed/renamed components). Keep `"source": "./"` in `marketplace.json`.
 2. Run `node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`.
-3. Open the bump as its own PR to `main` and merge it once CI passes.
-   `main` takes no direct pushes.
+3. Open the bump as its own PR to `main`; the maintainer merges it once CI
+   passes. `main` takes no direct pushes.
 4. After the merge, refresh marketplace first, then update plugin and restart Claude Code:
    ```bash
    claude plugin marketplace update rahul-claude-code-toolkit
