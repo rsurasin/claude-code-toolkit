@@ -4,8 +4,9 @@
 // Stop hook: when Claude ends a turn in this repo, run the AGENTS.md verify
 // command. Exit 2 sends Claude back with the failures on stderr (any other
 // non-zero exit means "the hook broke" to Claude Code). After MAX_TRIES failed
-// tries in one session it exits 0 with a warning, so a check Claude can't fix
-// doesn't hold the session; CI still runs the same checks on the PR.
+// tries in a row in one session, or when the tries can't be counted, it exits 0 with a
+// warning, so a check Claude can't fix doesn't hold the session; CI still runs
+// the same checks on the PR.
 
 const fs = require('fs');
 const os = require('os');
@@ -14,6 +15,9 @@ const { spawnSync } = require('child_process');
 
 const MAX_TRIES = 3;
 const TAIL_LINES = 80;
+// Per check. Both fit inside Claude Code's 600-second hook limit, past which it
+// drops the hook's output.
+const CHECK_TIMEOUT_MS = 120 * 1000;
 
 const CHECKS = [
   ['node scripts/check-repo.js', ['scripts/check-repo.js']],
@@ -29,12 +33,13 @@ function tail(text, n) {
 }
 
 // Runs the checks in order and stops at the first failure, like `&&`.
-function runChecks(cwd) {
+function runChecks(cwd, timeoutMs = CHECK_TIMEOUT_MS) {
   for (const [label, args] of CHECKS) {
     const r = spawnSync(process.execPath, args, {
       cwd,
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
+      timeout: timeoutMs,
     });
     if (r.error || r.status !== 0) {
       const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? String(r.error) : ''}`;
@@ -49,12 +54,23 @@ function triesFile(stateDir, sessionId) {
   return path.join(stateDir, `claude-code-toolkit-stop-${id}.tries`);
 }
 
+function giveUp(reason) {
+  const message =
+    `Stop hook: the repo checks still fail ${reason}, so this turn ends anyway. ` +
+    'Run the AGENTS.md verify command before merging.';
+  return { code: 0, stdout: JSON.stringify({ systemMessage: message }), stderr: '' };
+}
+
 // Returns { code, stdout, stderr } for one Stop event.
 function decide({ input, stateDir, check }) {
   const file = triesFile(stateDir, input && input.session_id);
   const result = check();
   if (result.ok) {
-    fs.rmSync(file, { force: true });
+    try {
+      fs.rmSync(file, { force: true });
+    } catch {
+      // a stale count only means fewer tries later
+    }
     return { code: 0, stdout: '', stderr: '' };
   }
   let tries = 0;
@@ -64,19 +80,21 @@ function decide({ input, stateDir, check }) {
     // no earlier failure in this session
   }
   tries += 1;
-  fs.writeFileSync(file, String(tries));
-  if (tries > MAX_TRIES) {
-    const message =
-      `Stop hook: the repo checks still fail after ${MAX_TRIES} tries, so this turn ends anyway. ` +
-      'Run the AGENTS.md verify command before merging.';
-    return { code: 0, stdout: JSON.stringify({ systemMessage: message }), stderr: '' };
+  try {
+    fs.writeFileSync(file, String(tries));
+  } catch (e) {
+    // without a count, blocking could repeat forever
+    return giveUp(`and the tries can't be counted (${e.code})`);
   }
+  if (tries > MAX_TRIES) return giveUp(`after ${MAX_TRIES} tries`);
   return {
     code: 2,
     // Non-blank stdout keeps Claude Code from reading a "No such file" in the
     // test output as a missing hook script.
     stdout: 'Checks failed',
-    stderr: `${result.output}\n\nRepo checks failed (try ${tries} of ${MAX_TRIES}). Fix them before you stop.\n`,
+    stderr:
+      `${result.output}\n\nRepo checks failed (try ${tries} of ${MAX_TRIES}). Fix what this session broke. ` +
+      "If a failure is also on the base branch or isn't yours, say so and stop. Never weaken a test to pass.\n",
   };
 }
 
@@ -100,4 +118,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { decide, triesFile, MAX_TRIES };
+module.exports = { decide, runChecks, triesFile, MAX_TRIES };

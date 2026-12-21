@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { decide, triesFile, MAX_TRIES } = require('../.claude/hooks/on-stop.js');
+const { decide, runChecks, triesFile, MAX_TRIES } = require('../.claude/hooks/on-stop.js');
 
 const HOOK = path.join(__dirname, '..', '.claude', 'hooks', 'on-stop.js');
 
@@ -56,6 +56,7 @@ test('a blocked try puts the failures on stderr and text on stdout', (t) => {
   assert.strictEqual(r.code, 2);
   assert.match(r.stderr, /README\.md: broken/);
   assert.match(r.stderr, /try 1 of 3/);
+  assert.match(r.stderr, /also on the base branch or isn't yours, say so and stop/);
   assert.ok(r.stdout.trim().length > 0);
 });
 
@@ -78,6 +79,22 @@ test('sessions count separately', (t) => {
 test('a session id cannot point the counter outside the state dir', (t) => {
   const dir = tempDir(t);
   assert.strictEqual(path.dirname(triesFile(dir, '../../etc/x')), dir);
+});
+
+test('a count that cannot be saved ends the turn with a warning', (t) => {
+  const stateDir = path.join(tempDir(t), 'missing');
+  const r = decide({ input: { session_id: 's4' }, stateDir, check: fail });
+  assert.strictEqual(r.code, 0);
+  assert.match(JSON.parse(r.stdout).systemMessage, /can't be counted \(ENOENT\)/);
+});
+
+test('a check that hangs is stopped and reported as a failure', (t) => {
+  const repo = tempDir(t);
+  fs.mkdirSync(path.join(repo, 'scripts'));
+  fs.writeFileSync(path.join(repo, 'scripts', 'check-repo.js'), 'setTimeout(() => {}, 30000);');
+  const r = runChecks(repo, 300);
+  assert.strictEqual(r.ok, false);
+  assert.match(r.output, /ETIMEDOUT/);
 });
 
 test('the hook exits 0 and stays quiet when both checks pass', (t) => {
