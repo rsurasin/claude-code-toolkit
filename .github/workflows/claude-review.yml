@@ -134,7 +134,8 @@ jobs:
                appends a session record of every tool call your session made,
                taken from its transcript, so a claim it doesn't back is a
                false report.
-          # --model: the action's default is Sonnet; the review runs on Opus.
+          # --model: the action's default is Sonnet; the review runs on Opus 5.6.
+          # Use the full ID: the CLI's `opus` alias still means Opus 5.5.
           # --permission-mode dontAsk: refuse every tool that isn't on the
           # allowed list. The action's default for this mode is auto, where a
           # classifier approves most commands and --allowedTools only
@@ -145,7 +146,7 @@ jobs:
           # job, beside the tokens, and send the reviewer back to fix them.
           # The prompt has the reviewer read AGENTS.md itself.
           claude_args: |
-            --model claude-opus-5-5 --permission-mode dontAsk --setting-sources user --allowedTools "Read,Grep,Glob,ToolSearch,Edit(/${{ runner.temp }}/review-comment.md),mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git show:*),Bash(git diff:*),Bash(git log:*)"
+            --model claude-opus-5-6 --permission-mode dontAsk --setting-sources user --allowedTools "Read,Grep,Glob,ToolSearch,Edit(/${{ runner.temp }}/review-comment.md),mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git show:*),Bash(git diff:*),Bash(git log:*)"
 
       # What the review ran comes from its transcript, never from the model,
       # so a claim in the comment can be checked against it. The script comes
