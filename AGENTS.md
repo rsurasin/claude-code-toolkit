@@ -66,7 +66,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
   PR from a branch in this repo (`anthropics/claude-code-action`). It
   follows `REVIEW.md` read from the base branch and keeps one comment, as
   the Claude-Reborn App, with a Round section appended on each push (fixed
-  findings struck through), plus inline comments on the changed lines. On
+  findings struck through), plus inline comments on the changed lines.
+  After each round the workflow appends a session record of what the
+  review ran, from its transcript, so a claim it makes can be checked. On
   a fork's PR or a draft the job fails rather than skips, since GitHub
   counts a skipped required check as passed. It is not a required check
   yet.

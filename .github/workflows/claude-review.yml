@@ -63,6 +63,7 @@ jobs:
           persist-credentials: false
 
       - name: Review the PR
+        id: review
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -93,11 +94,11 @@ jobs:
                - This run is round N: one more than the `## Round` sections
                  already there. An earlier comment with no `## Round` header
                  is round 1: put its text, unchanged, under `## Round 1`.
-               - Never reword or delete an earlier round. The one change you
-                 make to it: strike through each finding this push fixed
-                 (`~~...~~`) and add "resolved in round N" after it. Say how
-                 you know only from what you read or ran here; never claim a
-                 check your tools couldn't do.
+               - Never reword or delete an earlier round, or the
+                 `**Session record` blocks the workflow added. The one change
+                 you make to a round: strike through each finding this push
+                 fixed (`~~...~~`) and add "resolved in round N" after it,
+                 with the file:line that shows the fix.
                - Append `## Round N` with the first 7 characters of HEAD SHA
                  above (the checkout is a merge commit, so not `git rev-parse
                  HEAD`). Under
@@ -117,6 +118,16 @@ jobs:
                post a second inline comment for a finding an earlier round
                marked "(inline)".
             6. Only post GitHub comments; don't reply with review text.
+            7. Report only what you read. Your tools are the read-only `git`
+               and `gh pr` commands above, the file tools and inline
+               comments: you can't run tests, scripts, linters or `node`, and
+               the `check` job runs the tests. Never write that you ran
+               something, or what a test, check or script returned, and never
+               give a test count. Back each claim with the file:line you read,
+               or say you didn't check it. After you post, the workflow
+               appends a session record of every tool call your session made,
+               taken from its transcript, so a claim it doesn't back is a
+               false report.
           # --setting-sources user: load no .claude/ settings from the repo.
           # The action restores them from the base branch, so main's Stop
           # hook would otherwise run the PR's own scripts and tests in this
@@ -124,3 +135,61 @@ jobs:
           # The prompt has the reviewer read AGENTS.md itself.
           claude_args: |
             --setting-sources user --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git show:*),Bash(git diff:*),Bash(git log:*)"
+
+      # What the review ran comes from its transcript, never from the model,
+      # so a claim in the comment can be checked against it. The script comes
+      # from the base branch, so a PR can't change how its own record is
+      # written (only if the base has none yet, the PR's copy), and this step
+      # holds no token.
+      - name: Write the session record
+        id: record
+        if: always() && steps.app-token.outcome == 'success'
+        env:
+          EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          script="$RUNNER_TEMP/transcript.js"
+          if ! git show "origin/$BASE_REF:ci/scripts/transcript.js" > "$script" 2>/dev/null; then
+            echo "::warning::origin/$BASE_REF has no ci/scripts/transcript.js yet: using the PR's copy."
+            cp ci/scripts/transcript.js "$script"
+          fi
+          record="$RUNNER_TEMP/session-record.md"
+          node "$script" "$EXECUTION_FILE" --sha "${HEAD_SHA:0:7}" > "$record"
+          cat "$record" >> "$GITHUB_STEP_SUMMARY"
+          echo "file=$record" >> "$GITHUB_OUTPUT"
+
+      # Appends the record to this round of the review comment. It runs no
+      # code from the PR, only gh and jq, with the App token.
+      - name: Add the session record to the review comment
+        if: always() && steps.record.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RECORD: ${{ steps.record.outputs.file }}
+        run: |
+          short="${HEAD_SHA:0:7}"
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "claude-reborn[bot]") | .id' | tail -n 1)
+          if [ -z "$id" ]; then
+            { printf 'The reviewer posted no comment for `%s`.\n\n' "$short"; cat "$RECORD"; } > "$RUNNER_TEMP/new.md"
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/new.md" > /dev/null
+            exit 0
+          fi
+          old="$RUNNER_TEMP/comment.md"
+          gh api "repos/$REPO/issues/comments/$id" --jq .body > "$old"
+          add="$RUNNER_TEMP/add.md"
+          if grep -q "^## Round [0-9]* ($short)" "$old"; then
+            cp "$RECORD" "$add"
+          else
+            { printf 'The reviewer posted no round for `%s`.\n\n' "$short"; cat "$RECORD"; } > "$add"
+          fi
+          # GitHub caps a comment at 65,536 characters: past that, keep only
+          # the record's summary line.
+          if [ $(( $(wc -c < "$old") + $(wc -c < "$add") )) -gt 64000 ]; then
+            head -n 1 "$add" > "$add.short" && mv "$add.short" "$add"
+          fi
+          { cat "$old"; printf '\n'; cat "$add"; } > "$RUNNER_TEMP/new.md"
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/new.md" > /dev/null
