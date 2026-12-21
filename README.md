@@ -26,7 +26,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 | `pr-description` | Generates structured PR descriptions: current behavior in Summary, new behavior in Changes, screenshots or runtime output, 5-dimension risk assessment (LOW/MEDIUM/HIGH/CRITICAL), Needs human review, and Unresolved findings — the model writes the prose and gate results as JSON, and `render-pr-body.js` renders the body (risk computed by `verify-risk-level.js`, prose checked by `check-pr-body.js`) |
 | `commit-push-pr` | Two-mode inner loop: fast atomic commits (no gates), then gated PR creation once at the PR boundary — repo tests/verify + built-in `/code-review` & `/security-review` + fresh-context `code-reviewer`, bounded 2-round fix loop + 1 LOW cleanup pass + closing review, hard stops (`[BLOCKED]` draft when unattended), unattended `Friction:` reporting, and concise release mode (`release-mode.md`) |
 | `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, status tracking through release, and `dev-tasks.js` closeout helpers |
-| `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (a deny rule for what can't be taken back; a hook, CI check, test, or lint rule for what must hold every time; prose for judgment calls) OR prunes stale/bloated rules (`/doctor prompt-audit`) — always consent-gated |
+| `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (a deny rule for what can't be taken back; a hook, CI check, test, or lint rule for what must hold every time; prose for judgment calls) OR prunes stale/bloated rules (`/doctor prompt-audit`); on request, a retro over the last 50 merged PRs proposes a guard per problem found in 2+ PRs (local session, needs `gh`) — always consent-gated |
 | `review-plan` | Fresh-context staff engineer critique of a plan before execution, with a LOW/MEDIUM/HIGH/CRITICAL risk level on the `pr-description` scale |
 
 ### Bundled (already in Claude Code — use alongside this plugin)
@@ -317,6 +317,7 @@ each repo's `.claude/` directory — see [Migrating from v2](#migrating-from-v2)
 "let's plan GitHub issue #31"    → dev-tasks skill (creates .claude/dev/features/<date>-gh-31-<slug>/)
 "catch me up"                    → dev-tasks skill (reads existing task files)
 "no, do it this way" (a correction) → sharpen skill (proposes a harness rule; asks consent first)
+"run a sharpen retro"            → sharpen skill, retro mode (last 50 merged PRs; local session with gh)
 ```
 
 ### Slash commands
@@ -373,6 +374,9 @@ shows its source, not the page).
    drift, enforcement claims against the repo settings, contradictions,
    cross-harness setup, bloated/stale rules, and rules that could be enforced)
 2. `/doctor prompt-audit`: prune bloated or hobbling prompt instructions
+3. `sharpen` retro, every few weeks: "run a sharpen retro" reads the last 50
+   merged PRs with `gh` (a local session: `gh pr` doesn't work in the cloud),
+   groups problems found in 2 or more, and proposes one guard per group
 
 ### Releasing an Integration Branch
 For repos that merge features into an integration branch (e.g. `dev`) and

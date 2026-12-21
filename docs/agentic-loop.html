@@ -464,7 +464,7 @@ verification NOT RUN; AGENTS.md changed: slugify path corrected (fix loop).
     <table>
       <thead><tr><th>Component</th><th>When</th><th>What it may change</th></tr></thead>
       <tbody>
-        <tr><td><code>sharpen</code></td><td>After a mistake or hobbling rule</td><td>Adds a minimal guard (a deny rule for what can't be taken back, else a hook, CI check, test, lint rule, or prose) or prunes stale/bloated rules, only with explicit consent in that conversation</td></tr>
+        <tr><td><code>sharpen</code></td><td>After a mistake or hobbling rule, or when asked for a retro over merged PRs</td><td>Adds a minimal guard (a deny rule for what can't be taken back, else a hook, CI check, test, lint rule, or prose) or prunes stale/bloated rules, only with explicit consent in that conversation</td></tr>
         <tr><td><code>agent-sync</code></td><td>When the user asks to check or sync instruction files</td><td>Reports drift (including false enforcement claims), contradictions, setup bugs, bloated rules, and rules a deny rule, hook, or CI check could enforce; corrects facts only with explicit approval; never rules or decisions</td></tr>
         <tr><td><code>code-reviewer</code></td><td>Ship mode gate</td><td>Read-only but for its own report file; reports drifted factual claims in instruction files as <code>harness</code> findings</td></tr>
         <tr><td>Fix loop</td><td>Ship mode Step 4</td><td>Corrects those factual claims itself, without agent-sync, and names each changed file on Needs human review</td></tr>
