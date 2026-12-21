@@ -107,9 +107,12 @@ jobs:
                  one line "Still open from earlier rounds:" naming the open
                  ones, or "none". End the round with a line "Needs human
                  review:" for the whole PR, or "nothing beyond a normal review".
-               - Post the whole comment with
-                 `gh pr comment --edit-last --create-if-none`, so it edits
-                 your earlier comment rather than adding one.
+               - Write the whole comment with the Write tool to
+                 `${{ runner.temp }}/review-comment.md`, the one file you may
+                 write, then post it with `gh pr comment
+                 ${{ github.event.pull_request.number }} --edit-last
+                 --create-if-none --body-file ${{ runner.temp }}/review-comment.md`,
+                 so it edits your earlier comment rather than adding one.
             5. Post each new finding on a line the diff changes as an inline
                comment on that line too, with
                `mcp__github_inline_comment__create_inline_comment`
@@ -118,23 +121,30 @@ jobs:
                post a second inline comment for a finding an earlier round
                marked "(inline)".
             6. Only post GitHub comments; don't reply with review text.
-            7. Report only what you read. Your tools are the read-only `git`
-               and `gh pr` commands above, the file tools and inline
-               comments: you can't run tests, scripts, linters or `node`, and
-               the `check` job runs the tests. Never write that you ran
+            7. Report only what you read. Your tools are Read, Grep, Glob,
+               the `git show`, `git diff`, `git log` and `gh pr` commands
+               above, Write for that one file, and inline comments. Anything
+               else is refused, including `node`, tests, scripts and linters
+               (the `check` job runs the tests). Run one command per Bash
+               call, with no `;`, `&&`, pipes or redirects: a command that
+               chains another is refused too. Never write that you ran
                something, or what a test, check or script returned, and never
                give a test count. Back each claim with the file:line you read,
                or say you didn't check it. After you post, the workflow
                appends a session record of every tool call your session made,
                taken from its transcript, so a claim it doesn't back is a
                false report.
+          # --permission-mode dontAsk: refuse every tool that isn't on the
+          # allowed list. The action's default for this mode is auto, where a
+          # classifier approves most commands and --allowedTools only
+          # pre-approves: round 3 on #67 ran cat, sed and heredocs that way.
           # --setting-sources user: load no .claude/ settings from the repo.
           # The action restores them from the base branch, so main's Stop
           # hook would otherwise run the PR's own scripts and tests in this
           # job, beside the tokens, and send the reviewer back to fix them.
           # The prompt has the reviewer read AGENTS.md itself.
           claude_args: |
-            --setting-sources user --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git show:*),Bash(git diff:*),Bash(git log:*)"
+            --permission-mode dontAsk --setting-sources user --allowedTools "Read,Grep,Glob,ToolSearch,Edit(/${{ runner.temp }}/review-comment.md),mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git show:*),Bash(git diff:*),Bash(git log:*)"
 
       # What the review ran comes from its transcript, never from the model,
       # so a claim in the comment can be checked against it. The script comes
