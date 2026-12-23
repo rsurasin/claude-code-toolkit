@@ -156,6 +156,28 @@ test('a code owner accepts a finding; anyone else, or an edited comment, is only
   }
 });
 
+test('a new finding under a resolved finding\'s ID fails the round instead of inheriting its /accept', () => {
+  const accept = comment('owner', '/accept F1 known and fine', 2);
+  const r1 = runRound(input({ report: report([high()]), new_threads: { F1: 'PRRT_1' } }));
+  const r2 = runRound(input({ head_sha: SHA[2], comments: [roundPosted(r1, 1), accept], report: report([resolved({ severity: 'HIGH' })], { kind: 're-review' }) }));
+  assert.strictEqual(r2.status, 'clean');
+  const comments = [roundPosted(r1, 1), accept, roundPosted(r2, 3)];
+  const third = (findings) => runRound(input({ head_sha: SHA[3], comments, report: report(findings, { kind: 're-review' }) }));
+  const reused = third([high({ severity: 'CRITICAL', file: 'src/b.js', line: 1 })]);
+  assert.strictEqual(reused.status, 'review-failed');
+  assert.match(reused.errors.join('\n'), /F1 was resolved in an earlier round: a new finding takes the next unused ID/);
+  assert.strictEqual(third([high({ id: 'F2', severity: 'CRITICAL' })]).status, 'blocked');
+  assert.strictEqual(third([resolved({ severity: 'HIGH' })]).status, 'clean');
+});
+
+test('a finding on a line the PR adds can\'t be passed off as existing', () => {
+  const existing = (line) => high({ status: 'existing', perf_regression: undefined, line });
+  const r = runRound(input({ report: report([existing(10)]) }));
+  assert.strictEqual(r.status, 'review-failed');
+  assert.match(r.errors.join('\n'), /a finding on a changed line is never existing/);
+  assert.strictEqual(runRound(input({ report: report([existing(13)]) })).status, 'clean', 'a context line');
+});
+
 test('a linked issue with no description is an empty one', () => {
   const issue = { number: 7, title: 'X', body: null };
   const r1 = runRound(input({ issue }));

@@ -184,6 +184,15 @@ function applyFirstGrades(rounds, findings) {
   return out;
 }
 
+/**
+ * IDs in this report that an earlier round resolved. A new finding under an
+ * old ID would inherit its `/accept`, its grade and its thread.
+ */
+function reusedIds(rounds, findings) {
+  const last = new Map(rounds.flatMap((r) => (r.findings || []).map((f) => [f.id, f.status])));
+  return findings.filter((f) => f.status !== 'resolved' && last.get(f.id) === 'resolved').map((f) => f.id);
+}
+
 /** Round 1's scope snapshot: hashes of the PR body and the linked issue (null when none is linked). */
 function snapshotScope({ body, issue }) {
   return {
@@ -259,9 +268,9 @@ function readAuthorData(body) {
 /**
  * The head-side lines each file's diff hunks cover, from the pull request
  * files API (`[{ filename, patch }]`): GitHub accepts an inline comment only
- * on these lines.
+ * on these lines. With `addedOnly`, just the lines the PR adds.
  */
-function diffLines(files) {
+function diffLines(files, { addedOnly = false } = {}) {
   const map = new Map();
   for (const file of files || []) {
     const lines = new Set();
@@ -274,7 +283,7 @@ function diffLines(files) {
       }
       if (!line || row.startsWith('\\')) continue;
       if (row.startsWith('-')) continue;
-      lines.add(line);
+      if (!addedOnly || row.startsWith('+')) lines.add(line);
       line++;
     }
     map.set(file.filename, lines);
@@ -570,6 +579,7 @@ module.exports = {
   isStale,
   nextRound,
   applyFirstGrades,
+  reusedIds,
   snapshotScope,
   scopeChanges,
   readAuthorData,

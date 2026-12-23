@@ -14,6 +14,11 @@
  * "nothing to see". Text from the author, commenters and the reviewer is
  * cleaned on the way in (untrusted.js).
  *
+ * The report must already have passed `review-report.js check --base`, which
+ * also checks each `fix_commit` against the branch. The rest of that check is
+ * repeated here, so a workflow that skips it still can't pass a finding off
+ * as existing on a line the PR adds.
+ *
  * It runs twice a round, since a thread's ID exists only after its inline
  * comment is posted: once with `new_threads: {}` to learn which inline
  * comments to post, then with the threads they opened, for the summary.
@@ -26,7 +31,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { validateReport, repoRootOf, SCHEMA_V2 } = require('../../skills/pr-description/scripts/review-report');
+const { validateReport, checkExistingOnChangedLines, repoRootOf, SCHEMA_V2 } = require('../../skills/pr-description/scripts/review-report');
 const risk = require('./risk');
 const pub = require('./publish');
 const { cleanText } = require('./untrusted');
@@ -133,6 +138,12 @@ function runRound(input, { repoRoot } = {}) {
 
   const { report, errors: reportErrors } = validateReport(input.report, { repoRoot });
   if (input.report.schema !== SCHEMA_V2) reportErrors.unshift(`"schema" must be "${SCHEMA_V2}"`);
+  const added = pub.diffLines(input.changed_files, { addedOnly: true });
+  if (report) {
+    const ranges = new Map([...added].map(([file, lines]) => [file, [...lines].map((n) => [n, n])]));
+    reportErrors.push(...checkExistingOnChangedLines(report, ranges));
+    reportErrors.push(...pub.reusedIds(rounds, report.findings).map((id) => `${id} was resolved in an earlier round: a new finding takes the next unused ID`));
+  }
   if (reportErrors.length) {
     // The errors quote the report, which may describe a security finding.
     const n = reportErrors.length;

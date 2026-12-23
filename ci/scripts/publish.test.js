@@ -221,6 +221,7 @@ test('diffLines: the head-side lines inside each hunk', () => {
   const lines = pub.diffLines(FILES);
   assert.deepStrictEqual([...lines.get('src/a.js')].sort((a, b) => a - b), [9, 10, 11, 12, 13]);
   assert.strictEqual(lines.get('bin/blob.png').size, 0);
+  assert.deepStrictEqual([...pub.diffLines(FILES, { addedOnly: true }).get('src/a.js')], [10, 11, 12]);
 });
 
 test('planInline: inline only on diff lines, once per finding, never for withheld or resolved ones', () => {
