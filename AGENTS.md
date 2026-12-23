@@ -50,8 +50,11 @@ the ruleset on `main` is what blocks a direct or forced push there.
   `transcript.js`. It holds `reviewer.md` (the review prompt for repos that
   use this toolkit; it writes the `code-review/v2` report) and
   zero-dependency `scripts/*.js` with `node:test` suites:
-  `risk.js` (the risk rubric, the one-way-door call and code-owner
-  overrides) and `publish.js` (the per-round summary comment and its hidden
+  `review-round.js` (the one entry point: checks everything the workflow
+  fetched, returns everything it posts), `untrusted.js` (whose PR comment
+  counts, and the cleaner for text the author, commenters or the reviewer
+  wrote), `risk.js` (the risk rubric, the one-way-door call and code-owner
+  overrides), `publish.js` (the per-round summary comment and its hidden
   state, trusted rounds, first grades, the append-only scope log, inline
   comments, threads to resolve, withheld security details, the status)
   and `transcript.js` (the session record: every tool call the review made,
