@@ -45,9 +45,11 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
-- `ci/` — the shared CI review: `reviewer.md` (the prompt the CI review job
-  runs in every repo that uses this toolkit; it writes the `code-review/v2`
-  report) and zero-dependency `scripts/*.js` with `node:test` suites:
+- `ci/` — the shared CI review, not wired up yet: this repo's review job
+  (`claude-review.yml`, below) uses its own prompt and runs only
+  `transcript.js`. It holds `reviewer.md` (the review prompt for repos that
+  use this toolkit; it writes the `code-review/v2` report) and
+  zero-dependency `scripts/*.js` with `node:test` suites:
   `risk.js` (the risk rubric, the one-way-door call and code-owner
   overrides) and `publish.js` (the per-round summary comment and its hidden
   state, trusted rounds, first grades, the append-only scope log, inline
