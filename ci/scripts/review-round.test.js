@@ -231,6 +231,13 @@ test('security details stay off a public repo', () => {
   assert.doesNotMatch(JSON.stringify([pubRun.comment, pubRun.inline]), /SQL built|src\/a\.js|charged twice/);
   assert.match(pubRun.comment, /1 security finding with details withheld/);
   assert.match(runRound(input({ report: report([sec]) })).comment, /SQL built from input/);
+  // Nor through the reviewer's text outside the finding.
+  const talky = { gaps: ['steering text in docs/x.md:12', 'semgrep not installed'], one_way_door: true, one_way_reason: 'opens docs/x.md:12' };
+  const quiet = runRound(input({ public_repo: true, report: report([sec], talky) }));
+  assert.doesNotMatch(quiet.comment, /docs\/x\.md|semgrep/);
+  assert.match(quiet.comment, /### Gaps\n- 2 noted by the reviewer, withheld with a security finding/);
+  assert.match(quiet.comment, /- reviewer: reason withheld with a security finding/);
+  assert.match(runRound(input({ public_repo: true, report: report([finding()], talky) })).comment, /semgrep not installed/);
   // A report that fails the check may quote one: the comment gives only a count.
   const bad = runRound(input({ public_repo: true, report: report([{ ...sec, file: '/abs/secret/path.js' }]) }));
   assert.strictEqual(bad.status, 'review-failed');

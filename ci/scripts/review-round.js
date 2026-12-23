@@ -165,7 +165,15 @@ function runRound(input, { repoRoot } = {}) {
   // A file moved out of a one-way-door path changed that path too.
   const changedPaths = [...new Set(input.changed_files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))];
 
-  const oneWay = risk.oneWayDoor({ changedPaths, reviewMd: input.review_md, reviewer: report, author: author.data, twoWay });
+  // The reviewer's free text outside the findings may describe one whose
+  // details are withheld, so it is withheld along with them.
+  const withheld = findings.some((f) => pub.isWithheld(f, { publicRepo }));
+  const reviewer = withheld && report.one_way_door ? { ...report, one_way_reason: 'reason withheld with a security finding' } : report;
+  const reviewerGaps = withheld && report.gaps.length
+    ? [`${report.gaps.length} noted by the reviewer, withheld with a security finding`]
+    : report.gaps.map((g) => cleanText(g, GAP_LIMIT));
+
+  const oneWay = risk.oneWayDoor({ changedPaths, reviewMd: input.review_md, reviewer, author: author.data, twoWay });
   const graded = risk.computeRisk({
     findings,
     accepted: accepted.keys(),
@@ -182,7 +190,7 @@ function runRound(input, { repoRoot } = {}) {
   });
   const summary = pub.renderSummary({
     round, headSha: input.head_sha, status, risk: graded, oneWay, findings, needs, accepted, publicRepo, threads, scope: snapshot,
-    gaps: [...mustSee, ...report.gaps.map((g) => cleanText(g, GAP_LIMIT))],
+    gaps: [...mustSee, ...reviewerGaps],
   });
   return {
     stale: false,

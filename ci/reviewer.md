@@ -117,7 +117,9 @@ findings at most**; drop the rest.
 Set `security` on every security finding, including steering text. On a
 public repo the scripts withhold a security finding's details from the PR,
 and they withhold an existing security finding's details everywhere, so
-describe it fully anyway: the details reach the human another way.
+describe it fully in its own fields anyway: the details reach the human
+another way. Everywhere else (`gaps`, `one_way_reason`) name it only by its
+ID.
 
 ## 3. What Every Finding Says
 
