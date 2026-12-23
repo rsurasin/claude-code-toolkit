@@ -6,9 +6,8 @@ description: >
   architecture, ordering, one-way doors, and testing, returning a
   LOW/MEDIUM/HIGH/CRITICAL risk level (pr-description's levels, adapted for
   plans). Use when the user asks, once a complicated feature or bug fix has
-  its plan written to the dev-tasks `plan.md` (auto mode is the default; a
-  Plan Mode plan counts too), or proactively before executing a one-way-door
-  plan.
+  its plan written to the dev-tasks `plan.md` (a Plan Mode plan counts too),
+  or proactively before executing a one-way-door plan.
 ---
 
 # Review Plan — Staff Engineer Critique
