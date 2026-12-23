@@ -18,15 +18,12 @@
  *   raise the level; runtime verification N/A never does either.
  */
 
+const { normalizeLogin, loginOf, distrust } = require('./untrusted');
+
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const RANK = Object.fromEntries(SEVERITIES.map((s, i) => [s, i]));
 const TESTS = ['PASS', 'FAIL', 'NOT RUN'];
 const RUNTIME = ['PASS', 'NOT RUN', 'N/A'];
-
-/** A GitHub login compared case-insensitively, with any `[bot]` suffix dropped. */
-function normalizeLogin(login) {
-  return String(login || '').trim().replace(/^@/, '').replace(/\[bot\]$/i, '').toLowerCase();
-}
 
 /** The user logins CODEOWNERS names, on any rule. Teams and emails are skipped. */
 function parseCodeowners(text) {
@@ -111,18 +108,19 @@ function matchOneWayPaths(changedPaths, patterns) {
 
 /**
  * `/accept <id> <reason>` and `/two-way <reason>` lines in PR comments.
- * Only a code owner's command counts, and a command without a reason
- * doesn't; everything ignored is returned with why, so the summary can
- * list it. Comments: `{ author: { login } | user: { login }, body,
- * createdAt | created_at }`, oldest first. The latest `/two-way` wins.
+ * Only a code owner's command in a comment nobody edited counts (the
+ * comment rule in untrusted.js), and a command without a reason doesn't;
+ * everything ignored is returned with why, so the summary can list it.
+ * Comments come oldest first. The latest `/two-way` wins.
  */
 function parseOverrides(comments, owners) {
   const accepts = new Map();
   let twoWay = null;
   const ignored = [];
-  for (const c of comments || []) {
-    const login = normalizeLogin((c.author && c.author.login) || (c.user && c.user.login));
-    const at = c.createdAt || c.created_at || null;
+  for (const c of comments) {
+    const login = loginOf(c) || 'an unknown author';
+    const at = c.createdAt;
+    const untrusted = distrust(c, { type: 'User', logins: owners });
     for (const line of String(c.body || '').split(/\r?\n/)) {
       const text = line.trim();
       const accept = text.match(/^\/accept(?:\s+(\S+))?(?:\s+(.*))?$/i);
@@ -130,8 +128,9 @@ function parseOverrides(comments, owners) {
       if (!accept && !two) continue;
       const command = accept ? '/accept' : '/two-way';
       const reason = ((accept ? accept[2] : two[1]) || '').trim();
-      if (!owners.has(login)) {
-        ignored.push({ author: login, command, why: 'not a code owner' });
+      if (untrusted) {
+        const why = untrusted === 'edited' ? 'the comment was edited after it was posted; post the command in a new comment' : 'not a code owner';
+        ignored.push({ author: login, command, why });
         continue;
       }
       if (accept) {
@@ -254,7 +253,6 @@ module.exports = {
   RANK,
   TESTS,
   RUNTIME,
-  normalizeLogin,
   parseCodeowners,
   parseOneWayPaths,
   globToRegExp,

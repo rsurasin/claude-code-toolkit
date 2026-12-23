@@ -205,15 +205,19 @@ test('parseCodeowners collects user logins from every rule', () => {
 
 test('parseOverrides: code owners only, reasons required, the latest /two-way wins', () => {
   const owners = new Set(['owner']);
+  const by = (login, body, minute, over = {}) => ({ author: { __typename: 'User', login }, body, createdAt: `2026-12-19T10:0${minute}:00Z`, lastEditedAt: null, ...over });
   const comments = [
-    { author: { login: 'Owner' }, body: 'Looks fine.\n/accept F2 the retry is idempotent upstream', createdAt: '2026-12-19T10:00:00Z' },
-    { author: { login: 'teammate' }, body: '/accept F3 I think it is fine', createdAt: '2026-12-19T10:01:00Z' },
-    { user: { login: 'owner' }, body: '/accept F4', created_at: '2026-12-19T10:02:00Z' },
-    { user: { login: 'owner' }, body: '/accept nonsense reason', created_at: '2026-12-19T10:03:00Z' },
-    { author: { login: 'owner' }, body: '/two-way', createdAt: '2026-12-19T10:04:00Z' },
-    { author: { login: 'owner' }, body: '/two-way seed data only', createdAt: '2026-12-19T10:05:00Z' },
-    { author: { login: 'owner' }, body: '/two-way the migration is additive', createdAt: '2026-12-19T10:06:00Z' },
-    { author: { login: 'owner' }, body: 'a line mentioning /accept F9 mid-sentence is not a command' },
+    by('Owner', 'Looks fine.\n/accept F2 the retry is idempotent upstream', 0),
+    by('teammate', '/accept F3 I think it is fine', 1),
+    by('owner', '/accept F4', 2),
+    by('owner', '/accept nonsense reason', 3),
+    by('owner', '/two-way', 4),
+    by('owner', '/two-way seed data only', 5),
+    by('owner', '/two-way the migration is additive', 6),
+    by('owner', 'a line mentioning /accept F9 mid-sentence is not a command', 7),
+    by('owner', '/accept F5 it is fine', 8, { lastEditedAt: '2026-12-19T11:00:00Z' }),
+    by('owner', '/two-way not a person', 9, { author: { __typename: 'Bot', login: 'owner' } }),
+    by('owner', '/accept F6 no author', 9, { author: null }),
   ];
   const o = risk.parseOverrides(comments, owners);
   assert.deepStrictEqual([...o.accepts.keys()], ['F2']);
@@ -226,14 +230,11 @@ test('parseOverrides: code owners only, reasons required, the latest /two-way wi
       'owner /accept: needs a reason after F4',
       'owner /accept: needs a finding ID (F1, F2, …)',
       'owner /two-way: needs a reason',
+      'owner /accept: the comment was edited after it was posted; post the command in a new comment',
+      'owner /two-way: not a code owner',
+      'an unknown author /accept: not a code owner',
     ]
   );
-});
-
-test('normalizeLogin drops @ and [bot] and ignores case', () => {
-  assert.strictEqual(risk.normalizeLogin('@Claude-Reborn[bot]'), 'claude-reborn');
-  assert.strictEqual(risk.normalizeLogin('claude-reborn'), 'claude-reborn');
-  assert.strictEqual(risk.normalizeLogin(undefined), '');
 });
 
 test("this repo's REVIEW.md lists one-way-door paths the risk script can read", () => {

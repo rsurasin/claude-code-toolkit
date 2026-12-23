@@ -16,7 +16,8 @@
  */
 
 const crypto = require('node:crypto');
-const { RANK, normalizeLogin } = require('./risk');
+const { RANK } = require('./risk');
+const { normalizeLogin, loginOf, distrust } = require('./untrusted');
 
 const MARKER = 'claude-code-toolkit:review-round';
 const PR_BODY_MARKER = 'claude-code-toolkit:pr-body';
@@ -69,17 +70,12 @@ function decodeState(body) {
   }
 }
 
-const loginOf = (c) => normalizeLogin((c.author && c.author.login) || (c.user && c.user.login));
-const createdOf = (c) => c.createdAt || c.created_at || '';
-
 /**
  * The trusted earlier rounds, from the PR's comments (oldest first):
- * `{ rounds, errors, ignored }`. Comments come from GraphQL with
- * `lastEditedAt` (null when never edited). `gh pr view --json comments`
- * gives only `includesCreatedEdit` and the REST API neither, so a round
- * comment without `lastEditedAt` is an error. A round comment by the
- * review App that was edited, can't be read, or breaks the round sequence
- * is an error, and the caller fails closed. A comment by anyone else that
+ * `{ rounds, errors, ignored }`. The comment rule in untrusted.js decides
+ * whose comment counts. A round comment by the review App that was edited
+ * (or doesn't say), can't be read, or breaks the round sequence is an
+ * error, and the caller fails closed. A comment by anyone else that
  * carries the marker (a human quoting a round) is never trusted as state,
  * so it is only listed in `ignored`: failing on it would let any commenter
  * block the review. `comments` has no default: a failed fetch must not
@@ -92,20 +88,19 @@ function readRounds(comments, { botLogin } = {}) {
   const errors = [];
   const rounds = [];
   const ignored = [];
-  const sorted = [...comments].sort((a, b) => String(createdOf(a)).localeCompare(String(createdOf(b))));
+  const sorted = [...comments].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   for (const c of sorted) {
     if (!String(c.body || '').includes(MARKER)) continue;
-    const id = c.id || c.databaseId || '?';
-    if (loginOf(c) !== bot) {
+    const id = c.id || '?';
+    const untrusted = distrust(c, { type: 'Bot', logins: new Set([bot]) });
+    if (untrusted === 'author') {
       ignored.push({ author: loginOf(c) || 'an unknown author', command: 'a review-round marker', why: `only ${bot}'s round comments carry review state` });
       continue;
     }
-    if (c.lastEditedAt === undefined) {
-      errors.push(`review round comment ${id} doesn't say whether it was edited: fetch comments through GraphQL with lastEditedAt`);
-      continue;
-    }
-    if (c.lastEditedAt !== null) {
-      errors.push(`review round comment ${id} was edited at ${c.lastEditedAt}, so its state can't be trusted`);
+    if (untrusted === 'edited') {
+      errors.push(c.lastEditedAt === undefined
+        ? `review round comment ${id} doesn't say whether it was edited: fetch comments through GraphQL with lastEditedAt`
+        : `review round comment ${id} was edited at ${c.lastEditedAt}, so its state can't be trusted`);
       continue;
     }
     const state = decodeState(c.body);
