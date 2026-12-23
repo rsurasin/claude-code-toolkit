@@ -91,8 +91,9 @@ the corresponding skills and agents.
 Each case is a directory with a `prompt.md` and `graders/*.md`
 (`ship-mode-builtin-gates` has the agent save the PR body to
 `pr-body.md` and checks its format, and the ship report's, with regex
-graders; two `graders/reply-*.md` files keep the checks that need a
-judge, one check each).
+graders; three graders need a judge: `reply-unresolved-risk-table.md` on
+the reply, and `contract-preserved.md` and `race-fixed-in-code.md` on
+`accounts.py`).
 Every file needs frontmatter; the runner rejects a case without it.
 
 `prompt.md`: every case builds a scratch git project, so it grants the
@@ -152,9 +153,9 @@ and have the session include the block verbatim
 (`code-reviewer-finds-planted-bug` is a standalone review, which reports
 in markdown). Grade one finding with a regex that
 anchors on its `"id"` and stays inside that finding by stopping at the
-next `"id"` or the `"dropped"` key, with one lookahead per field so the
+next `"id"`, `"dropped"` or `"gaps"` key, with one lookahead per field so the
 key order after `id` doesn't matter:
-`"id":\s*"F\d+"(?=(?:(?!"id"|"dropped")[\s\S])*?"file":\s*"README\.md")(?=(?:(?!"id"|"dropped")[\s\S])*?"status":\s*"introduced")`.
+`"id":\s*"F\d+"(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"file":\s*"README\.md")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"status":\s*"introduced")`.
 The evals don't grade the JSON's validity or what `review-report.js`
 derives from it (Verdict, Fix loop, must fix, gate rows): the
 scripts' unit tests cover those. A fixture report in a prompt must pass
