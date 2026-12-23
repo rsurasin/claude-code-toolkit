@@ -181,8 +181,8 @@ each section from what actually ran, and pass the body to
 `gh pr create --body-file`. Exception for now: `render-pr-body.js` still renders
 an older set of sections, so a PR opened through `pr-description` keeps that
 layout; add its decisions and evidence to the prose. Security details depend
-on the repo's visibility: withheld on a public repo, given in full on a
-private one.
+on the repo's visibility: withheld on a public repo; on a private one, given
+in full except for existing findings, which are withheld everywhere.
 
 ## Working Tree vs Installed Plugin
 
