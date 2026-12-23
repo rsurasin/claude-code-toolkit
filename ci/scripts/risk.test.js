@@ -135,6 +135,16 @@ test('globToRegExp: folders, single and double stars, unanchored names', () => {
   assert.ok(!m('supabase/migrations/', 'apps/supabase/migrations/001.sql'));
   assert.ok(!m('/migrations/', 'db/migrations/001.sql'));
   assert.ok(m('/migrations/', 'migrations/001.sql'));
+  assert.ok(!m('migrations/', 'migrations'));
+  // Without the trailing `/`, a name matches the file or everything in
+  // the folder of that name.
+  assert.ok(m('supabase/migrations', 'supabase/migrations/001.sql'));
+  assert.ok(m('supabase/migrations', 'supabase/migrations/a/b.sql'));
+  assert.ok(m('migrations', 'db/migrations/001.sql'));
+  assert.ok(m('migrations', 'migrations'));
+  assert.ok(!m('migrations', 'db/migrations.sql'));
+  assert.ok(!m('supabase/migrations', 'supabase/migrations2/001.sql'));
+  assert.ok(m('ci/*.js', 'ci/risk.js') && !m('ci/*.js', 'ci/risk.json'));
   assert.ok(m('skills/*/scripts/risk.js', 'skills/x/scripts/risk.js'));
   assert.ok(!m('skills/*/scripts/risk.js', 'skills/x/y/scripts/risk.js'));
   assert.ok(m('**/auth/**', 'internal/auth/jwt.go'));

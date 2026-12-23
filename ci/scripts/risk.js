@@ -68,7 +68,9 @@ function parseOneWayPaths(reviewMd) {
  * folders, `*` and `?` stay within one, a trailing `/` matches everything
  * under that folder, and a pattern with no `/` but a trailing one matches
  * in any folder (as in .gitignore, `migrations/` matches
- * `db/migrations/001.sql`).
+ * `db/migrations/001.sql`). A pattern without the trailing `/` matches a
+ * file of that name or everything in a folder of that name
+ * (`supabase/migrations` matches `supabase/migrations/001.sql`).
  */
 function globToRegExp(pattern) {
   let p = String(pattern).trim().replace(/^\.\//, '');
@@ -93,7 +95,7 @@ function globToRegExp(pattern) {
     else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   }
   const prefix = anyFolder ? '(?:.*/)?' : '';
-  return new RegExp(`^${prefix}${re}$`);
+  return new RegExp(`^${prefix}${re}(?:/.*)?$`);
 }
 
 /** The changed paths a one-way-door pattern matches: `[{ path, pattern }]`. */
