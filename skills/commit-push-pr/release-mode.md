@@ -50,9 +50,10 @@ the user.
    `ship-context.js flags --body-file <file> --hard-stop
    <none|unattended-blocked|attended-proceed> [--review-failed]
    [--existing-pr] --title '<title>'` (`--hard-stop` always explicit: the
-   default is `none`), apply its output, then create/edit via `--body-file`,
-   with the title `Release <integration> → <default> (<YYYY-MM-DD>)` as the
-   script prints it.
+   default is `none`; pass `--existing-pr` when updating an open release PR),
+   apply its output (label flag, title, `gh pr ready` action), then create/edit
+   via `--body-file`, with the title `Release <integration> → <default>
+   (<YYYY-MM-DD>)` as the script prints it.
    Append `release PR open (#<N>)` to each mapped folder's `context.md` Session
    Log (folders stay `merged to ..., not released` until merge).
 
