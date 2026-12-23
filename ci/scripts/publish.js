@@ -24,8 +24,9 @@ const COMMENT_LIMIT = 65536;
 const NEEDS_ITEM_LIMIT = 500;
 // How many Needs human review items each shortened summary keeps.
 const NEEDS_SHOWN = { short: 50, counts: 20 };
-// How many changed harness files are named one by one.
+// How many changed harness files, and one-way-door paths, are named one by one.
 const HARNESS_SHOWN = 20;
+const DOOR_PATHS_SHOWN = 5;
 const STATUSES = ['clean', 'blocked', 'review-failed', 'guard-failed'];
 const HARNESS_RE = /^(?:AGENTS\.md|CLAUDE\.md|REVIEW\.md|\.agents\/|\.claude\/|\.github\/|ci\/)|(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
 // Harness files in the order they are named, so the cut never drops these first.
@@ -42,7 +43,9 @@ const isList = (v) => Array.isArray(v);
 const isBool = (v) => typeof v === 'boolean';
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
-const escapeComments = (text) => String(text).replace(/<!--/g, '&lt;!--');
+// Every `<`, so no text from the author or reviewer can open an HTML
+// comment or tag (an unclosed `<details>` would fold everything below it).
+const escapeHtml = (text) => String(text).replace(/</g, '&lt;');
 const cut = (text, n = NEEDS_ITEM_LIMIT) => (String(text).length > n ? `${String(text).slice(0, n - 1)}…` : String(text));
 
 function encodeState(state) {
@@ -52,7 +55,7 @@ function encodeState(state) {
 /**
  * The state in a comment body: `null` without the marker, `{ error }` if it
  * can't be read. renderSummary writes the real marker last and escapes
- * `<!--` in everything above it, so only the last marker counts: one in
+ * every `<` in everything above it, so only the last marker counts: one in
  * quoted text above it never does.
  */
 function decodeState(body) {
@@ -344,7 +347,7 @@ function planInline(findings, lines, threads, { publicRepo } = {}) {
 }
 
 function inlineBody(f) {
-  return [`**[${f.severity}] ${f.id}** — ${f.what}`, '', detailLines(f).join('\n')].join('\n').trim();
+  return escapeHtml([`**[${f.severity}] ${f.id}** — ${f.what}`, '', detailLines(f).join('\n')].join('\n').trim());
 }
 
 function detailLines(f) {
@@ -495,7 +498,14 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
     ];
     if (risk && risk.reasons.length) lines.push(`**Why:** ${risk.reasons.join('; ')}`);
     if (oneWay && oneWay.flagged) {
-      const src = oneWay.sources.map((s) => (s.detail ? `${s.source}: ${Array.isArray(s.detail) ? s.detail.join(', ') : s.detail}` : s.source)).join(' · ');
+      // The first few matched paths and a count, and each reason cut, so a
+      // PR touching many one-way paths can't push the findings out.
+      const detail = (d) => {
+        if (!Array.isArray(d)) return cut(d);
+        const more = d.length - DOOR_PATHS_SHOWN;
+        return cut(d.slice(0, DOOR_PATHS_SHOWN).join(', ') + (more > 0 ? `, and ${more} more` : ''));
+      };
+      const src = oneWay.sources.map((s) => (s.detail ? `${s.source}: ${detail(s.detail)}` : s.source)).join(' · ');
       lines.push(`**One-way door:** ${oneWay.one_way ? 'yes' : 'overridden'} — ${src}`);
     }
     lines.push('', '### Needs human review');
@@ -525,10 +535,10 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
       lines.push(...gaps.map((g) => `- ${g}`));
     }
     if (mode !== 'full') lines.push('', `_Details shortened to fit GitHub's comment limit; the inline comments carry them._`);
-    // Scope entries and finding text come from the PR author and the
-    // reviewer: escape any HTML comment in them, so none can pass for the
+    // Scope entries, reasons and finding text come from the PR author and
+    // the reviewer: escape every `<` in them, so none can pass for the
     // state marker below or hide text from the human.
-    return `${escapeComments(lines.join('\n'))}\n\n${state}`;
+    return `${escapeHtml(lines.join('\n'))}\n\n${state}`;
   };
   for (const mode of ['full', 'short', 'counts']) {
     const text = build(mode);

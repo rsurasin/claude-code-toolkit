@@ -337,6 +337,38 @@ test('renderSummary: scope entries can\'t push the scope flags out of a shortene
   assert.match(r.text, /- and \d+ more, cut to fit the comment limit/);
 });
 
+test('renderSummary: a one-way door over many paths, or with long reasons, keeps the findings', () => {
+  const changedPaths = Array.from({ length: 1000 }, (_, i) => `supabase/migrations/${String(i).padStart(4, '0')}_change.sql`);
+  const oneWay = risk.oneWayDoor({
+    changedPaths,
+    reviewMd: '## One-way-door paths\n- `supabase/migrations/`\n',
+    reviewer: { one_way: true, reason: 'r'.repeat(5000) },
+    author: { one_way: true, reason: 'a'.repeat(5000) },
+  });
+  const r = pub.renderSummary(summaryInput({ oneWay }));
+  assert.strictEqual(r.mode, 'full');
+  const line = r.text.split('\n').find((l) => l.startsWith('**One-way door:**'));
+  assert.match(line, /paths: supabase\/migrations\/0000_change\.sql \(supabase\/migrations\/\),.*, and 995 more/);
+  assert.ok(line.length < 2000, `one-way-door line is ${line.length} characters`);
+  assert.match(r.text, /### Unresolved findings\n- \*\*\[HIGH\]\*\* F1/);
+});
+
+test('renderSummary and inline comments escape every `<` from the author or reviewer', () => {
+  const oneWay = risk.oneWayDoor({ changedPaths: [], reviewMd: '', author: { one_way: true, reason: 'adds a table <details><summary>x' } });
+  const { text } = pub.renderSummary(summaryInput({
+    oneWay,
+    needs: ['scope change 2026-12-20: <img src=x> and <details>'],
+    findings: [finding({ id: 'F1', what: 'a <b>bold</b> claim', fix: '</details> then <!-- hide -->' })],
+  }));
+  const shown = text.slice(0, text.lastIndexOf(`<!-- ${pub.MARKER} `));
+  assert.doesNotMatch(shown, /</);
+  assert.match(shown, /adds a table &lt;details>&lt;summary>x/);
+  assert.match(shown, /a &lt;b>bold&lt;\/b> claim/);
+  assert.match(shown, /&lt;\/details> then &lt;!-- hide -->/);
+  const plan = pub.planInline([finding({ what: '<details>open', fix: '<!-- x -->' })], pub.diffLines(FILES), {}, { publicRepo: false });
+  assert.doesNotMatch(plan.inline[0].body, /</);
+});
+
 test('renderSummary: a long Needs human review list is cut in the shorter forms, never the findings', () => {
   const long = 'x'.repeat(2000);
   const findings = Array.from({ length: 30 }, (_, i) => finding({ id: `F${i + 1}`, impact: long, consequence: long }));
