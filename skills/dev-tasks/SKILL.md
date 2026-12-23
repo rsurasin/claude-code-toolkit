@@ -102,8 +102,9 @@ transition (and `release PR closed (#N)` if a release PR closes unmerged).
   ```
   The input is a JSON array of `{ "number", "title", "headRefName",
   "closesIssues" }`, with `closesIssues` the same-repo issue numbers from the
-  PR's closing keywords; a missing or misnamed field is not an error, the PR
-  just maps to nothing. Maps PRs by `gh-<N>-` branch → same-repo closed issue
+  PR's closing keywords. A missing or misnamed field is not an error: that way
+  of matching is skipped, so the PR may come back unmapped. Maps PRs by
+  `gh-<N>-` branch → same-repo closed issue
   → `status: PR open (#N)` in Session Log. Report unmapped PRs
   (`"release steps unknown"`), ambiguous PRs (more than one folder matched:
   ask which one), and unmapped folders (user-only, never in PR text).
