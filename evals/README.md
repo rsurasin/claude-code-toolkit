@@ -106,7 +106,8 @@ allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 <user-style prompt>
 ```
 
-`graders/criteria.md`: an LLM-judged checklist:
+`graders/<name>.md` for an LLM judge, one check per file (a judge failed a
+multi-item rubric on a reply that passed every item alone):
 
 ```markdown
 ---
@@ -114,7 +115,7 @@ type: llm
 weight: 1
 focus: trace   # default last_message: the judge sees only the final reply
 ---
-<PASS / FAIL criteria>
+<one PASS / FAIL check>
 ```
 
 With `focus: trace` the judge still sees only the first and last 12
