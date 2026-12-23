@@ -120,7 +120,7 @@ The renderer applies this rubric to the gate results — never invent evidence.
 ### Severity Scale
 
 All reviewers map onto one scale, defined by consequence — synced verbatim
-with `agents/code-reviewer.md`:
+with `agents/code-reviewer.md` and `ci/reviewer.md`:
 
 - **CRITICAL** — exploitable security vulnerability, data loss or
   corruption, or a change that breaks a core path for every user.
