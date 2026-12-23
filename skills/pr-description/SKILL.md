@@ -111,8 +111,8 @@ The renderer applies this rubric to the gate results — never invent evidence.
   `HIGH (findings, unverified)` (minor MEDIUM-floor gaps don't add `unverified`).
 - **CRITICAL:** one-way door combined with any gap or finding (unless zero
   evidence and zero findings → `HIGH (unverified)`), OR failing tests, OR
-  introduced CRITICAL finding (or any CRITICAL security finding outside ship
-  mode), OR serious performance regression, OR gates skipped in ship mode.
+  introduced CRITICAL finding (or, in `standalone` mode, any CRITICAL security
+  finding), OR serious performance regression, OR gates skipped in ship mode.
 - **One-way doors:** data migrations, data deletion, public API/schema/package
   changes, auth/permission changes, major dependency upgrades, infra mutations,
   or anything incurring spend.
