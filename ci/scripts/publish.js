@@ -27,14 +27,21 @@ const SCOPE_HEADING_RE = /^##\s+Scope changes\s*$/im;
 const SCOPE_ENTRY_RE = /^(?:[-*]\s+|#{3,6}\s+)(\d{4}-\d{2}-\d{2})\b[:\s—–-]*(.*)$/;
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
+const escapeComments = (text) => String(text).replace(/<!--/g, '&lt;!--');
 
 function encodeState(state) {
   return `<!-- ${MARKER} ${Buffer.from(JSON.stringify(state), 'utf8').toString('base64')} -->`;
 }
 
-/** The state in a comment body: `null` without the marker, `{ error }` if it can't be read. */
+/**
+ * The state in a comment body: `null` without the marker, `{ error }` if it
+ * can't be read. renderSummary writes the real marker last and escapes
+ * `<!--` in everything above it, so only the last marker counts: one in
+ * quoted text above it never does.
+ */
 function decodeState(body) {
-  const m = String(body || '').match(new RegExp(`<!-- ${MARKER} ([A-Za-z0-9+/=]+) -->`));
+  const all = [...String(body || '').matchAll(new RegExp(`<!-- ${MARKER} ([A-Za-z0-9+/=]+) -->`, 'g'))];
+  const m = all.length ? all[all.length - 1] : null;
   if (!m) return String(body || '').includes(MARKER) ? { error: 'the marker is malformed' } : null;
   try {
     return JSON.parse(Buffer.from(m[1], 'base64').toString('utf8'));
@@ -449,8 +456,10 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
       lines.push(...gaps.map((g) => `- ${g}`));
     }
     if (mode !== 'full') lines.push('', `_Details shortened to fit GitHub's comment limit; the inline comments carry them._`);
-    lines.push('', state);
-    return lines.join('\n');
+    // Scope entries and finding text come from the PR author and the
+    // reviewer: escape any HTML comment in them, so none can pass for the
+    // state marker below or hide text from the human.
+    return `${escapeComments(lines.join('\n'))}\n\n${state}`;
   };
   for (const mode of ['full', 'short', 'counts']) {
     const text = build(mode);
