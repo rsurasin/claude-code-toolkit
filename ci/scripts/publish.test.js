@@ -49,9 +49,9 @@ test('readRounds trusts only unedited round comments by the review App, in seque
   const r1 = roundComment({ round: 1, head_sha: HEAD, findings: [] });
   const r2 = roundComment({ round: 2, head_sha: HEAD, findings: [] });
   const human = { id: 'IC_h', author: { login: 'owner' }, body: 'Looks good', createdAt: '2026-12-19T10:05:00Z' };
-  // The REST shape works too (user.login with [bot]).
-  const restR3 = { id: 9, user: { login: BOT }, body: pub.encodeState({ round: 3, head_sha: HEAD }), created_at: '2026-12-19T10:09:00Z' };
-  const ok = pub.readRounds([r2, human, r1, restR3], { botLogin: BOT });
+  // A login in the REST shape works too (user.login with [bot]).
+  const restLogin = { id: 9, user: { login: BOT }, body: pub.encodeState({ round: 3, head_sha: HEAD }), created_at: '2026-12-19T10:09:00Z', lastEditedAt: null };
+  const ok = pub.readRounds([r2, human, r1, restLogin], { botLogin: BOT });
   assert.deepStrictEqual(ok.errors, []);
   assert.deepStrictEqual(ok.rounds.map((r) => r.round), [1, 2, 3]);
 
@@ -60,6 +60,14 @@ test('readRounds trusts only unedited round comments by the review App, in seque
 
   const edited = roundComment({ round: 1, head_sha: HEAD }, { lastEditedAt: '2026-12-19T11:00:00Z' });
   assert.match(pub.readRounds([edited], { botLogin: BOT }).errors.join('\n'), /was edited/);
+
+  // `gh pr view --json comments` and the REST API don't say whether a
+  // comment was edited: without the field, the round isn't trusted.
+  const { lastEditedAt, ...unknownEdit } = roundComment({ round: 1, head_sha: HEAD });
+  const noField = pub.readRounds([unknownEdit, { ...unknownEdit, id: 'IC_rest', last_edited_at: null }], { botLogin: BOT });
+  assert.deepStrictEqual(noField.rounds, []);
+  assert.match(noField.errors.join('\n'), /IC_1 doesn't say whether it was edited: fetch comments through GraphQL with lastEditedAt/);
+  assert.match(noField.errors.join('\n'), /IC_rest doesn't say whether it was edited/);
 
   const gap = roundComment({ round: 3, head_sha: HEAD });
   assert.match(pub.readRounds([r1, gap], { botLogin: BOT }).errors.join('\n'), /not contiguous: comment IC_3 is round 3, expected 2/);

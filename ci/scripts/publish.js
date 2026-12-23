@@ -43,13 +43,15 @@ function decodeState(body) {
 
 const loginOf = (c) => normalizeLogin((c.author && c.author.login) || (c.user && c.user.login));
 const createdOf = (c) => c.createdAt || c.created_at || '';
-const editedOf = (c) => c.lastEditedAt || c.last_edited_at || null;
 
 /**
  * The trusted earlier rounds, from the PR's comments (oldest first):
- * `{ rounds, errors }`. Any comment carrying the marker that isn't by the
- * review App, was edited, can't be read, or breaks the round sequence is an
- * error, and the caller fails closed.
+ * `{ rounds, errors }`. Comments come from GraphQL with `lastEditedAt`:
+ * neither `gh pr view --json comments` nor the REST API says whether a
+ * comment was edited, so a round comment without the field is an error.
+ * Any comment carrying the marker that isn't by the review App, was
+ * edited, can't be read, or breaks the round sequence is an error, and the
+ * caller fails closed.
  */
 function readRounds(comments, { botLogin }) {
   const bot = normalizeLogin(botLogin);
@@ -64,8 +66,12 @@ function readRounds(comments, { botLogin }) {
       errors.push(`comment ${id} by ${loginOf(c) || 'an unknown author'} carries a review-round marker but isn't from ${bot}`);
       continue;
     }
-    if (editedOf(c)) {
-      errors.push(`review round comment ${id} was edited at ${editedOf(c)}, so its state can't be trusted`);
+    if (c.lastEditedAt === undefined) {
+      errors.push(`review round comment ${id} doesn't say whether it was edited: fetch comments through GraphQL with lastEditedAt`);
+      continue;
+    }
+    if (c.lastEditedAt !== null) {
+      errors.push(`review round comment ${id} was edited at ${c.lastEditedAt}, so its state can't be trusted`);
       continue;
     }
     const state = decodeState(c.body);
