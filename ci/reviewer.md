@@ -150,7 +150,8 @@ on contract. A missing security control in added code is in scope.
 finding in the code and list it again by its ID, `resolved` with its
 `fix_commit`, or at the same or a higher severity. The first grade stands:
 never lower it and never re-tag it existing. To disagree, keep it and set
-`disputed` to your argument. A new finding takes the next unused ID. Review
+`disputed` to your argument. A new finding takes the next unused ID, and so does a
+resolved problem that comes back (name the old ID in `what`). Review
 the new commits as in section 2.
 
 ## Output
