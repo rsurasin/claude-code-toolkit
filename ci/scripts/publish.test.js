@@ -53,10 +53,19 @@ test('readRounds trusts only unedited round comments by the review App, in seque
   const restLogin = { id: 9, user: { login: BOT }, body: pub.encodeState({ round: 3, head_sha: HEAD }), created_at: '2026-12-19T10:09:00Z', lastEditedAt: null };
   const ok = pub.readRounds([r2, human, r1, restLogin], { botLogin: BOT });
   assert.deepStrictEqual(ok.errors, []);
+  assert.deepStrictEqual(ok.ignored, []);
   assert.deepStrictEqual(ok.rounds.map((r) => r.round), [1, 2, 3]);
 
+  // Anyone else's comment that carries the marker (say, a quoted round) is
+  // never state: it is listed, and the review doesn't fail on it.
   const forged = { ...roundComment({ round: 2, head_sha: HEAD }), author: { login: 'owner' } };
-  assert.match(pub.readRounds([r1, forged], { botLogin: BOT }).errors.join('\n'), /by owner carries a review-round marker but isn't from claude-reborn/);
+  const quoted = pub.readRounds([r1, forged], { botLogin: BOT });
+  assert.deepStrictEqual(quoted.errors, []);
+  assert.deepStrictEqual(quoted.rounds.map((r) => r.round), [1]);
+  assert.deepStrictEqual(quoted.ignored, [{ author: 'owner', command: 'a review-round marker', why: "only claude-reborn's round comments carry review state" }]);
+  assert.deepStrictEqual(pub.needsHumanReview({ ignored: quoted.ignored }), [
+    "ignored a review-round marker from @owner: only claude-reborn's round comments carry review state",
+  ]);
 
   const edited = roundComment({ round: 1, head_sha: HEAD }, { lastEditedAt: '2026-12-19T11:00:00Z' });
   assert.match(pub.readRounds([edited], { botLogin: BOT }).errors.join('\n'), /was edited/);

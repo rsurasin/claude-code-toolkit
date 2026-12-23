@@ -8,9 +8,11 @@
  * the round's state as hidden JSON: the round number, the head commit, each
  * finding's ID and grade (so a first grade holds), the finding → thread
  * map, and on round 1 a snapshot of the scope. Only comments by the review
- * App, never edited, with contiguous rounds, count; anything else fails
- * closed. Details of a security finding never go in that JSON, and on a
- * public repo (or for an existing finding anywhere) not in the comment.
+ * App, never edited, with contiguous rounds, count; any other round
+ * comment by the App fails closed, and a marker in anyone else's comment
+ * is ignored and listed. Details of a security finding never go in that
+ * JSON, and on a public repo (or for an existing finding anywhere) not in
+ * the comment.
  */
 
 const crypto = require('node:crypto');
@@ -46,24 +48,27 @@ const createdOf = (c) => c.createdAt || c.created_at || '';
 
 /**
  * The trusted earlier rounds, from the PR's comments (oldest first):
- * `{ rounds, errors }`. Comments come from GraphQL with `lastEditedAt`:
- * neither `gh pr view --json comments` nor the REST API says whether a
- * comment was edited, so a round comment without the field is an error.
- * Any comment carrying the marker that isn't by the review App, was
- * edited, can't be read, or breaks the round sequence is an error, and the
- * caller fails closed.
+ * `{ rounds, errors, ignored }`. Comments come from GraphQL with
+ * `lastEditedAt`: neither `gh pr view --json comments` nor the REST API
+ * says whether a comment was edited, so a round comment without the field
+ * is an error. A round comment by the review App that was edited, can't be
+ * read, or breaks the round sequence is an error, and the caller fails
+ * closed. A comment by anyone else that carries the marker (a human
+ * quoting a round) is never trusted as state, so it is only listed in
+ * `ignored`: failing on it would let any commenter block the review.
  */
 function readRounds(comments, { botLogin }) {
   const bot = normalizeLogin(botLogin);
   if (!bot) throw new Error('readRounds needs the review App\'s login');
   const errors = [];
   const rounds = [];
+  const ignored = [];
   const sorted = [...(comments || [])].sort((a, b) => String(createdOf(a)).localeCompare(String(createdOf(b))));
   for (const c of sorted) {
     if (!String(c.body || '').includes(MARKER)) continue;
     const id = c.id || c.databaseId || '?';
     if (loginOf(c) !== bot) {
-      errors.push(`comment ${id} by ${loginOf(c) || 'an unknown author'} carries a review-round marker but isn't from ${bot}`);
+      ignored.push({ author: loginOf(c) || 'an unknown author', command: 'a review-round marker', why: `only ${bot}'s round comments carry review state` });
       continue;
     }
     if (c.lastEditedAt === undefined) {
@@ -88,7 +93,7 @@ function readRounds(comments, { botLogin }) {
   rounds.forEach((r, i) => {
     if (r.round !== i + 1) errors.push(`review rounds are not contiguous: comment ${r.comment_id} is round ${r.round}, expected ${i + 1}`);
   });
-  return { rounds, errors };
+  return { rounds, errors, ignored };
 }
 
 /** True when the run reviews a commit that is no longer the PR's head: post nothing. */
