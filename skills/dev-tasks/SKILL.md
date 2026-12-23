@@ -49,9 +49,8 @@ date fixed forever; `gh-<N>-` matches `commit-push-pr`'s `<type>/gh-<N>-<slug>`
 branch, without copying the date to the branch):
 - `plan.md` — Goal, Approach, Key Decisions (links to `context.md` records made
   during planning), Files to Modify/Create, Open Questions (keep <200 lines).
-  This is where the plan lives in auto mode (the default) as well as after
-  Plan Mode. For a complicated feature or bug fix, run `review-plan` on it
-  before the user accepts it.
+  The plan lives here whether or not Plan Mode was used. For a complicated
+  feature or bug fix, run `review-plan` on it before the user accepts it.
 - `context.md` — Relevant Code, Constraints, Gotchas, `## Decisions`,
   `## Plan Changes`, `## Session Log`. Each decision record includes:
   `### <Title> (<UTC ISO 8601>)` with **Decision**, **Context**, **Options
@@ -101,9 +100,14 @@ transition (and `release PR closed (#N)` if a release PR closes unmerged).
   ```bash
   node <skill-dir>/scripts/dev-tasks.js map-prs --prs-json <file|-> --integration <branch>
   ```
-  Maps PRs by `gh-<N>-` branch → same-repo closed issue → `status: PR open
-  (#N)` in Session Log. Report unmapped PRs
-  (`"release steps unknown"`) and unmapped folders (user-only, never in PR text).
+  The input is a JSON array of `{ "number", "title", "headRefName",
+  "closesIssues" }`, with `closesIssues` the same-repo issue numbers from the
+  PR's closing keywords. A missing or misnamed field is not an error: that way
+  of matching is skipped, so the PR may come back unmapped. Maps PRs by
+  `gh-<N>-` branch → same-repo closed issue
+  → `status: PR open (#N)` in Session Log. Report unmapped PRs
+  (`"release steps unknown"`), ambiguous PRs (more than one folder matched:
+  ask which one), and unmapped folders (user-only, never in PR text).
   After merge, mark steps done (`[x]`, once verified) or replace them with
   `- handed off to <who>, <date>` (the only form the script reads), set
   `Status: released (#<PR>, <date>)`, and append a Session Log entry.

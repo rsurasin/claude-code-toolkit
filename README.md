@@ -339,7 +339,7 @@ shows its source, not the page).
 ### Daily Development
 1. Start session: `dev-tasks` (if picking up where you left off); it also
    lists task folders still `merged to <base> (<sha>), not released`
-2. Plan: in auto mode (the default), work the plan out with Claude, and
+2. Plan: work the plan out with Claude, with or without Plan Mode, and
    `dev-tasks` writes it to the task's `plan.md`. For a complicated feature
    or bug fix, the `review-plan` skill critiques that plan in a
    fresh-context subagent before you accept it (LOW/MEDIUM/HIGH/CRITICAL —

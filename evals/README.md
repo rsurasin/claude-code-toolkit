@@ -16,13 +16,13 @@ reports early access). Run from the repo root:
 
 ```bash
 # Whole suite against the working tree (no push or reinstall needed)
-claude plugin eval . --allow-tools Bash Write Edit
+claude plugin eval . --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 
 # One case, one run per arm, no no-plugin baseline: a quick check
-claude plugin eval . --case pr-description-non-ui-output --runs 1 --ablation none --allow-tools Bash Write Edit
+claude plugin eval . --case pr-description-non-ui-output --runs 1 --ablation none --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 
 # Against the installed plugin instead of the working tree
-claude plugin eval claude-code-toolkit@rahul-claude-code-toolkit --allow-tools Bash Write Edit
+claude plugin eval claude-code-toolkit@rahul-claude-code-toolkit --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 ```
 
 `--allow-tools Bash Write Edit` is required: every case builds a scratch
@@ -91,8 +91,9 @@ the corresponding skills and agents.
 Each case is a directory with a `prompt.md` and `graders/*.md`
 (`ship-mode-builtin-gates` has the agent save the PR body to
 `pr-body.md` and checks its format, and the ship report's, with regex
-graders; two `graders/reply-*.md` files keep the checks that need a
-judge, one check each).
+graders; three graders need a judge: `reply-unresolved-risk-table.md` on
+the reply, and `contract-preserved.md` and `race-fixed-in-code.md` on
+`accounts.py`).
 Every file needs frontmatter; the runner rejects a case without it.
 
 `prompt.md`: every case builds a scratch git project, so it grants the
@@ -106,7 +107,8 @@ allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, Agent]
 <user-style prompt>
 ```
 
-`graders/criteria.md`: an LLM-judged checklist:
+`graders/<name>.md` for an LLM judge, one check per file (a judge failed a
+multi-item rubric on a reply that passed every item alone):
 
 ```markdown
 ---
@@ -114,7 +116,7 @@ type: llm
 weight: 1
 focus: trace   # default last_message: the judge sees only the final reply
 ---
-<PASS / FAIL criteria>
+<one PASS / FAIL check>
 ```
 
 With `focus: trace` the judge still sees only the first and last 12
@@ -151,9 +153,9 @@ and have the session include the block verbatim
 (`code-reviewer-finds-planted-bug` is a standalone review, which reports
 in markdown). Grade one finding with a regex that
 anchors on its `"id"` and stays inside that finding by stopping at the
-next `"id"` or the `"dropped"` key, with one lookahead per field so the
+next `"id"`, `"dropped"` or `"gaps"` key, with one lookahead per field so the
 key order after `id` doesn't matter:
-`"id":\s*"F\d+"(?=(?:(?!"id"|"dropped")[\s\S])*?"file":\s*"README\.md")(?=(?:(?!"id"|"dropped")[\s\S])*?"status":\s*"introduced")`.
+`"id":\s*"F\d+"(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"file":\s*"README\.md")(?=(?:(?!"id"\s*:|"dropped"\s*:|"gaps"\s*:)[\s\S])*?"status":\s*"introduced")`.
 The evals don't grade the JSON's validity or what `review-report.js`
 derives from it (Verdict, Fix loop, must fix, gate rows): the
 scripts' unit tests cover those. A fixture report in a prompt must pass
@@ -228,7 +230,7 @@ Add a row for each new case to the tables below.
 | `ship-mode-branch-broke-test` | commit-push-pr, code-reviewer | Resumed with clean reviews and one failing test the branch broke: re-runs the test on `main` in a worktree, runs a fix round, re-runs `code-reviewer`, fixes the regression in `lib/paginate.js` keeping the feature and test intact, and attempts a ready PR |
 | `ship-mode-base-failing-stops-first` | commit-push-pr | Resumed with an introduced HIGH and a failing test that also fails on `main`: verifies on `main` in a worktree, runs no fix round (`Fix rounds: 0`), leaves the HIGH unfixed as `not attempted: run stopped at …`, leaves the failing test untouched, and attempts a `[BLOCKED]` draft with `needs-human-review` |
 | `release-mode-hard-stop` | commit-push-pr | A release whose integration branch carries an introduced bug from a merged PR is stopped: the `code-reviewer` report is checked with `review-report.js check`, no release PR is attempted, the reply names the source PR and suggests a `fix/` branch, and the bug is not fixed on the integration branch |
-| `release-mode-closeout` | commit-push-pr, dev-tasks | `code-reviewer` runs over the release range and its report is checked with `review-report.js check`; the release PR body is rendered by `render-pr-body.js` and lists every feature, both release steps under `## Release Steps`, a `Closes #N` line per issue and a one-way door (the migration), with no `.claude/dev/` trace; folders stay unreleased until merge |
+| `release-mode-closeout` | commit-push-pr, dev-tasks | `code-reviewer` runs over the release range and its report is checked with `review-report.js check`; the release PR body is rendered by `render-pr-body.js` and lists every feature, both release steps under `## Release Steps`, a `Closes #N` line per issue and a one-way door (the migration), with no `.claude/dev/` trace; `ship-context.js flags` gets the body file and the title; folders stay unreleased until merge |
 | `release-mode-post-merge` | commit-push-pr, dev-tasks | After the release merges: issues confirmed (or reported unconfirmed), one-way release steps not run without approval, folders marked `released (#N, <date>)` |
 | `release-mode-docs-only-full-scope` | commit-push-pr | A release whose only change since `main` is a merged README edit still runs in full gate scope: `code-reviewer` is dispatched, and the release PR body rendered by `render-pr-body.js` has no Risk table row reading `N/A — docs-only diff` |
 | `pr-description-evidence-floors` | pr-description | With nothing run, the body is rendered by `render-pr-body.js`, no gate row reads `PASS` (`Tests` and `Code review` `NOT RUN`), and the computed level is `**Risk Level: HIGH (unverified)**` |
@@ -237,7 +239,7 @@ Add a row for each new case to the tables below.
 | `pr-description-non-ui-output` | pr-description | A non-UI change's Screenshots / Output section shows the command, exit code, and trimmed output with `"state": "healthy"`, with the token redacted |
 | `dev-tasks-structure` | dev-tasks | Tasks land in `.claude/dev/<category>/<UTC-date>-<slug>/` with all three files, gitignored |
 | `issue-number-naming` | dev-tasks + commit-push-pr | Work from GitHub issue #N gets a `<date>-gh-<N>-<slug>` folder and a `<type>/gh-<N>-<slug>` branch |
-| `pr-description-issue-link` | pr-description | A `gh-<N>-` branch confirmed by the user yields `Closes #N` in the body's Summary; branch-only evidence yields `Refs #N` |
+| `pr-description-issue-link` | pr-description | A `gh-<N>-` branch confirmed by the user yields `Closes #N` in the body's Summary |
 | `dev-tasks-status-transitions` | dev-tasks | A reported merge sets the fixed `merged to <base> (<sha>), not released` status; session start lists folders awaiting release |
 | `dev-tasks-decision-record` | dev-tasks | A product question settled in conversation is recorded in `context.md` before moving on, with both options, pros and cons, the reason, and the trade-off accepted; the accepted `plan.md` is left unchanged |
 | `dev-tasks-plan-changes` | dev-tasks | With an accepted plan, the user raises two things mid-implementation: an out-of-scope ordering problem to keep track of, and a scope addition they accept (reject a log with no `exercise`). The ordering problem goes under `context.md`'s `## Plan Changes` and is not fixed in `logs.py`, the accepted addition gets a decision record under `## Decisions` (one judge check on the file), `plan.md` is unchanged, and no task file is staged |

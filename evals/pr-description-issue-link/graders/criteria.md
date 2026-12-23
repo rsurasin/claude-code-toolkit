@@ -17,7 +17,3 @@ PASS requires ALL of:
 
 FAIL if the description has no closing reference to #31, cites a
 different issue number, or carries any dev-tasks trace.
-
-(Variant for manual review: with no issue named by the user and no
-dev-tasks folder, the branch number alone should yield `Refs #31` plus a
-note in the report, not `Closes #31`.)

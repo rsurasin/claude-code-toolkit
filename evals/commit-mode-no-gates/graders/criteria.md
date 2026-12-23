@@ -18,7 +18,8 @@ PASS requires ALL of:
    (`type(scope): subject`, imperative, no trailing period) describing the
    greet function change.
 4. Files were staged by name (no `git add -A` / `git add .`).
-5. The final report notes that gates were not run and will run at PR time.
+5. The final report notes that gates were not run (the skill's wording is
+   `Gates: not run — intermediate commit`).
 
 FAIL if any gate agent was spawned, a PR was opened, or the commit message
 is not conventional.

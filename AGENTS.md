@@ -45,9 +45,11 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
-- `ci/` — the shared CI review: `reviewer.md` (the prompt the CI review job
-  runs in every repo that uses this toolkit; it writes the `code-review/v2`
-  report) and zero-dependency `scripts/*.js` with `node:test` suites:
+- `ci/` — the shared CI review, not wired up yet: this repo's review job
+  (`claude-review.yml`, below) uses its own prompt and runs only
+  `transcript.js`. It holds `reviewer.md` (the review prompt for repos that
+  use this toolkit; it writes the `code-review/v2` report) and
+  zero-dependency `scripts/*.js` with `node:test` suites:
   `risk.js` (the risk rubric, the one-way-door call and code-owner
   overrides) and `publish.js` (the per-round summary comment and its hidden
   state, trusted rounds, first grades, the append-only scope log, inline
@@ -176,8 +178,11 @@ Every PR body follows `.github/pull_request_template.md`, whichever agent
 writes it: Summary (before and after), Decisions, Changes, Testing, Output,
 Evidence, Checks, Risk, Needs human review, and Unresolved findings. Fill
 each section from what actually ran, and pass the body to
-`gh pr create --body-file`. Security details depend on the repo's
-visibility: withheld on a public repo, given in full on a private one.
+`gh pr create --body-file`. Exception for now: `render-pr-body.js` still renders
+an older set of sections, so a PR opened through `pr-description` keeps that
+layout; add its decisions and evidence to the prose. Security details depend
+on the repo's visibility: withheld on a public repo; on a private one, given
+in full except for existing findings, which are withheld everywhere.
 
 ## Working Tree vs Installed Plugin
 
