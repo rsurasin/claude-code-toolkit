@@ -122,6 +122,15 @@ test('globToRegExp: folders, single and double stars, unanchored names', () => {
   assert.ok(m('supabase/migrations/', 'supabase/migrations/001_init.sql'));
   assert.ok(m('supabase/migrations/', 'supabase/migrations/a/b.sql'));
   assert.ok(!m('supabase/migrations/', 'supabase/seed.sql'));
+  // A folder with only a trailing `/` matches at any depth, as in .gitignore;
+  // a `/` before it, or a leading one, anchors it to the root.
+  assert.ok(m('migrations/', 'migrations/001.sql'));
+  assert.ok(m('migrations/', 'db/migrations/001.sql'));
+  assert.ok(m('migrations/', 'apps/api/db/migrations/a/b.sql'));
+  assert.ok(!m('migrations/', 'db/migrations.sql'));
+  assert.ok(!m('supabase/migrations/', 'apps/supabase/migrations/001.sql'));
+  assert.ok(!m('/migrations/', 'db/migrations/001.sql'));
+  assert.ok(m('/migrations/', 'migrations/001.sql'));
   assert.ok(m('skills/*/scripts/risk.js', 'skills/x/scripts/risk.js'));
   assert.ok(!m('skills/*/scripts/risk.js', 'skills/x/y/scripts/risk.js'));
   assert.ok(m('**/auth/**', 'internal/auth/jwt.go'));

@@ -66,13 +66,17 @@ function parseOneWayPaths(reviewMd) {
 /**
  * A gitignore-style glob as a RegExp over repo-relative paths: `**` spans
  * folders, `*` and `?` stay within one, a trailing `/` matches everything
- * under that folder, and a pattern with no `/` matches in any folder.
+ * under that folder, and a pattern with no `/` but a trailing one matches
+ * in any folder (as in .gitignore, `migrations/` matches
+ * `db/migrations/001.sql`).
  */
 function globToRegExp(pattern) {
   let p = String(pattern).trim().replace(/^\.\//, '');
   const anchored = p.startsWith('/');
   if (anchored) p = p.slice(1);
-  if (p.endsWith('/')) p += '**';
+  const folder = p.endsWith('/');
+  const anyFolder = !anchored && !(folder ? p.slice(0, -1) : p).includes('/');
+  if (folder) p += '**';
   let re = '';
   for (let i = 0; i < p.length; i++) {
     const c = p[i];
@@ -88,7 +92,7 @@ function globToRegExp(pattern) {
     else if (c === '?') re += '[^/]';
     else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   }
-  const prefix = !anchored && !p.includes('/') ? '(?:.*/)?' : '';
+  const prefix = anyFolder ? '(?:.*/)?' : '';
   return new RegExp(`^${prefix}${re}$`);
 }
 
