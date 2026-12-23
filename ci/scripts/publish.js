@@ -113,13 +113,15 @@ function isStale(runHeadSha, prHeadSha) {
 }
 
 /**
- * The round this run posts. Each round after the first reviews fixes, so
- * `fix_rounds` is the number of rounds before this one minus the first.
- * It is recorded for the human, never a reason to fail.
+ * The round this run posts. `fix_rounds` counts the head commits reviewed
+ * after the first, not the runs: re-running a review (to pick up an
+ * `/accept`, or after an edit to the PR body) fixes nothing. It is recorded
+ * for the human, never a reason to fail.
  */
-function nextRound(rounds) {
+function nextRound(rounds, headSha) {
   const round = rounds.length + 1;
-  return { round, kind: round === 1 ? 'review' : 're-review', fix_rounds: round - 1 };
+  const commits = new Set([...rounds.map((r) => r.head_sha), headSha].map((s) => s.toLowerCase()));
+  return { round, kind: round === 1 ? 'review' : 're-review', fix_rounds: commits.size - 1 };
 }
 
 /**

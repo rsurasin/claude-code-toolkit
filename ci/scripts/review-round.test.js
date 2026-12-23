@@ -156,6 +156,13 @@ test('a code owner accepts a finding; anyone else, or an edited comment, is only
   }
 });
 
+test('re-running a review after /accept is a new round, but not a fix round', () => {
+  const r1 = runRound(input({ report: report([high()]) }));
+  const r2 = runRound(input({ report: report([high()], { kind: 're-review' }), comments: [roundPosted(r1, 1), comment('owner', '/accept F1 fine', 2)] }));
+  assert.deepStrictEqual([r2.round, r2.fix_rounds, r2.status], [2, 0, 'clean']);
+  assert.doesNotMatch(r2.comment, /agent fix rounds/);
+});
+
 test('comments count in the order they were posted, however they were fetched', () => {
   const r = runRound(input({
     report: report([], { one_way_door: true, one_way_reason: 'x' }),

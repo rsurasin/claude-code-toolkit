@@ -138,7 +138,7 @@ function runRound(input, { repoRoot } = {}) {
     return failedRound(input, 'review-failed', [`the reviewer's report failed ${n} check${n === 1 ? '' : 's'}`], reportErrors);
   }
 
-  const { round, kind, fix_rounds: fixRounds } = pub.nextRound(rounds);
+  const { round, kind, fix_rounds: fixRounds } = pub.nextRound(rounds, input.head_sha);
   const reported = report.findings.map((f) => ({
     ...f,
     ...Object.fromEntries(REPORT_TEXT.filter((k) => typeof f[k] === 'string').map((k) => [k, cleanText(f[k])])),

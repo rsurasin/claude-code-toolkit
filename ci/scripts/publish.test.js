@@ -100,10 +100,13 @@ test('isStale: only the PR head commit gets a round', () => {
   assert.strictEqual(pub.isStale(undefined, HEAD), true);
 });
 
-test('nextRound records fix rounds and never fails on the count', () => {
-  assert.deepStrictEqual(pub.nextRound([]), { round: 1, kind: 'review', fix_rounds: 0 });
-  const many = Array.from({ length: 6 }, (_, i) => ({ round: i + 1 }));
-  assert.deepStrictEqual(pub.nextRound(many), { round: 7, kind: 're-review', fix_rounds: 6 });
+test('nextRound counts fix rounds by commit, not by run, and never fails on the count', () => {
+  assert.deepStrictEqual(pub.nextRound([], HEAD), { round: 1, kind: 'review', fix_rounds: 0 });
+  const many = Array.from({ length: 6 }, (_, i) => ({ round: i + 1, head_sha: String(i).repeat(40) }));
+  assert.deepStrictEqual(pub.nextRound(many, HEAD), { round: 7, kind: 're-review', fix_rounds: 6 });
+  // Re-running the review of a commit is a new round, not a fix round.
+  const rerun = [{ round: 1, head_sha: many[0].head_sha }, { round: 2, head_sha: HEAD }];
+  assert.deepStrictEqual(pub.nextRound(rerun, HEAD.toUpperCase()), { round: 3, kind: 're-review', fix_rounds: 1 });
 });
 
 test('applyFirstGrades: a grade never drops, introduced stays introduced, a left-out finding stays open', () => {
