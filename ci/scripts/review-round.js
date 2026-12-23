@@ -14,10 +14,10 @@
  * "nothing to see". Text from the author, commenters and the reviewer is
  * cleaned on the way in (untrusted.js).
  *
- * The report must already have passed `review-report.js check --base`, which
- * also checks each `fix_commit` against the branch. The rest of that check is
- * repeated here, so a workflow that skips it still can't pass a finding off
- * as existing on a line the PR adds.
+ * The report must already have passed `review-report.js check --base`. This
+ * repeats only part of it: the fields, and an existing finding against the
+ * lines each `patch` adds. It can't check a `fix_commit`, or a file GitHub
+ * sends no patch for.
  *
  * It runs twice a round, since a thread's ID exists only after its inline
  * comment is posted: once with `new_threads: {}` to learn which inline
