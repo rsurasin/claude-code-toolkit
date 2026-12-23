@@ -123,7 +123,9 @@ ID.
 
 ## 3. What Every Finding Says
 
-Each finding answers, in plain words a reader outside the code can follow:
+Each finding answers, in plain words a reader outside the code can follow.
+Each text field is posted as one line of at most 1,000 characters: no line
+breaks, lists or code blocks.
 
 - `impact` — who or what is affected ("users on the free tier").
 - `consequence` — what goes wrong ("charged twice for one order").
