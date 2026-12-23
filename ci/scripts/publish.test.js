@@ -398,6 +398,8 @@ test('renderSummary: nothing is shortened while everything fits', () => {
   assert.ok(r.text.length > 50000);
   assert.strictEqual(r.mode, 'full');
   assert.strictEqual(r.text.match(/\*\*Fix:\*\*/g).length, 10);
+  const lists = pub.renderSummary(summaryInput({ gaps: Array(20).fill('g'.repeat(500)), needs: Array(60).fill('n'.repeat(500)) }));
+  assert.strictEqual(lists.mode, 'full');
 });
 
 test('renderSummary: no section can push another out, whatever fills it', () => {

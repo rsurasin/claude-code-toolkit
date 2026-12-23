@@ -25,12 +25,12 @@ const COMMENT_LIMIT = 65536;
 const SCOPE_TEXT_LIMIT = 500;
 /**
  * How the summary's sections share the comment when they don't all fit. A
- * section that needs less than its share leaves the rest to the others, and
- * the lists beside the findings also have a ceiling, so a long one is cut
- * before it buries them.
+ * section that needs less than its share leaves the rest to the others. The
+ * one-way-door list also has a ceiling, whether or not all of it would fit:
+ * the first paths and a count say enough.
  */
 const SECTION_SHARES = { door: 0.03, needs: 0.2, gaps: 0.07, unresolved: 0.4, low: 0.15, existing: 0.1, resolved: 0.05 };
-const SECTION_MAX = { door: 2000, needs: 13000, gaps: 4500 };
+const SECTION_MAX = { door: 2000 };
 const SECTION_ORDER = ['door', 'needs', 'unresolved', 'low', 'existing', 'resolved', 'gaps'];
 const STATUSES = ['clean', 'blocked', 'review-failed', 'guard-failed'];
 const HARNESS_RE = /^(?:AGENTS\.md|CLAUDE\.md|REVIEW\.md|\.agents\/|\.claude\/|\.github\/|ci\/)|(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
@@ -465,7 +465,7 @@ const fullSize = (section) => sectionHead(section).length + section.items.reduce
 /**
  * Each section's budget out of `room` characters: what it needs, if that is
  * within its share of the room the others leave, else that share. When
- * everything fits, everything gets what it needs.
+ * everything fits, everything gets what it needs (up to SECTION_MAX).
  */
 function sectionBudgets(sections, room) {
   const budgets = {};
