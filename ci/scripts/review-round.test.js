@@ -37,7 +37,7 @@ const resolved = (over = {}) => ({ id: 'F1', status: 'resolved', severity: 'MEDI
 const report = (findings = [], over = {}) => ({ schema: 'code-review/v2', kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over });
 const authorData = (data) => `<!-- ${pub.PR_BODY_MARKER} ${Buffer.from(JSON.stringify(data)).toString('base64')} -->`;
 const comment = (login, body, minute, over = {}) => ({
-  author: { __typename: 'User', login }, body, createdAt: `2026-12-24T10:${String(minute).padStart(2, '0')}:00Z`, lastEditedAt: null, ...over,
+  id: `IC_${login}_${minute}`, author: { __typename: 'User', login }, body, createdAt: `2026-12-24T10:${String(minute).padStart(2, '0')}:00Z`, lastEditedAt: null, ...over,
 });
 const roundPosted = (result, minute, over = {}) => comment('claude-reborn', result.comment, minute, { id: `IC_${result.round}`, author: { __typename: 'Bot', login: 'claude-reborn' }, ...over });
 
@@ -156,6 +156,14 @@ test('a code owner accepts a finding; anyone else, or an edited comment, is only
   }
 });
 
+test('a linked issue with no description is an empty one', () => {
+  const issue = { number: 7, title: 'X', body: null };
+  const r1 = runRound(input({ issue }));
+  assert.strictEqual(r1.status, 'clean');
+  const r2 = runRound(input({ head_sha: SHA[2], comments: [roundPosted(r1, 1)], issue }));
+  assert.doesNotMatch(r2.comment, /issue #7/);
+});
+
 test('re-running a review after /accept is a new round, but not a fix round', () => {
   const r1 = runRound(input({ report: report([high()]) }));
   const r2 = runRound(input({ report: report([high()], { kind: 're-review' }), comments: [roundPosted(r1, 1), comment('owner', '/accept F1 fine', 2)] }));
@@ -260,7 +268,7 @@ test('the input is checked whole: missing, unknown, wrong or cut short stops the
     /unknown input "reveiw_md"/.test(err.message) && /"public_repo" must be true or false/.test(err.message) && /"comments" must be/.test(err.message));
   assert.throws(() => runRound(null), /must be a JSON object/);
   // A comment that doesn't say who wrote it, on what kind of account, or whether it was edited.
-  for (const over of [{ lastEditedAt: undefined }, { author: undefined }, { author: { login: 'owner' } }, { createdAt: undefined }]) {
+  for (const over of [{ id: undefined }, { lastEditedAt: undefined }, { author: undefined }, { author: { login: 'owner' } }, { createdAt: undefined }]) {
     assert.throws(() => runRound(input({ comments: [comment('owner', 'x', 1, over)] })), /"comments" must be the PR's comments from GraphQL/);
   }
   // Paging that stopped early would lose rounds or changed paths.

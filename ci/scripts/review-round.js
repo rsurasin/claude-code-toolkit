@@ -46,7 +46,7 @@ const isSha = (v) => isText(v) && /^[0-9a-f]{40}$/i.test(v);
 const listOf = (ok) => (v) => Array.isArray(v) && v.every(ok);
 const isFile = (v) => isObject(v) && isName(v.filename) && ['patch', 'previous_filename'].every((k) => v[k] === undefined || isText(v[k]));
 const isComment = (v) =>
-  isObject(v) && isText(v.body) && isName(v.createdAt) &&
+  isObject(v) && isName(v.id) && isText(v.body) && isName(v.createdAt) &&
   (v.author === null || (isObject(v.author) && isName(v.author.login) && isName(v.author.__typename))) &&
   (v.lastEditedAt === null || isName(v.lastEditedAt));
 
@@ -62,10 +62,10 @@ const INPUT = {
   review_md: [isText, "REVIEW.md from the base branch ('' when it has none)"],
   codeowners: [isText, "CODEOWNERS from the base branch ('' when it has none)"],
   pr_body: [isText, "the PR body ('' when it is empty)"],
-  issue: [(v) => v === null || (isObject(v) && isCount(v.number) && isText(v.title) && isText(v.body)), 'the linked issue as { number, title, body }, or null when none is linked'],
+  issue: [(v) => v === null || (isObject(v) && isCount(v.number) && isText(v.title) && (v.body === null || isText(v.body))), 'the linked issue as { number, title, body } (body null when it has none), or null when none is linked'],
   changed_files: [listOf(isFile), 'the pull request files API\'s list of { filename, previous_filename, patch }'],
   changed_files_total: [isCount, "the PR's changed_files count"],
-  comments: [listOf(isComment), "the PR's comments from GraphQL as { author: { __typename, login } | null, body, createdAt, lastEditedAt }"],
+  comments: [listOf(isComment), "the PR's comments from GraphQL as { id, author: { __typename, login } | null, body, createdAt, lastEditedAt }"],
   comments_total: [isCount, "the PR's comment count (GraphQL totalCount)"],
   report: [isObject, "the reviewer's report"],
   new_threads: [(v) => isObject(v) && Object.values(v).every(isName), 'the threads this round\'s inline comments opened, { finding ID: thread ID } ({} before they are posted)'],
@@ -125,6 +125,7 @@ function runRound(input, { repoRoot } = {}) {
   if (input.failure) return failedRound(input, input.failure.status, [input.failure.reason]);
 
   const publicRepo = input.public_repo;
+  const issue = input.issue && { ...input.issue, body: input.issue.body || '' };
   const comments = [...input.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const { rounds, errors: stateErrors, ignored: markers } = pub.readRounds(comments, { botLogin: input.bot_login });
   if (rounds.length && !rounds[0].scope) stateErrors.push('round 1 has no scope snapshot');
@@ -147,8 +148,8 @@ function runRound(input, { repoRoot } = {}) {
   const findings = pub.applyFirstGrades(rounds, reported).sort((a, b) => risk.RANK[b.severity] - risk.RANK[a.severity]);
 
   const { accepts: accepted, twoWay, ignored } = risk.parseOverrides(comments, risk.parseCodeowners(input.codeowners));
-  const snapshot = round === 1 ? pub.snapshotScope({ body: input.pr_body, issue: input.issue }) : null;
-  const scope = round === 1 ? null : pub.scopeChanges(rounds[0].scope, input.pr_body, input.issue);
+  const snapshot = round === 1 ? pub.snapshotScope({ body: input.pr_body, issue }) : null;
+  const scope = round === 1 ? null : pub.scopeChanges(rounds[0].scope, input.pr_body, issue);
   const author = pub.readAuthorData(input.pr_body);
   // A file moved out of a one-way-door path changed that path too.
   const changedPaths = [...new Set(input.changed_files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))];
