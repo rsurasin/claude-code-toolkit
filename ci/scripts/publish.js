@@ -29,6 +29,14 @@ const HARNESS_RE = /^(?:AGENTS\.md|CLAUDE\.md|REVIEW\.md|\.agents\/|\.claude\/|\
 const SCOPE_HEADING_RE = /^##\s+Scope changes\s*$/im;
 const SCOPE_ENTRY_RE = /^(?:[-*]\s+|#{3,6}\s+)(\d{4}-\d{2}-\d{2})\b[:\s—–-]*(.*)$/;
 
+/** Throws unless `value` passes `ok`: a missing input never reads as "nothing to see". */
+function required(name, value, ok, what) {
+  if (!ok(value)) throw new Error(`${name} must be ${what}, got ${value === undefined ? 'nothing' : JSON.stringify(value)}`);
+  return value;
+}
+const isList = (v) => Array.isArray(v);
+const isBool = (v) => typeof v === 'boolean';
+
 const sha256 = (text) => crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
 const escapeComments = (text) => String(text).replace(/<!--/g, '&lt;!--');
 
@@ -66,15 +74,17 @@ const createdOf = (c) => c.createdAt || c.created_at || '';
  * is an error, and the caller fails closed. A comment by anyone else that
  * carries the marker (a human quoting a round) is never trusted as state,
  * so it is only listed in `ignored`: failing on it would let any commenter
- * block the review.
+ * block the review. `comments` has no default: a failed fetch must not
+ * read as round 1, which would lose every first grade.
  */
-function readRounds(comments, { botLogin }) {
+function readRounds(comments, { botLogin } = {}) {
   const bot = normalizeLogin(botLogin);
   if (!bot) throw new Error('readRounds needs the review App\'s login');
+  required('comments', comments, isList, "the PR's comments (empty when there are none)");
   const errors = [];
   const rounds = [];
   const ignored = [];
-  const sorted = [...(comments || [])].sort((a, b) => String(createdOf(a)).localeCompare(String(createdOf(b))));
+  const sorted = [...comments].sort((a, b) => String(createdOf(a)).localeCompare(String(createdOf(b))));
   for (const c of sorted) {
     if (!String(c.body || '').includes(MARKER)) continue;
     const id = c.id || c.databaseId || '?';
@@ -190,9 +200,15 @@ function snapshotScope({ body = '', issue = null } = {}) {
  * snapshot must still be its prefix, and anything after it goes under a
  * `## Scope changes` heading as dated entries (`- 2026-12-19 …`). The
  * entries are scope and listed for the human; any other change is flagged.
+ * When round 1 linked an issue, `currentIssue` is required: `null` (the
+ * issue can't be read any more) is flagged, never skipped.
  */
-function scopeChanges(snapshot, currentBody, currentIssue = null) {
-  const body = String(currentBody || '');
+function scopeChanges(snapshot, currentBody, currentIssue) {
+  required('currentBody', currentBody, (v) => typeof v === 'string', "the PR body's text");
+  if (snapshot.issue && currentIssue === undefined) {
+    throw new Error(`currentIssue must be issue #${snapshot.issue.number} as it is now (null if it can't be read), got nothing`);
+  }
+  const body = currentBody;
   const prefix = body.slice(0, snapshot.body_length);
   const intact = sha256(prefix) === snapshot.body_sha256;
   const flags = [];
@@ -218,7 +234,9 @@ function scopeChanges(snapshot, currentBody, currentIssue = null) {
       else flags.push('a line under "## Scope changes" is not a dated entry (- YYYY-MM-DD …)');
     }
   }
-  if (snapshot.issue && currentIssue && sha256(currentIssue.body || '') !== snapshot.issue.sha256) {
+  if (snapshot.issue && currentIssue === null) {
+    flags.push(`issue #${snapshot.issue.number} can't be read any more; the review keeps round 1's scope`);
+  } else if (snapshot.issue && sha256(currentIssue.body || '') !== snapshot.issue.sha256) {
     flags.push(`issue #${snapshot.issue.number} was edited after round 1; the review keeps round 1's scope`);
   }
   return { intact, entries, flags: [...new Set(flags)] };
@@ -269,8 +287,13 @@ function lineRange(line) {
   return { start: Number(m[1]), end: Number(m[2] || m[1]) };
 }
 
-/** Whether a finding's details are withheld: security on a public repo, or existing security anywhere. */
-function isWithheld(f, { publicRepo }) {
+/**
+ * Whether a finding's details are withheld: security on a public repo, or
+ * existing security anywhere. `publicRepo` has no default: a failed
+ * visibility lookup must not post security details, which can't be undone.
+ */
+function isWithheld(f, { publicRepo } = {}) {
+  required('publicRepo', publicRepo, isBool, 'true or false (the repo\'s visibility)');
   return !!f.security && (publicRepo || f.status === 'existing');
 }
 
@@ -291,7 +314,8 @@ function withhold(f, { publicRepo }) {
  * Inline comments for open findings on lines inside the diff that have no
  * thread yet; everything else stays in the summary.
  */
-function planInline(findings, lines, threads, { publicRepo }) {
+function planInline(findings, lines, threads, { publicRepo } = {}) {
+  required('publicRepo', publicRepo, isBool, 'true or false (the repo\'s visibility)');
   const inline = [];
   const summaryOnly = [];
   for (const f of findings) {
@@ -362,9 +386,20 @@ function statusOf({ guardFailed = false, reviewFailed = false, findings, accepte
  * What the human must look at before merging. Commands that were ignored
  * come last, one line per author and reason with a count, and every item
  * is cut to NEEDS_ITEM_LIMIT characters, so no commenter can push the
- * findings out of the summary.
+ * findings out of the summary. Only `accepted` has a default (none, which
+ * lists more): every other input is required, so one the caller failed to
+ * pass throws instead of dropping its items. Pass `[]`, `null` or `0`
+ * when there really is none.
  */
-function needsHumanReview({ findings = [], accepted = new Map(), oneWay = null, gaps = [], changedPaths = [], scope = null, ignored = [], fixRounds = 0, publicRepo = false } = {}) {
+function needsHumanReview({ findings, accepted = new Map(), oneWay, gaps, changedPaths, scope, ignored, fixRounds, publicRepo } = {}) {
+  required('findings', findings, isList, 'a list (empty when there are none)');
+  required('oneWay', oneWay, (v) => v === null || (v && isBool(v.one_way)), "oneWayDoor()'s result (null when it wasn't called)");
+  required('gaps', gaps, isList, 'a list (empty when there are none)');
+  required('changedPaths', changedPaths, isList, 'a list of paths');
+  required('scope', scope, (v) => v === null || (v && isList(v.entries) && isList(v.flags)), "scopeChanges()'s result (null before round 1's snapshot)");
+  required('ignored', ignored, isList, 'a list (empty when there are none)');
+  required('fixRounds', fixRounds, (v) => Number.isInteger(v) && v >= 0, 'a whole number');
+  required('publicRepo', publicRepo, isBool, 'true or false (the repo\'s visibility)');
   const items = [];
   const open = findings.filter((f) => f.status === 'introduced' && RANK[f.severity] >= RANK.MEDIUM);
   for (const f of open) {
@@ -428,7 +463,12 @@ function bullet(f, { publicRepo, detail }) {
  * full details first, then one line per finding, then counts only. The
  * hidden state always fits, since it holds no finding text.
  */
-function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps = [], accepted = new Map(), publicRepo = false, threads = {}, scope = null }, limit = COMMENT_LIMIT) {
+function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted = new Map(), publicRepo, threads, scope = null }, limit = COMMENT_LIMIT) {
+  required('findings', findings, isList, 'a list (empty when there are none)');
+  required('needs', needs, isList, "needsHumanReview()'s list");
+  required('gaps', gaps, isList, 'a list (empty when there are none)');
+  required('publicRepo', publicRepo, isBool, 'true or false (the repo\'s visibility)');
+  required('threads', threads, (v) => v && typeof v === 'object' && !Array.isArray(v), 'the finding → thread map ({} when there are none)');
   const state = encodeState(stateOf({ round, headSha, findings, threads, scope, status, risk, publicRepo }));
   const groups = {
     unresolved: findings.filter((f) => f.status === 'introduced' && RANK[f.severity] >= RANK.MEDIUM),

@@ -37,6 +37,9 @@ const finding = (over = {}) => ({
   ...over,
 });
 
+// needsHumanReview's inputs with none of anything, passed explicitly.
+const needsInput = (over = {}) => ({ findings: [], oneWay: null, gaps: [], changedPaths: [], scope: null, ignored: [], fixRounds: 0, publicRepo: true, ...over });
+
 test('state round-trips through the hidden marker; a broken marker is an error', () => {
   const state = { round: 1, head_sha: HEAD, findings: [] };
   assert.deepStrictEqual(pub.decodeState(`text ${pub.encodeState(state)} more`), state);
@@ -63,7 +66,7 @@ test('readRounds trusts only unedited round comments by the review App, in seque
   assert.deepStrictEqual(quoted.errors, []);
   assert.deepStrictEqual(quoted.rounds.map((r) => r.round), [1]);
   assert.deepStrictEqual(quoted.ignored, [{ author: 'owner', command: 'a review-round marker', why: "only claude-reborn's round comments carry review state" }]);
-  assert.deepStrictEqual(pub.needsHumanReview({ ignored: quoted.ignored }), [
+  assert.deepStrictEqual(pub.needsHumanReview(needsInput({ ignored: quoted.ignored })), [
     "ignored a review-round marker from @owner: only claude-reborn's round comments carry review state",
   ]);
 
@@ -85,6 +88,10 @@ test('readRounds trusts only unedited round comments by the review App, in seque
   assert.match(pub.readRounds([noHead], { botLogin: BOT }).errors.join('\n'), /no head commit/);
 
   assert.throws(() => pub.readRounds([], {}), /needs the review App's login/);
+  // A failed fetch must not read as round 1: missing comments throw.
+  assert.throws(() => pub.readRounds(undefined, { botLogin: BOT }), /comments must be the PR's comments \(empty when there are none\), got nothing/);
+  assert.throws(() => pub.readRounds(null, { botLogin: BOT }), /comments must be/);
+  assert.deepStrictEqual(pub.readRounds([], { botLogin: BOT }), { rounds: [], errors: [], ignored: [] });
 });
 
 test('isStale: only the PR head commit gets a round', () => {
@@ -128,10 +135,11 @@ test('scope: the PR body is append-only, with dated entries under "## Scope chan
   assert.strictEqual(snap.body_length, body.length);
   assert.strictEqual(snap.issue.number, 7);
 
-  assert.deepStrictEqual(pub.scopeChanges(snap, body), { intact: true, entries: [], flags: [] });
+  const issue = { number: 7, body: 'Please do X' };
+  assert.deepStrictEqual(pub.scopeChanges(snap, body, issue), { intact: true, entries: [], flags: [] });
 
   const appended = `${body}\n\n## Scope changes\n- 2026-12-20 also handle Y\n  because the user asked\n- 2026-12-21: and Z\n`;
-  assert.deepStrictEqual(pub.scopeChanges(snap, appended), {
+  assert.deepStrictEqual(pub.scopeChanges(snap, appended, issue), {
     intact: true,
     entries: [
       { date: '2026-12-20', text: 'also handle Y because the user asked' },
@@ -141,15 +149,15 @@ test('scope: the PR body is append-only, with dated entries under "## Scope chan
   });
 
   const editedAbove = body.replace('Do X.', 'Do X and W.');
-  const e = pub.scopeChanges(snap, `${editedAbove}\n## Scope changes\n- 2026-12-20 Y`);
+  const e = pub.scopeChanges(snap, `${editedAbove}\n## Scope changes\n- 2026-12-20 Y`, issue);
   assert.strictEqual(e.intact, false);
   assert.deepStrictEqual(e.entries, []);
   assert.match(e.flags.join('\n'), /edited above the scope log/);
 
-  const outside = pub.scopeChanges(snap, `${body}\nAlso W.`);
+  const outside = pub.scopeChanges(snap, `${body}\nAlso W.`, issue);
   assert.match(outside.flags.join('\n'), /outside a "## Scope changes" section/);
 
-  const undated = pub.scopeChanges(snap, `${body}\n## Scope changes\nsomething`);
+  const undated = pub.scopeChanges(snap, `${body}\n## Scope changes\nsomething`, issue);
   assert.match(undated.flags.join('\n'), /not a dated entry/);
 
   // A body that already had the log on round 1 can keep appending to it.
@@ -159,6 +167,13 @@ test('scope: the PR body is append-only, with dated entries under "## Scope chan
 
   const issueEdited = pub.scopeChanges(snap, body, { body: 'Please do X and V' });
   assert.match(issueEdited.flags.join('\n'), /issue #7 was edited after round 1/);
+
+  // Round 1 linked an issue: a missing lookup throws, an unreadable issue is flagged.
+  assert.throws(() => pub.scopeChanges(snap, body), /currentIssue must be issue #7 as it is now \(null if it can't be read\), got nothing/);
+  assert.match(pub.scopeChanges(snap, body, null).flags.join('\n'), /issue #7 can't be read any more/);
+  assert.throws(() => pub.scopeChanges(snap, undefined, issue), /currentBody must be the PR body's text/);
+  // With no linked issue on round 1, there is nothing to compare.
+  assert.deepStrictEqual(pub.scopeChanges(snap2, withLog).flags, []);
 });
 
 test('readAuthorData reads the PR renderer\'s hidden data, or nothing', () => {
@@ -207,6 +222,9 @@ test('planInline: inline only on diff lines, once per finding, never for withhel
   // An existing security finding is withheld everywhere.
   const existing = pub.planInline([finding({ id: 'F9', status: 'existing', security: true })], lines, {}, { publicRepo: false });
   assert.deepStrictEqual(existing.summaryOnly, ['F9']);
+  // A failed visibility lookup never posts security details.
+  assert.throws(() => pub.planInline(findings, lines, {}, {}), /publicRepo must be true or false \(the repo's visibility\), got nothing/);
+  assert.throws(() => pub.planInline(findings, lines, {}), /publicRepo must be true or false/);
 });
 
 test('withhold: security details never shown on a public repo, nor for existing findings', () => {
@@ -217,6 +235,8 @@ test('withhold: security details never shown on a public repo, nor for existing 
   assert.strictEqual(pub.withhold(sec, { publicRepo: false }), sec);
   assert.match(pub.withhold({ ...sec, status: 'existing' }, { publicRepo: false }).what, /existing security finding: details withheld/);
   assert.strictEqual(pub.withhold(finding(), { publicRepo: true }).withheld, undefined);
+  assert.throws(() => pub.withhold(sec, {}), /publicRepo must be true or false/);
+  assert.throws(() => pub.isWithheld(sec, { publicRepo: 'public' }), /publicRepo must be true or false/);
 });
 
 test('threadsToResolve: only threads whose finding this round reports resolved', () => {
@@ -265,16 +285,24 @@ test('needsHumanReview lists findings, doors, gaps, harness files, scope changes
     'agent fix rounds so far: 2',
     'ignored /accept from @teammate: not a code owner',
   ]);
-  assert.deepStrictEqual(pub.needsHumanReview({}), []);
+  assert.deepStrictEqual(pub.needsHumanReview(needsInput()), []);
+  // Every input but `accepted` is required: one left out throws instead of
+  // dropping its items into "nothing beyond a normal review".
+  for (const key of ['findings', 'oneWay', 'gaps', 'changedPaths', 'scope', 'ignored', 'fixRounds', 'publicRepo']) {
+    const { [key]: _, ...missing } = needsInput();
+    assert.throws(() => pub.needsHumanReview(missing), new RegExp(`^Error: ${key} must be .*, got nothing$`), key);
+  }
+  assert.throws(() => pub.needsHumanReview(), /findings must be a list/);
+  assert.throws(() => pub.needsHumanReview(needsInput({ scope: {} })), /scope must be scopeChanges\(\)'s result/);
 });
 
 test('needsHumanReview: a flood of ignored commands or a long entry stays short', () => {
   const flood = Array.from({ length: 3000 }, () => ({ author: 'stranger', command: '/accept', why: 'not a code owner' }));
-  const items = pub.needsHumanReview({
+  const items = pub.needsHumanReview(needsInput({
     findings: [finding()],
     scope: { entries: [{ date: '2026-12-20', text: 'y'.repeat(5000) }], flags: [] },
     ignored: [...flood, { author: 'teammate', command: '/two-way', why: 'not a code owner' }],
-  });
+  }));
   assert.deepStrictEqual(items.filter((i) => i.startsWith('ignored')), [
     'ignored /accept from @stranger (3000 times): not a code owner',
     'ignored /two-way from @teammate: not a code owner',
@@ -339,6 +367,11 @@ test('renderSummary: status, risk, sections, withheld security, and hidden state
   assert.deepStrictEqual(state.findings.find((f) => f.id === 'F3'), { id: 'F3', status: 'existing', severity: 'CRITICAL', security: true });
   assert.doesNotMatch(JSON.stringify(state), /retries double-charge|SQL injection/);
   assert.match(pub.renderSummary(summaryInput({ needs: [] })).text, /### Needs human review\n- nothing beyond a normal review/);
+  // A failed lookup throws: no security details posted, no gaps or threads dropped.
+  for (const key of ['findings', 'needs', 'gaps', 'publicRepo', 'threads']) {
+    const { [key]: _, ...missing } = summaryInput();
+    assert.throws(() => pub.renderSummary(missing), new RegExp(`^Error: ${key} must be .*, got nothing$`), key);
+  }
 });
 
 test('renderSummary: a marker planted in scope or finding text never replaces the state', () => {
