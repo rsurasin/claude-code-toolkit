@@ -161,8 +161,12 @@ function parseOverrides(comments, owners) {
  * The one-way-door call: one-way when any source says so (a REVIEW.md
  * path match, the reviewer, the author); none of them can say two-way. Only
  * a code owner's `/two-way <reason>` overrides it, and it is recorded.
+ * `changedPaths` and `reviewMd` have no default, so a failed lookup throws
+ * instead of matching no path; a repo with no REVIEW.md passes `''`.
  */
-function oneWayDoor({ changedPaths = [], reviewMd = '', reviewer = null, author = null, twoWay = null } = {}) {
+function oneWayDoor({ changedPaths, reviewMd, reviewer = null, author = null, twoWay = null } = {}) {
+  if (!Array.isArray(changedPaths)) throw new Error(`changedPaths must be a list of paths, got ${JSON.stringify(changedPaths)}`);
+  if (typeof reviewMd !== 'string') throw new Error(`reviewMd must be REVIEW.md's text ('' when the repo has none), got ${JSON.stringify(reviewMd)}`);
   const sources = [];
   const hits = matchOneWayPaths(changedPaths, parseOneWayPaths(reviewMd));
   if (hits.length) sources.push({ source: 'paths', detail: hits.map((h) => `${h.path} (${h.pattern})`) });
@@ -187,20 +191,24 @@ function worst(findings) {
  * `tests` is the check job's result, `runtime` the runtime verification
  * result, `behaviorChanged` false for a docs-only diff, `oneWay` from
  * oneWayDoor(), `perfRegression` a serious performance regression.
- * `tests` and `runtime` have no default: a result the caller failed to
- * look up throws, instead of grading the PR as if the gate passed.
+ * Only `accepted` (none) and `behaviorChanged` (true) have defaults, and
+ * both grade higher when left out. Every other input the caller failed to
+ * look up throws, instead of grading the PR as if all were well.
  */
 function computeRisk({
-  findings = [],
+  findings,
   accepted = [],
   tests,
   runtime,
   behaviorChanged = true,
-  oneWay = { one_way: false },
-  perfRegression = false,
+  oneWay,
+  perfRegression,
 } = {}) {
+  if (!Array.isArray(findings)) throw new Error(`findings must be a list (empty when there are none), got ${JSON.stringify(findings)}`);
   if (!TESTS.includes(tests)) throw new Error(`tests must be one of ${TESTS.join(', ')}, got ${JSON.stringify(tests)}`);
   if (!RUNTIME.includes(runtime)) throw new Error(`runtime must be one of ${RUNTIME.join(', ')}, got ${JSON.stringify(runtime)}`);
+  if (!oneWay || typeof oneWay.one_way !== 'boolean') throw new Error(`oneWay must be oneWayDoor()'s result, got ${JSON.stringify(oneWay)}`);
+  if (typeof perfRegression !== 'boolean') throw new Error(`perfRegression must be true or false, got ${JSON.stringify(perfRegression)}`);
   const acceptedSet = new Set([...accepted].map((id) => String(id).toUpperCase()));
   const introduced = findings.filter((f) => f.status === 'introduced');
   for (const f of introduced) {

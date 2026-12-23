@@ -346,11 +346,13 @@ function threadsToResolve(threads, findings) {
 /**
  * The machine-readable status the authoring agent reads. `blocked` is an
  * open introduced CRITICAL or HIGH that no code owner accepted; only
- * `clean` passes the check.
+ * `clean` passes the check, so a review that ran must pass its `findings`
+ * (empty when there are none): leaving them out throws, never reads clean.
  */
-function statusOf({ guardFailed = false, reviewFailed = false, findings = [], accepted = [] } = {}) {
+function statusOf({ guardFailed = false, reviewFailed = false, findings, accepted = [] } = {}) {
   if (guardFailed) return 'guard-failed';
   if (reviewFailed) return 'review-failed';
+  if (!Array.isArray(findings)) throw new Error(`findings must be a list (empty when there are none), got ${JSON.stringify(findings)}`);
   const acc = new Set([...accepted].map((id) => String(id).toUpperCase()));
   const blocking = findings.some((f) => f.status === 'introduced' && RANK[f.severity] >= RANK.HIGH && !acc.has(f.id));
   return blocking ? 'blocked' : 'clean';

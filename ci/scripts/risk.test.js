@@ -63,7 +63,7 @@ test('truth table: every combination of inputs matches the rubric', () => {
 });
 
 test('fixed rows: the cases the plan names, with their labels', () => {
-  const r = (over) => risk.computeRisk({ tests: 'PASS', runtime: 'PASS', ...over });
+  const r = (over) => risk.computeRisk({ findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false }, perfRegression: false, ...over });
   const intro = (severity, id = 'F1') => ({ id, status: 'introduced', severity });
 
   assert.strictEqual(r({}).label, 'LOW');
@@ -93,13 +93,20 @@ test('fixed rows: the cases the plan names, with their labels', () => {
 });
 
 test('computeRisk rejects unknown inputs instead of guessing', () => {
-  assert.throws(() => risk.computeRisk({ tests: 'GREEN', runtime: 'PASS' }), /tests must be one of/);
-  assert.throws(() => risk.computeRisk({ tests: 'PASS', runtime: 'SKIPPED' }), /runtime must be one of/);
-  assert.throws(() => risk.computeRisk({ tests: 'PASS', runtime: 'PASS', findings: [{ id: 'F1', status: 'introduced', severity: 'BAD' }] }), /unknown severity/);
-  // A gate result the caller didn't look up never reads as a pass.
-  assert.throws(() => risk.computeRisk({}), /tests must be one of PASS, FAIL, NOT RUN, got undefined/);
-  assert.throws(() => risk.computeRisk({ tests: 'PASS' }), /runtime must be one of PASS, NOT RUN, N\/A, got undefined/);
-  assert.throws(() => risk.computeRisk(), /tests must be one of/);
+  const ok = { findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false }, perfRegression: false };
+  assert.strictEqual(risk.computeRisk(ok).level, 'LOW');
+  assert.throws(() => risk.computeRisk({ ...ok, tests: 'GREEN' }), /tests must be one of/);
+  assert.throws(() => risk.computeRisk({ ...ok, runtime: 'SKIPPED' }), /runtime must be one of/);
+  assert.throws(() => risk.computeRisk({ ...ok, findings: [{ id: 'F1', status: 'introduced', severity: 'BAD' }] }), /unknown severity/);
+  // An input the caller didn't look up never reads as all clear.
+  const without = (key) => { const o = { ...ok }; delete o[key]; return o; };
+  assert.throws(() => risk.computeRisk(without('tests')), /tests must be one of PASS, FAIL, NOT RUN, got undefined/);
+  assert.throws(() => risk.computeRisk(without('runtime')), /runtime must be one of PASS, NOT RUN, N\/A, got undefined/);
+  assert.throws(() => risk.computeRisk(without('findings')), /findings must be a list/);
+  assert.throws(() => risk.computeRisk(without('oneWay')), /oneWay must be oneWayDoor\(\)'s result/);
+  assert.throws(() => risk.computeRisk({ ...ok, oneWay: {} }), /oneWay must be oneWayDoor\(\)'s result/);
+  assert.throws(() => risk.computeRisk(without('perfRegression')), /perfRegression must be true or false/);
+  assert.throws(() => risk.computeRisk(), /findings must be a list/);
 });
 
 test('parseOneWayPaths reads the backticked patterns under the heading only', () => {
@@ -172,7 +179,7 @@ test('oneWayDoor: any source makes it one-way; only a code owner /two-way overri
   assert.strictEqual(byReviewer.one_way, true);
   assert.strictEqual(byReviewer.sources[0].source, 'reviewer');
 
-  const byAuthor = risk.oneWayDoor({ author: { one_way: true } });
+  const byAuthor = risk.oneWayDoor({ changedPaths: [], reviewMd: '', author: { one_way: true } });
   assert.strictEqual(byAuthor.one_way, true);
 
   // No source can say two-way: a reviewer's false doesn't cancel a path match.
@@ -184,7 +191,11 @@ test('oneWayDoor: any source makes it one-way; only a code owner /two-way overri
   assert.strictEqual(overridden.flagged, true);
   assert.deepStrictEqual(overridden.override, { author: 'owner', reason: 'seed data only' });
   // An override with nothing flagged records nothing.
-  assert.strictEqual(risk.oneWayDoor({ twoWay: { author: 'owner', reason: 'x' } }).override, null);
+  assert.strictEqual(risk.oneWayDoor({ changedPaths: [], reviewMd: '', twoWay: { author: 'owner', reason: 'x' } }).override, null);
+  // A failed lookup of the changed paths or REVIEW.md throws instead of matching nothing.
+  assert.throws(() => risk.oneWayDoor({ reviewMd }), /changedPaths must be a list/);
+  assert.throws(() => risk.oneWayDoor({ changedPaths: ['migrations/1.sql'] }), /reviewMd must be REVIEW\.md's text/);
+  assert.throws(() => risk.oneWayDoor(), /changedPaths must be a list/);
 });
 
 test('parseCodeowners collects user logins from every rule', () => {

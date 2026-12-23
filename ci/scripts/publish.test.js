@@ -231,8 +231,11 @@ test('statusOf: guard and review failures first, then blocked on an unaccepted i
   assert.strictEqual(pub.statusOf({ findings: [finding({ severity: 'HIGH' })] }), 'blocked');
   assert.strictEqual(pub.statusOf({ findings: [finding({ severity: 'HIGH' })], accepted: ['F1'] }), 'clean');
   assert.strictEqual(pub.statusOf({ findings: [finding({ severity: 'MEDIUM' }), finding({ id: 'F2', severity: 'CRITICAL', status: 'existing' })] }), 'clean');
-  assert.strictEqual(pub.statusOf({}), 'clean');
-  assert.ok(pub.STATUSES.includes(pub.statusOf({})));
+  assert.strictEqual(pub.statusOf({ findings: [] }), 'clean');
+  assert.ok(pub.STATUSES.includes(pub.statusOf({ findings: [] })));
+  // A review that ran without its findings never reads clean.
+  assert.throws(() => pub.statusOf({}), /findings must be a list/);
+  assert.throws(() => pub.statusOf(), /findings must be a list/);
 });
 
 test('needsHumanReview lists findings, doors, gaps, harness files, scope changes, overrides and fix rounds', () => {
@@ -301,7 +304,7 @@ function summaryInput(over = {}) {
     finding({ id: 'F4', status: 'resolved', severity: 'MEDIUM', what: 'gone' }),
   ];
   const oneWay = risk.oneWayDoor({ changedPaths: ['migrations/1.sql'], reviewMd: '## One-way-door paths\n- `migrations/`\n' });
-  const r = risk.computeRisk({ findings, tests: 'PASS', runtime: 'PASS', oneWay });
+  const r = risk.computeRisk({ findings, tests: 'PASS', runtime: 'PASS', oneWay, perfRegression: false });
   return {
     round: 2,
     headSha: HEAD,
