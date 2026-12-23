@@ -15,6 +15,11 @@ const SEVERITY_SCALE_TARGETS = [
     headingRe: /^##\s+Severity and Tags\s*$/,
     stopRe: /^(?:#{1,6}\s|Every finding also has a `status`:)/,
   },
+  {
+    file: 'ci/reviewer.md',
+    headingRe: /^##\s+Severity and Tags\s*$/,
+    stopRe: /^(?:#{1,6}\s|Every finding also has a `status`:)/,
+  },
 ];
 
 const IGNORED_EVAL_DIRS = new Set(['results']);
@@ -1524,7 +1529,7 @@ function extractSeverityScaleBlock(content, headingRe, stopRe) {
 }
 
 /**
- * 5. Check verbatim Severity Scale matches across pr-description and code-reviewer.
+ * 5. Check verbatim Severity Scale matches across pr-description, code-reviewer and the CI reviewer.
  */
 function checkSeverityScale(repoRoot) {
   const errors = [];
@@ -1603,7 +1608,7 @@ Checks:
   2. components     YAML frontmatter (name, description) & name-path parity for agents & skills
   3. evals          prompt.md & graders/*.md frontmatter + evals/README.md table parity
   4. readme         README.md Agents/Skills tables, counts, and Directory Structure tree parity
-  5. severity-scale Verbatim Severity Scale block across pr-description and code-reviewer
+  5. severity-scale Verbatim Severity Scale block across pr-description, code-reviewer, ci/reviewer
 `);
 }
 

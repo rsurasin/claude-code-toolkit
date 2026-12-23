@@ -444,6 +444,15 @@ claude-code-toolkit/
 │   │   └── SKILL.md                 # Bidirectional mistake → harness & rule-pruning loop (consent-gated)
 │   └── review-plan/
 │       └── SKILL.md                 # Fresh-context plan critique with risk rubric
+├── ci/
+│   ├── reviewer.md                  # The shared CI review prompt (writes the code-review/v2 report)
+│   └── scripts/
+│       ├── publish.js               # CI review comments: per-round summary + hidden state, threads, withheld security details
+│       ├── publish.test.js          # Fixture tests for publish.js
+│       ├── risk.js                  # CI risk rubric, one-way-door call, code-owner overrides
+│       ├── risk.test.js             # Truth-table and parser tests for risk.js
+│       ├── transcript.js            # Session record: what the CI review ran, from its transcript
+│       └── transcript.test.js       # Tests for transcript.js
 ├── docs/
 │   └── agentic-loop.html            # Visual overview of the workflow and ship mode's fix loop
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)

@@ -22,8 +22,8 @@ const CHECK_TIMEOUT_MS = 120 * 1000;
 const CHECKS = [
   ['node scripts/check-repo.js', ['scripts/check-repo.js']],
   [
-    "node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'",
-    ['--test', 'skills/*/scripts/*.test.js', 'scripts/*.test.js'],
+    "node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js' 'ci/scripts/*.test.js'",
+    ['--test', 'skills/*/scripts/*.test.js', 'scripts/*.test.js', 'ci/scripts/*.test.js'],
   ],
 ];
 

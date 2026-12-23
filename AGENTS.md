@@ -10,7 +10,7 @@ zero-dependency Node.js helper scripts (`skills/<name>/scripts/*.js`) for
 deterministic validation. There is no build step; verify changes with:
 
 ```bash
-node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'
+node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js' 'ci/scripts/*.test.js'
 ```
 
 In Claude Code, a `Stop` hook (`.claude/settings.json` → `.claude/hooks/on-stop.js`)
@@ -45,11 +45,20 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
+- `ci/` — the shared CI review: `reviewer.md` (the prompt the CI review job
+  runs in every repo that uses this toolkit; it writes the `code-review/v2`
+  report) and zero-dependency `scripts/*.js` with `node:test` suites:
+  `risk.js` (the risk rubric, the one-way-door call and code-owner
+  overrides) and `publish.js` (the per-round summary comment and its hidden
+  state, trusted rounds, first grades, the append-only scope log, inline
+  comments, threads to resolve, withheld security details, the status)
+  and `transcript.js` (the session record: every tool call the review made,
+  from its transcript, posted beside each round).
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
   sync, `"source": "./"`), component frontmatter, eval frontmatter +
   `evals/README.md` parity, `README.md` roster/tree parity, and verbatim
-  Severity Scale parity across `skills/pr-description/SKILL.md` and
-  `agents/code-reviewer.md`. Also update `docs/agentic-loop.html` when
+  Severity Scale parity across `skills/pr-description/SKILL.md`,
+  `agents/code-reviewer.md` and `ci/reviewer.md`. Also update `docs/agentic-loop.html` when
   changing workflow, risk rubric, fix-loop bounds, or hard stops.
 - `.github/workflows/ci.yml` — runs `check-repo.js` and all unit tests on
   pushes and PRs to `main`.
@@ -57,7 +66,11 @@ the ruleset on `main` is what blocks a direct or forced push there.
   PR from a branch in this repo (`anthropics/claude-code-action`). It
   follows `REVIEW.md` read from the base branch and keeps one comment, as
   the Claude-Reborn App, with a Round section appended on each push (fixed
-  findings struck through), plus inline comments on the changed lines. On
+  findings struck through), plus inline comments on the changed lines.
+  The session is refused any tool not on its allowed list (read-only
+  `git` and `gh pr` commands, file reads, its comment file). After each
+  round the workflow appends a session record of what the review ran,
+  from its transcript, so a claim it makes can be checked. On
   a fork's PR or a draft the job fails rather than skips, since GitHub
   counts a skipped required check as passed. It is not a required check
   yet.
@@ -200,7 +213,7 @@ TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case <case> --runs 1 --ablat
 1. Bump `version` in **both** `.claude-plugin/plugin.json` and
    `.claude-plugin/marketplace.json` as the final commit (major bump for
    removed/renamed components). Keep `"source": "./"` in `marketplace.json`.
-2. Run `node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js'`.
+2. Run `node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js' 'ci/scripts/*.test.js'`.
 3. Open the bump as its own PR to `main`; the maintainer merges it once CI
    passes. `main` takes no direct pushes.
 4. After the merge, refresh marketplace first, then update plugin and restart Claude Code:

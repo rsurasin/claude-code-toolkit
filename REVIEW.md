@@ -24,3 +24,14 @@ matters here.
 - **Skip:** lockfiles, generated files, and anything the `check` job already
   checks.
 - **Style and naming are LOW. Report five of those at most.**
+
+## One-way-door paths
+
+A PR that changes any of these is a one-way door, whatever else it does:
+every repo that uses the toolkit depends on them, so a change is hard to
+take back once it ships. The CI risk script reads the backticked patterns
+below (`ci/scripts/risk.js`).
+
+- `.claude-plugin/` (the published plugin and marketplace manifests)
+- `ci/` (the shared reviewer, risk and publish scripts every repo runs)
+- `skills/pr-description/scripts/review-report.js` (the review report schema)

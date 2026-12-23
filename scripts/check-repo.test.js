@@ -81,6 +81,10 @@ function createValidFixtureRepo() {
     'agents/agent-sync.md',
     `---\nname: agent-sync\ndescription: Audits instruction files.\n---\n\n# Agent Sync\n`
   );
+  write(
+    'ci/reviewer.md',
+    `# CI Reviewer\n\n## Severity and Tags\n\nCI reviewer intro paragraph.\n\n${SAMPLE_SEVERITY_SCALE}\n\nEvery finding also has a \`status\`:\n\n- **introduced**\n`
+  );
 
   write(
     'skills/pr-description/SKILL.md',
@@ -737,6 +741,27 @@ test('checkSeverityScale: detects verbatim drift and prints line-by-line diff', 
   }
 });
 
+test('checkSeverityScale: the CI reviewer prompt is held to the same scale', () => {
+  const { dir, write } = createValidFixtureRepo();
+  try {
+    assert.equal(checkSeverityScale(dir).ok, true);
+    const drifted = SAMPLE_SEVERITY_SCALE.replace(
+      'A one-line fix for a real race is still HIGH.',
+      'A one-line fix for a real race is LOW.'
+    );
+    write('ci/reviewer.md', `# CI Reviewer\n\n## Severity and Tags\n\nIntro.\n\n${drifted}\n\nEvery finding also has a \`status\`:\n`);
+    const res = checkSeverityScale(dir);
+    assert.equal(res.ok, false);
+    assert.equal(res.errors.length, 1);
+    assert.match(res.errors[0], /ci\/reviewer\.md:\d+-\d+/);
+    assert.match(res.errors[0], /^\+ A one-line fix for a real race is LOW\.$/m);
+    fs.rmSync(path.join(dir, 'ci/reviewer.md'));
+    assert.match(checkSeverityScale(dir).errors.join('\n'), /ci\/reviewer\.md: file not found/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('checkEvals: reads case rows only from the "## ... Cases" sections', () => {
   const { dir, write } = createValidFixtureRepo();
   try {
@@ -874,6 +899,7 @@ test('checkSeverityScale: ignores headings inside fences and reports a missing h
         'agents/code-reviewer.md',
         `---\nname: code-reviewer\ndescription: Review.\n---\n\n## Severity and Tags\n\n${scale}\n\nEvery finding also has a \`status\`:\n`
       );
+      write('ci/reviewer.md', `# CI Reviewer\n\n## Severity and Tags\n\n${withFence}\n\nEvery finding also has a \`status\`:\n`);
     };
     write2(withFence);
     let res = checkSeverityScale(dir);

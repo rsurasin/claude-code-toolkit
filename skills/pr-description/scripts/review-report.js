@@ -18,6 +18,17 @@ const { execFileSync } = require('node:child_process');
 const { SEVERITIES, SEVERITY_RANK, BUILTIN_DIMENSIONS } = require('./verify-risk-level');
 
 const SCHEMA = 'code-review/v1';
+// v2 is the CI review report (ci/reviewer.md): every open finding says its
+// impact, consequence, blast radius, trigger, evidence and reversibility,
+// the report makes a one-way-door call and a serious-performance-regression
+// call, and only code-reviewer is a source.
+const SCHEMA_V2 = 'code-review/v2';
+const SCHEMAS = [SCHEMA, SCHEMA_V2];
+const EVIDENCE = ['reproduced', 'traced', 'inferred'];
+const STYLE_CAP = 5;
+const V2_REPORT_KEYS = new Set(['one_way_door', 'one_way_reason', 'perf_regression', 'perf_reason']);
+const V2_FINDING_KEYS = new Set(['impact', 'consequence', 'blast_radius', 'trigger', 'evidence', 'reversible', 'style']);
+const V2_TEXT_FIELDS = ['impact', 'consequence', 'blast_radius', 'trigger', 'fix'];
 const STATUSES = ['introduced', 'existing', 'resolved'];
 const KINDS = ['review', 're-review', 'closing-review'];
 const REVIEW_SOURCES = ['code-reviewer', '/code-review', '/security-review'];
@@ -113,9 +124,11 @@ function validateReport(obj, options = {}) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
     return { report: null, errors: ['report must be a JSON object'] };
   }
-  if (obj.schema !== undefined && obj.schema !== SCHEMA) {
-    errors.push(`"schema" is "${obj.schema}", expected "${SCHEMA}"`);
+  if (obj.schema !== undefined && !SCHEMAS.includes(obj.schema)) {
+    errors.push(`"schema" is "${obj.schema}", expected one of ${SCHEMAS.join(', ')}`);
   }
+  const v2 = obj.schema === SCHEMA_V2;
+  const sourcesAllowed = v2 ? ['code-reviewer'] : REVIEW_SOURCES;
   const kind = obj.kind === undefined ? 'review' : obj.kind;
   if (!KINDS.includes(kind)) errors.push(`"kind" must be one of ${KINDS.join(', ')}, got ${JSON.stringify(obj.kind)}`);
   if (!Array.isArray(obj.findings)) errors.push('"findings" must be an array ([] when there are none)');
@@ -123,8 +136,24 @@ function validateReport(obj, options = {}) {
     if (obj[key] !== undefined && !Array.isArray(obj[key])) errors.push(`"${key}" must be an array`);
   }
   for (const key of Object.keys(obj)) {
-    if (!REPORT_KEYS.has(key)) errors.push(`unknown top-level field "${key}"`);
+    if (!REPORT_KEYS.has(key) && !(v2 && V2_REPORT_KEYS.has(key))) errors.push(`unknown top-level field "${key}"`);
   }
+  // v2's calls are required: a report that leaves one out must not read as
+  // two-way, or as no performance regression. A `true` call needs a reason.
+  const call = (key, reasonKey) => {
+    let value = false;
+    let reason = null;
+    if (typeof obj[key] !== 'boolean') {
+      errors.push(`"${key}" must be true or false, got ${obj[key] === undefined ? 'nothing' : JSON.stringify(obj[key])}`);
+    } else value = obj[key];
+    if (obj[reasonKey] !== undefined && obj[reasonKey] !== null && typeof obj[reasonKey] !== 'string') {
+      errors.push(`"${reasonKey}" must be a string`);
+    } else if (typeof obj[reasonKey] === 'string' && obj[reasonKey].trim()) reason = obj[reasonKey].trim();
+    if (value && !reason) errors.push(`"${key}" is true, so "${reasonKey}" must say why`);
+    return [value, reason];
+  };
+  const [oneWayDoor, oneWayReason] = v2 ? call('one_way_door', 'one_way_reason') : [false, null];
+  const [perfRegression, perfReason] = v2 ? call('perf_regression', 'perf_reason') : [false, null];
 
   const findings = [];
   const ids = new Map();
@@ -135,9 +164,10 @@ function validateReport(obj, options = {}) {
       return;
     }
     for (const key of Object.keys(raw)) {
-      if (!FINDING_KEYS.has(key)) errors.push(`${where}: unknown field "${key}"`);
+      if (!FINDING_KEYS.has(key) && !(v2 && V2_FINDING_KEYS.has(key))) errors.push(`${where}: unknown field "${key}"`);
     }
     const f = { ...raw };
+    if (v2 && (raw.sources === undefined || raw.sources === null)) f.sources = ['code-reviewer'];
     f.id = typeof raw.id === 'string' ? raw.id.trim().toUpperCase() : raw.id;
     if (typeof f.id !== 'string' || !ID_RE.test(f.id)) {
       errors.push(`${where}: "id" must be "F<n>" (F1, F2, ...), got ${JSON.stringify(raw.id)}`);
@@ -156,13 +186,15 @@ function validateReport(obj, options = {}) {
       if (raw[key] === undefined || raw[key] === null) f[key] = false;
       else if (typeof raw[key] !== 'boolean') errors.push(`${where}: "${key}" must be true or false`);
     }
-    if (!Array.isArray(raw.sources) || raw.sources.length === 0) {
-      errors.push(`${where}: "sources" must be a non-empty array of ${REVIEW_SOURCES.join(', ')}`);
+    if (v2 && (raw.sources === undefined || raw.sources === null)) {
+      // v2 has one source; it may be left out.
+    } else if (!Array.isArray(raw.sources) || raw.sources.length === 0) {
+      errors.push(`${where}: "sources" must be a non-empty array of ${sourcesAllowed.join(', ')}`);
       f.sources = [];
     } else {
       f.sources = raw.sources.map((s) => String(s).trim());
       for (const s of f.sources) {
-        if (!REVIEW_SOURCES.includes(s)) errors.push(`${where}: unknown source "${s}" (expected ${REVIEW_SOURCES.join(', ')})`);
+        if (!sourcesAllowed.includes(s)) errors.push(`${where}: unknown source "${s}" (expected ${sourcesAllowed.join(', ')})`);
       }
       if (new Set(f.sources).size !== f.sources.length) errors.push(`${where}: a source is listed twice`);
     }
@@ -199,6 +231,36 @@ function validateReport(obj, options = {}) {
         errors.push(`${where}: "${key}" must be a string`);
       }
       if (f[key] === undefined || (typeof f[key] === 'string' && !f[key].trim())) f[key] = null;
+    }
+    if (v2) {
+      for (const key of V2_TEXT_FIELDS) {
+        if (raw[key] !== undefined && raw[key] !== null && typeof raw[key] !== 'string') {
+          errors.push(`${where}: "${key}" must be a string`);
+        }
+        f[key] = typeof raw[key] === 'string' && raw[key].trim() ? raw[key].trim() : null;
+      }
+      f.evidence = typeof raw.evidence === 'string' ? raw.evidence.trim().toLowerCase() : raw.evidence === undefined ? null : raw.evidence;
+      if (raw.reversible !== undefined && raw.reversible !== null && typeof raw.reversible !== 'boolean') {
+        errors.push(`${where}: "reversible" must be true or false`);
+      }
+      f.reversible = typeof raw.reversible === 'boolean' ? raw.reversible : null;
+      if (raw.style !== undefined && raw.style !== null && typeof raw.style !== 'boolean') {
+        errors.push(`${where}: "style" must be true or false`);
+      }
+      f.style = raw.style === true;
+      if (f.style && f.severity !== 'LOW') errors.push(`${where}: a style finding is LOW, but this one is ${f.severity}`);
+      if (f.status === 'introduced' || f.status === 'existing') {
+        const missing = V2_TEXT_FIELDS.filter((key) => !f[key]);
+        if (missing.length) {
+          errors.push(`${where}: an open finding says ${missing.map((k) => `"${k}"`).join(', ')}: ${missing.length === 1 ? 'it is' : 'they are'} missing or empty`);
+        }
+        if (!EVIDENCE.includes(f.evidence)) {
+          errors.push(`${where}: "evidence" must be one of ${EVIDENCE.join(', ')}, got ${JSON.stringify(raw.evidence)}`);
+        }
+        if (f.reversible === null) errors.push(`${where}: an open finding says whether its harm is "reversible" (true or false)`);
+      } else if (f.evidence !== null && !EVIDENCE.includes(f.evidence)) {
+        errors.push(`${where}: "evidence" must be one of ${EVIDENCE.join(', ')}, got ${JSON.stringify(raw.evidence)}`);
+      }
     }
 
     if (f.status === 'introduced') {
@@ -266,7 +328,7 @@ function validateReport(obj, options = {}) {
       detail: raw.detail === undefined ? null : raw.detail,
       merged_into: typeof raw.merged_into === 'string' ? raw.merged_into.trim().toUpperCase() : raw.merged_into,
     };
-    if (!REVIEW_SOURCES.includes(d.source)) errors.push(`${where}: "source" must be one of ${REVIEW_SOURCES.join(', ')}`);
+    if (!sourcesAllowed.includes(d.source)) errors.push(`${where}: "source" must be one of ${sourcesAllowed.join(', ')}`);
     if (typeof d.candidate !== 'string' || !d.candidate.trim()) errors.push(`${where}: "candidate" must name what was dropped`);
     if (!DROP_REASONS.includes(d.reason)) {
       errors.push(`${where}: "reason" must be one of ${DROP_REASONS.join(', ')} (anything else is a finding, not a drop)`);
@@ -303,8 +365,16 @@ function validateReport(obj, options = {}) {
     }
   }
 
+  if (v2) {
+    const style = findings.filter((f) => f.style && f.status !== 'resolved').length;
+    if (style > STYLE_CAP) {
+      errors.push(`${style} style findings, but the cap is ${STYLE_CAP}: keep the ${STYLE_CAP} that matter most and drop the rest`);
+    }
+  }
+
   const report = {
-    schema: SCHEMA,
+    schema: v2 ? SCHEMA_V2 : SCHEMA,
+    ...(v2 ? { one_way_door: oneWayDoor, one_way_reason: oneWayReason, perf_regression: perfRegression, perf_reason: perfReason } : {}),
     kind,
     range: typeof obj.range === 'string' ? obj.range : null,
     merge_base: typeof obj.merge_base === 'string' ? obj.merge_base : null,
@@ -891,6 +961,10 @@ if (require.main === module) {
 
 module.exports = {
   SCHEMA,
+  SCHEMA_V2,
+  SCHEMAS,
+  EVIDENCE,
+  STYLE_CAP,
   SEVERITY_RANK,
   REVIEW_SOURCES,
   extractReport,
