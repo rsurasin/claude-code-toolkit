@@ -37,8 +37,9 @@ const finding = (over = {}) => ({
   ...over,
 });
 
-// needsHumanReview's inputs with none of anything, passed explicitly.
-const needsInput = (over = {}) => ({ findings: [], oneWay: null, gaps: [], changedPaths: [], scope: null, ignored: [], fixRounds: 0, publicRepo: true, ...over });
+const NO_DOOR = { one_way: false, flagged: false, sources: [], override: null };
+// needsHumanReview's inputs with none of anything.
+const needsInput = (over = {}) => ({ findings: [], accepted: new Map(), oneWay: NO_DOOR, gaps: [], changedPaths: [], scope: null, ignored: [], fixRounds: 0, publicRepo: true, ...over });
 
 test('state round-trips through the hidden marker; a broken marker is an error', () => {
   const state = { round: 1, head_sha: HEAD, findings: [] };
@@ -90,9 +91,6 @@ test('readRounds trusts only unedited round comments by the review App, in seque
   assert.match(pub.readRounds([noHead], { botLogin: BOT }).errors.join('\n'), /no head commit/);
 
   assert.throws(() => pub.readRounds([], {}), /needs the review App's login/);
-  // A failed fetch must not read as round 1: missing comments throw.
-  assert.throws(() => pub.readRounds(undefined, { botLogin: BOT }), /comments must be the PR's comments \(empty when there are none\), got nothing/);
-  assert.throws(() => pub.readRounds(null, { botLogin: BOT }), /comments must be/);
   assert.deepStrictEqual(pub.readRounds([], { botLogin: BOT }), { rounds: [], errors: [], ignored: [] });
 });
 
@@ -168,26 +166,40 @@ test('scope: the PR body is append-only, with dated entries under "## Scope chan
 
   // A body that already had the log on round 1 can keep appending to it.
   const withLog = `${body}\n## Scope changes\n- 2026-12-19 first`;
-  const snap2 = pub.snapshotScope({ body: withLog });
-  assert.deepStrictEqual(pub.scopeChanges(snap2, `${withLog}\n- 2026-12-20 second`).entries, [{ date: '2026-12-20', text: 'second' }]);
+  const snap2 = pub.snapshotScope({ body: withLog, issue: null });
+  assert.deepStrictEqual(pub.scopeChanges(snap2, `${withLog}\n- 2026-12-20 second`, null).entries, [{ date: '2026-12-20', text: 'second' }]);
 
-  const issueEdited = pub.scopeChanges(snap, body, { body: 'Please do X and V' });
+  const issueEdited = pub.scopeChanges(snap, body, { number: 7, body: 'Please do X and V' });
   assert.match(issueEdited.flags.join('\n'), /issue #7 was edited after round 1/);
 
-  // Round 1 linked an issue: a missing lookup throws, an unreadable issue is flagged.
-  assert.throws(() => pub.scopeChanges(snap, body), /currentIssue must be issue #7 as it is now \(null if it can't be read\), got nothing/);
-  assert.match(pub.scopeChanges(snap, body, null).flags.join('\n'), /issue #7 can't be read any more/);
-  assert.throws(() => pub.scopeChanges(snap, undefined, issue), /currentBody must be the PR body's text/);
+  // Round 1 linked an issue: no issue now, or another one, is flagged.
+  assert.match(pub.scopeChanges(snap, body, null).flags.join('\n'), /issue #7, linked on round 1, is no longer linked or can't be read; /);
+  assert.match(pub.scopeChanges(snap, body, { number: 8, body: 'Please do X' }).flags.join('\n'), /issue #7, linked on round 1, is no longer the linked issue \(#8 is\)/);
   // With no linked issue on round 1, there is nothing to compare.
-  assert.deepStrictEqual(pub.scopeChanges(snap2, withLog).flags, []);
+  assert.deepStrictEqual(pub.scopeChanges(snap2, withLog, null).flags, []);
+  // An entry is cut and cleaned like any author text.
+  const long = pub.scopeChanges(snap, `${body}\n## Scope changes\n- 2026-12-20 <b>${'y'.repeat(5000)}`, issue);
+  assert.match(long.entries[0].text, /^&lt;b>y+…$/);
+  assert.ok(long.entries[0].text.length < 510);
 });
 
-test('readAuthorData reads the PR renderer\'s hidden data, or nothing', () => {
-  const data = { one_way: true, runtime_verification: 'PASS' };
-  const body = `text\n<!-- ${pub.PR_BODY_MARKER} ${Buffer.from(JSON.stringify(data)).toString('base64')} -->`;
-  assert.deepStrictEqual(pub.readAuthorData(body), data);
-  assert.deepStrictEqual(pub.readAuthorData('nothing'), {});
-  assert.deepStrictEqual(pub.readAuthorData(`<!-- ${pub.PR_BODY_MARKER} ${Buffer.from('[1]').toString('base64')} -->`), {});
+test('readAuthorData reads the PR renderer\'s hidden data, and says when it can\'t', () => {
+  const marker = (text) => `text\n<!-- ${pub.PR_BODY_MARKER} ${Buffer.from(text).toString('base64')} -->`;
+  const data = { one_way_door: true, runtime_verification: 'PASS' };
+  assert.deepStrictEqual(pub.readAuthorData(marker(JSON.stringify(data))), { data, error: null });
+  assert.deepStrictEqual(pub.readAuthorData('nothing'), { data: {}, error: null });
+  // A marker that can't be read is not the same as none: it may have claimed a one-way door.
+  for (const [body, why] of [
+    [marker('[1]'), /not an object/],
+    [marker('{bad'), /not valid JSON/],
+    [marker('{"one_way_door":"yes"}'), /"one_way_door" is not true or false/],
+    [`<!-- ${pub.PR_BODY_MARKER} !!! -->`, /the marker is malformed/],
+  ]) {
+    const got = pub.readAuthorData(body);
+    assert.deepStrictEqual(got.data, {});
+    assert.match(got.error, why);
+    assert.match(got.error, /any one-way-door claim in it is lost/);
+  }
 });
 
 // The pull request files API: one hunk adding lines 10-12, keeping 9 and 13.
@@ -228,9 +240,10 @@ test('planInline: inline only on diff lines, once per finding, never for withhel
   // An existing security finding is withheld everywhere.
   const existing = pub.planInline([finding({ id: 'F9', status: 'existing', security: true })], lines, {}, { publicRepo: false });
   assert.deepStrictEqual(existing.summaryOnly, ['F9']);
-  // A failed visibility lookup never posts security details.
-  assert.throws(() => pub.planInline(findings, lines, {}, {}), /publicRepo must be true or false \(the repo's visibility\), got nothing/);
-  assert.throws(() => pub.planInline(findings, lines, {}), /publicRepo must be true or false/);
+  // An unknown visibility never posts security details.
+  for (const options of [undefined, {}, { publicRepo: 'private' }]) {
+    assert.ok(!pub.planInline(findings, lines, {}, options).inline.some((c) => c.id === 'F5'));
+  }
 });
 
 test('withhold: security details never shown on a public repo, nor for existing findings', () => {
@@ -241,8 +254,10 @@ test('withhold: security details never shown on a public repo, nor for existing 
   assert.strictEqual(pub.withhold(sec, { publicRepo: false }), sec);
   assert.match(pub.withhold({ ...sec, status: 'existing' }, { publicRepo: false }).what, /existing security finding: details withheld/);
   assert.strictEqual(pub.withhold(finding(), { publicRepo: true }).withheld, undefined);
-  assert.throws(() => pub.withhold(sec, {}), /publicRepo must be true or false/);
-  assert.throws(() => pub.isWithheld(sec, { publicRepo: 'public' }), /publicRepo must be true or false/);
+  // Anything but a plain false counts as public.
+  assert.strictEqual(pub.withhold(sec, {}).withheld, true);
+  assert.strictEqual(pub.isWithheld(sec), true);
+  assert.strictEqual(pub.isWithheld(sec, { publicRepo: 'private' }), true);
 });
 
 test('threadsToResolve: only threads whose finding this round reports resolved', () => {
@@ -251,17 +266,14 @@ test('threadsToResolve: only threads whose finding this round reports resolved',
   assert.deepStrictEqual(pub.threadsToResolve(threads, findings), [{ id: 'F1', thread: 'PRRT_1' }]);
 });
 
-test('statusOf: guard and review failures first, then blocked on an unaccepted introduced CRITICAL/HIGH', () => {
-  assert.strictEqual(pub.statusOf({ guardFailed: true, reviewFailed: true }), 'guard-failed');
-  assert.strictEqual(pub.statusOf({ reviewFailed: true }), 'review-failed');
+test('statusOf: blocked on an unaccepted introduced CRITICAL/HIGH', () => {
   assert.strictEqual(pub.statusOf({ findings: [finding({ severity: 'HIGH' })] }), 'blocked');
   assert.strictEqual(pub.statusOf({ findings: [finding({ severity: 'HIGH' })], accepted: ['F1'] }), 'clean');
   assert.strictEqual(pub.statusOf({ findings: [finding({ severity: 'MEDIUM' }), finding({ id: 'F2', severity: 'CRITICAL', status: 'existing' })] }), 'clean');
   assert.strictEqual(pub.statusOf({ findings: [] }), 'clean');
   assert.ok(pub.STATUSES.includes(pub.statusOf({ findings: [] })));
   // A review that ran without its findings never reads clean.
-  assert.throws(() => pub.statusOf({}), /findings must be a list/);
-  assert.throws(() => pub.statusOf(), /findings must be a list/);
+  assert.throws(() => pub.statusOf({}));
 });
 
 test('needsHumanReview lists findings, doors, gaps, harness files, scope changes, overrides and fix rounds', () => {
@@ -287,28 +299,19 @@ test('needsHumanReview lists findings, doors, gaps, harness files, scope changes
     'issue #7 was edited after round 1; the review keeps round 1\'s scope',
     '1 security finding with details withheld: run a security review locally',
     'agent fix rounds so far: 2',
-    'changed harness file: AGENTS.md',
-    'changed harness file: pkg/CLAUDE.md',
-    'changed harness file: .github/workflows/ci.yml',
+    'changed harness file: `AGENTS.md`',
+    'changed harness file: `pkg/CLAUDE.md`',
+    'changed harness file: `.github/workflows/ci.yml`',
     'scope change 2026-12-20: also Y',
     'ignored /accept from @teammate: not a code owner',
   ]);
   assert.deepStrictEqual(pub.needsHumanReview(needsInput()), []);
-  // Every input but `accepted` is required: one left out throws instead of
-  // dropping its items into "nothing beyond a normal review".
-  for (const key of ['findings', 'oneWay', 'gaps', 'changedPaths', 'scope', 'ignored', 'fixRounds', 'publicRepo']) {
-    const { [key]: _, ...missing } = needsInput();
-    assert.throws(() => pub.needsHumanReview(missing), new RegExp(`^Error: ${key} must be .*, got nothing$`), key);
-  }
-  assert.throws(() => pub.needsHumanReview(), /findings must be a list/);
-  assert.throws(() => pub.needsHumanReview(needsInput({ scope: {} })), /scope must be scopeChanges\(\)'s result/);
 });
 
-test('needsHumanReview: a flood of ignored commands or a long entry stays short', () => {
+test('needsHumanReview: a flood of ignored commands is one line per author and reason', () => {
   const flood = Array.from({ length: 3000 }, () => ({ author: 'stranger', command: '/accept', why: 'not a code owner' }));
   const items = pub.needsHumanReview(needsInput({
     findings: [finding()],
-    scope: { entries: [{ date: '2026-12-20', text: 'y'.repeat(5000) }], flags: [] },
     ignored: [...flood, { author: 'teammate', command: '/two-way', why: 'not a code owner' }],
   }));
   assert.deepStrictEqual(items.filter((i) => i.startsWith('ignored')), [
@@ -316,17 +319,14 @@ test('needsHumanReview: a flood of ignored commands or a long entry stays short'
     'ignored /two-way from @teammate: not a code owner',
   ]);
   assert.strictEqual(items[0], 'MEDIUM F1 unresolved');
-  assert.ok(items.every((i) => i.length <= 500), 'every item is cut to 500 characters');
-  assert.ok(items[1].endsWith('…'));
 });
 
-test('needsHumanReview: each harness file is named, REVIEW.md, AGENTS.md and workflows first, then a count', () => {
+test('needsHumanReview: each harness file is named, REVIEW.md, AGENTS.md and workflows first', () => {
   const claude = Array.from({ length: 30 }, (_, i) => `.claude/skills/s${String(i).padStart(2, '0')}/SKILL.md`);
   const items = pub.needsHumanReview(needsInput({ changedPaths: [...claude, '.github/workflows/ci.yml', 'AGENTS.md', 'REVIEW.md', 'src/a.js'] }));
   const harness = items.filter((i) => i.startsWith('changed harness file: '));
-  assert.strictEqual(harness.length, 20);
-  assert.deepStrictEqual(harness.slice(0, 3), ['changed harness file: REVIEW.md', 'changed harness file: AGENTS.md', 'changed harness file: .github/workflows/ci.yml']);
-  assert.strictEqual(items[items.length - 1], 'and 13 more changed harness files');
+  assert.strictEqual(harness.length, 33);
+  assert.deepStrictEqual(harness.slice(0, 3), ['changed harness file: `REVIEW.md`', 'changed harness file: `AGENTS.md`', 'changed harness file: `.github/workflows/ci.yml`']);
   assert.ok(!items.some((i) => i.includes('src/a.js')));
 });
 
@@ -339,7 +339,7 @@ test('renderSummary: scope entries can\'t push the scope flags out of a shortene
   const r = pub.renderSummary(summaryInput({ needs }));
   assert.notStrictEqual(r.mode, 'full');
   assert.match(r.text, /- issue #7 was edited after round 1/);
-  assert.match(r.text, /- changed harness file: REVIEW\.md/);
+  assert.match(r.text, /- changed harness file: `REVIEW\.md`/);
   assert.match(r.text, /- and \d+ more, cut to fit the comment limit/);
 });
 
@@ -348,31 +348,17 @@ test('renderSummary: a one-way door over many paths, or with long reasons, keeps
   const oneWay = risk.oneWayDoor({
     changedPaths,
     reviewMd: '## One-way-door paths\n- `supabase/migrations/`\n',
-    reviewer: { one_way: true, reason: 'r'.repeat(5000) },
-    author: { one_way: true, reason: 'a'.repeat(5000) },
+    reviewer: { one_way_door: true, one_way_reason: 'r'.repeat(5000) },
+    author: { one_way_door: true, one_way_reason: 'a'.repeat(5000) },
   });
   const r = pub.renderSummary(summaryInput({ oneWay }));
-  assert.strictEqual(r.mode, 'full');
-  const line = r.text.split('\n').find((l) => l.startsWith('**One-way door:**'));
-  assert.match(line, /paths: supabase\/migrations\/0000_change\.sql \(supabase\/migrations\/\),.*, and 995 more/);
-  assert.ok(line.length < 2000, `one-way-door line is ${line.length} characters`);
-  assert.match(r.text, /### Unresolved findings\n- \*\*\[HIGH\]\*\* F1/);
-});
-
-test('renderSummary and inline comments escape every `<` from the author or reviewer', () => {
-  const oneWay = risk.oneWayDoor({ changedPaths: [], reviewMd: '', author: { one_way: true, reason: 'adds a table <details><summary>x' } });
-  const { text } = pub.renderSummary(summaryInput({
-    oneWay,
-    needs: ['scope change 2026-12-20: <img src=x> and <details>'],
-    findings: [finding({ id: 'F1', what: 'a <b>bold</b> claim', fix: '</details> then <!-- hide -->' })],
-  }));
-  const shown = text.slice(0, text.lastIndexOf(`<!-- ${pub.MARKER} `));
-  assert.doesNotMatch(shown, /</);
-  assert.match(shown, /adds a table &lt;details>&lt;summary>x/);
-  assert.match(shown, /a &lt;b>bold&lt;\/b> claim/);
-  assert.match(shown, /&lt;\/details> then &lt;!-- hide -->/);
-  const plan = pub.planInline([finding({ what: '<details>open', fix: '<!-- x -->' })], pub.diffLines(FILES), {}, { publicRepo: false });
-  assert.doesNotMatch(plan.inline[0].body, /</);
+  const section = r.text.slice(r.text.indexOf('### One-way door'), r.text.indexOf('### Needs human review'));
+  assert.match(section, /^- reviewer: r+…$/m);
+  assert.match(section, /^- author: a+…$/m);
+  assert.match(section, /^- paths: `supabase\/migrations\/0000_change\.sql` matches `supabase\/migrations\/`$/m);
+  assert.match(section, /^- and 9\d\d more, cut to fit the comment limit$/m);
+  assert.ok(section.length < 2100, `the one-way-door section is ${section.length} characters`);
+  assert.match(r.text, /### Unresolved findings\n- \*\*\[HIGH\]\*\* F1 .*\n  - \*\*Impact:/);
 });
 
 test('renderSummary: a long Needs human review list is cut in the shorter forms, never the findings', () => {
@@ -381,10 +367,35 @@ test('renderSummary: a long Needs human review list is cut in the shorter forms,
   const needs = Array.from({ length: 400 }, (_, i) => `scope change 2026-12-20: entry ${i} ${'z'.repeat(400)}`);
   const r = pub.renderSummary(summaryInput({ findings, needs }));
   assert.ok(r.text.length <= pub.COMMENT_LIMIT);
-  assert.ok(r.mode === 'short' || r.mode === 'counts', r.mode);
+  assert.strictEqual(r.mode, 'short');
   assert.match(r.text, /- and \d+ more, cut to fit the comment limit/);
-  assert.match(r.text, /### Unresolved findings/);
+  // Every finding is still listed, the first ones in full.
+  assert.match(r.text, /### Unresolved findings\n- \*\*\[MEDIUM\]\*\* F1 .*\n  - \*\*Impact:/);
+  for (const f of findings) assert.match(r.text, new RegExp(`^- \\*\\*\\[MEDIUM\\]\\*\\* ${f.id} `, 'm'));
   assert.strictEqual(pub.decodeState(r.text).findings.length, 30);
+});
+
+test('renderSummary: no section can push another out, whatever fills it', () => {
+  const many = (n, text) => Array.from({ length: n }, (_, i) => `${text} ${i} ${'z'.repeat(400)}`);
+  const quiet = pub.renderSummary(summaryInput());
+  const loud = {
+    needs: many(1000, 'need'),
+    gaps: many(1000, 'gap'),
+    findings: ['introduced', 'existing', 'resolved'].flatMap((status, s) =>
+      Array.from({ length: 60 }, (_, i) => finding({ id: `F${s * 100 + i + 1}`, status, severity: i % 2 ? 'LOW' : 'HIGH', what: 'w'.repeat(1000) }))),
+  };
+  for (const [key, value] of Object.entries(loud)) {
+    const r = pub.renderSummary(summaryInput({ [key]: value }));
+    assert.ok(r.text.length <= pub.COMMENT_LIMIT, key);
+    for (const title of ['One-way door', 'Needs human review', 'Unresolved findings', 'LOW: your call', 'Existing', 'Resolved this round', 'Gaps']) {
+      assert.ok(quiet.text.includes(`### ${title}\n- `) || title === 'LOW: your call', title);
+      assert.ok(r.text.includes(`### ${title}\n`), `${key} pushed out ${title}`);
+    }
+  }
+  const all = pub.renderSummary(summaryInput(loud));
+  assert.ok(all.text.length <= pub.COMMENT_LIMIT);
+  // Findings left out are still named.
+  assert.match(all.text, /- and \d+ more, cut to fit the comment limit: F\d+ \[HIGH\], F\d+/);
 });
 
 function summaryInput(over = {}) {
@@ -394,7 +405,7 @@ function summaryInput(over = {}) {
     finding({ id: 'F3', status: 'existing', severity: 'CRITICAL', security: true, what: 'SQL injection in legacy/report.js', file: 'legacy/report.js', line: 4 }),
     finding({ id: 'F4', status: 'resolved', severity: 'MEDIUM', what: 'gone' }),
   ];
-  const oneWay = risk.oneWayDoor({ changedPaths: ['migrations/1.sql'], reviewMd: '## One-way-door paths\n- `migrations/`\n' });
+  const oneWay = risk.oneWayDoor({ changedPaths: ['migrations/1.sql'], reviewMd: '## One-way-door paths\n- `migrations/`\n', reviewer: {}, author: {} });
   const r = risk.computeRisk({ findings, tests: 'PASS', runtime: 'PASS', oneWay });
   return {
     round: 2,
@@ -405,8 +416,10 @@ function summaryInput(over = {}) {
     findings,
     needs: ['HIGH F1 unresolved'],
     gaps: ['semgrep not installed'],
+    accepted: new Map(),
     publicRepo: true,
     threads: { F1: 'PRRT_1' },
+    scope: null,
     ...over,
   };
 }
@@ -416,7 +429,8 @@ test('renderSummary: status, risk, sections, withheld security, and hidden state
   assert.strictEqual(mode, 'full');
   assert.match(text, /^## Claude review — round 2$/m);
   assert.match(text, /\*\*Status:\*\* `blocked` · \*\*Risk:\*\* CRITICAL \(one-way, findings\) · \*\*Commit:\*\* `a1b2c3d`/);
-  assert.match(text, /\*\*One-way door:\*\* yes — paths: migrations\/1\.sql \(migrations\/\)/);
+  assert.match(text, /\*\*One-way door:\*\* yes\n/);
+  assert.match(text, /### One-way door\n- paths: `migrations\/1\.sql` matches `migrations\/`\n/);
   assert.match(text, /### Unresolved findings\n- \*\*\[HIGH\]\*\* F1 `src\/a\.js:10` — retries double-charge\n  - \*\*Impact:\*\* paying users/);
   assert.match(text, /### LOW: your call\nEach one: open a follow-up issue, or leave it as fine\.\n- \*\*\[LOW\]\*\* F2/);
   assert.match(text, /### Existing\n- \*\*\[CRITICAL\]\*\* F3 — existing security finding: details withheld|security finding: details withheld on a public repo/);
@@ -430,11 +444,6 @@ test('renderSummary: status, risk, sections, withheld security, and hidden state
   assert.deepStrictEqual(state.findings.find((f) => f.id === 'F3'), { id: 'F3', status: 'existing', severity: 'CRITICAL', security: true });
   assert.doesNotMatch(JSON.stringify(state), /retries double-charge|SQL injection/);
   assert.match(pub.renderSummary(summaryInput({ needs: [] })).text, /### Needs human review\n- nothing beyond a normal review/);
-  // A failed lookup throws: no security details posted, no gaps or threads dropped.
-  for (const key of ['findings', 'needs', 'gaps', 'publicRepo', 'threads']) {
-    const { [key]: _, ...missing } = summaryInput();
-    assert.throws(() => pub.renderSummary(missing), new RegExp(`^Error: ${key} must be .*, got nothing$`), key);
-  }
 });
 
 test('renderSummary: a marker planted in scope or finding text never replaces the state', () => {
@@ -443,10 +452,8 @@ test('renderSummary: a marker planted in scope or finding text never replaces th
     needs: [`scope change 2026-12-20: also Y ${planted}`],
     findings: [finding({ id: 'F1', what: `see ${planted}` })],
   }));
-  // Only the real marker, last in the comment, is left as an HTML comment.
-  assert.strictEqual(text.split(`<!-- ${pub.MARKER} `).length, 2);
+  // Only the real marker, last in the comment, is state.
   assert.ok(text.endsWith(pub.encodeState(pub.decodeState(text))));
-  assert.match(text, /also Y &lt;!-- claude-code-toolkit:review-round/);
   const state = pub.decodeState(text);
   assert.deepStrictEqual(state.findings.map((f) => f.id), ['F1']);
   // Of several markers, decodeState reads the last.
@@ -465,8 +472,8 @@ test('renderSummary stays under the comment limit by shortening, and the state s
   assert.notStrictEqual(fitted.mode, 'full');
   assert.ok(fitted.text.length <= pub.COMMENT_LIMIT);
   assert.strictEqual(pub.decodeState(fitted.text).findings.length, 60);
-  // Tighter limits fall to one line per finding, then counts, then the minimal
-  // form; every result fits and keeps the state. Below the state itself it throws.
+  // Tighter limits shorten the sections, then fall to the minimal form; every
+  // result fits and keeps the state. Below the state itself it throws.
   const modes = new Set();
   for (let limit = 8500; limit <= 70000; limit += 250) {
     const r = pub.renderSummary(input, limit);
@@ -474,6 +481,6 @@ test('renderSummary stays under the comment limit by shortening, and the state s
     assert.strictEqual(pub.decodeState(r.text).findings.length, 60);
     modes.add(r.mode);
   }
-  for (const mode of ['short', 'counts', 'minimal']) assert.ok(modes.has(mode), `never fell to ${mode}: ${[...modes]}`);
+  for (const mode of ['short', 'minimal']) assert.ok(modes.has(mode), `never fell to ${mode}: ${[...modes]}`);
   assert.throws(() => pub.renderSummary(input, 50), /exceeds the 50-character comment limit/);
 });

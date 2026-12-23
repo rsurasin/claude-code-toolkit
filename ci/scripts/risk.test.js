@@ -165,35 +165,40 @@ test('globToRegExp: folders, single and double stars, unanchored names', () => {
 });
 
 test('oneWayDoor: any source makes it one-way; only a code owner /two-way overrides', () => {
+  const door = (input) => risk.oneWayDoor({ reviewer: {}, author: {}, ...input });
   const reviewMd = '## One-way-door paths\n- `migrations/`\n';
-  const none = risk.oneWayDoor({ changedPaths: ['src/a.js'], reviewMd });
+  const none = door({ changedPaths: ['src/a.js'], reviewMd });
   assert.strictEqual(none.one_way, false);
   assert.strictEqual(none.flagged, false);
 
-  const byPath = risk.oneWayDoor({ changedPaths: ['src/a.js', 'migrations/002.sql'], reviewMd });
+  const byPath = door({ changedPaths: ['src/a.js', 'migrations/002.sql'], reviewMd });
   assert.strictEqual(byPath.one_way, true);
-  assert.deepStrictEqual(byPath.sources, [{ source: 'paths', detail: ['migrations/002.sql (migrations/)'] }]);
+  assert.deepStrictEqual(byPath.sources, [{ source: 'paths', detail: ['`migrations/002.sql` matches `migrations/`'] }]);
 
-  const byReviewer = risk.oneWayDoor({ changedPaths: ['src/a.js'], reviewMd, reviewer: { one_way: true, reason: 'drops a column' } });
+  const byReviewer = door({ changedPaths: ['src/a.js'], reviewMd, reviewer: { one_way_door: true, one_way_reason: 'drops a column' } });
   assert.strictEqual(byReviewer.one_way, true);
-  assert.strictEqual(byReviewer.sources[0].source, 'reviewer');
+  assert.deepStrictEqual(byReviewer.sources, [{ source: 'reviewer', detail: ['drops a column'] }]);
 
-  const byAuthor = risk.oneWayDoor({ changedPaths: [], reviewMd: '', author: { one_way: true } });
+  const byAuthor = door({ changedPaths: [], reviewMd: '', author: { one_way_door: true } });
   assert.strictEqual(byAuthor.one_way, true);
+  assert.deepStrictEqual(byAuthor.sources, [{ source: 'author', detail: ['no reason given'] }]);
 
   // No source can say two-way: a reviewer's false doesn't cancel a path match.
-  const mixed = risk.oneWayDoor({ changedPaths: ['migrations/1.sql'], reviewMd, reviewer: { one_way: false }, author: { one_way: false } });
+  const mixed = door({ changedPaths: ['migrations/1.sql'], reviewMd, reviewer: { one_way_door: false }, author: { one_way_door: false } });
   assert.strictEqual(mixed.one_way, true);
 
-  const overridden = risk.oneWayDoor({ changedPaths: ['migrations/1.sql'], reviewMd, twoWay: { author: 'owner', reason: 'seed data only' } });
+  const overridden = door({ changedPaths: ['migrations/1.sql'], reviewMd, twoWay: { author: 'owner', reason: 'seed data only' } });
   assert.strictEqual(overridden.one_way, false);
   assert.strictEqual(overridden.flagged, true);
   assert.deepStrictEqual(overridden.override, { author: 'owner', reason: 'seed data only' });
   // An override with nothing flagged records nothing.
-  assert.strictEqual(risk.oneWayDoor({ changedPaths: [], reviewMd: '', twoWay: { author: 'owner', reason: 'x' } }).override, null);
+  assert.strictEqual(door({ changedPaths: [], reviewMd: '', twoWay: { author: 'owner', reason: 'x' } }).override, null);
   // A failed lookup of the changed paths or REVIEW.md throws instead of matching nothing.
-  assert.throws(() => risk.oneWayDoor({ reviewMd }), /changedPaths must be a list/);
-  assert.throws(() => risk.oneWayDoor({ changedPaths: ['migrations/1.sql'] }), /reviewMd must be REVIEW\.md's text/);
+  assert.throws(() => door({ reviewMd }), /changedPaths must be a list/);
+  assert.throws(() => door({ changedPaths: ['migrations/1.sql'] }), /reviewMd must be REVIEW\.md's text/);
+  // So does leaving out who else could have flagged it.
+  assert.throws(() => risk.oneWayDoor({ changedPaths: [], reviewMd: '', author: {} }), /reviewer must be the reviewer's data/);
+  assert.throws(() => risk.oneWayDoor({ changedPaths: [], reviewMd: '', reviewer: {} }), /author must be the author's data/);
   assert.throws(() => risk.oneWayDoor(), /changedPaths must be a list/);
 });
 
@@ -242,6 +247,6 @@ test("this repo's REVIEW.md lists one-way-door paths the risk script can read", 
   const path = require('node:path');
   const md = fs.readFileSync(path.join(__dirname, '..', '..', 'REVIEW.md'), 'utf8');
   assert.ok(risk.parseOneWayPaths(md).length > 0, 'REVIEW.md has a "One-way-door paths" section with backticked patterns');
-  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'ci/reviewer.md'], reviewMd: md }).one_way, true);
-  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'docs/agentic-loop.html'], reviewMd: md }).one_way, false);
+  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'ci/reviewer.md'], reviewMd: md, reviewer: {}, author: {} }).one_way, true);
+  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'docs/agentic-loop.html'], reviewMd: md, reviewer: {}, author: {} }).one_way, false);
 });

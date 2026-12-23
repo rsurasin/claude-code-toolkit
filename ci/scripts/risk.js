@@ -18,12 +18,13 @@
  *   raise the level; runtime verification N/A never does either.
  */
 
-const { normalizeLogin, loginOf, distrust } = require('./untrusted');
+const { normalizeLogin, loginOf, distrust, cleanText, codeSpan } = require('./untrusted');
 
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const RANK = Object.fromEntries(SEVERITIES.map((s, i) => [s, i]));
 const TESTS = ['PASS', 'FAIL', 'NOT RUN'];
 const RUNTIME = ['PASS', 'NOT RUN', 'N/A'];
+const REASON_LIMIT = 500;
 
 /** The user logins CODEOWNERS names, on any rule. Teams and emails are skipped. */
 function parseCodeowners(text) {
@@ -127,7 +128,7 @@ function parseOverrides(comments, owners) {
       const two = text.match(/^\/two-way(?:\s+(.*))?$/i);
       if (!accept && !two) continue;
       const command = accept ? '/accept' : '/two-way';
-      const reason = ((accept ? accept[2] : two[1]) || '').trim();
+      const reason = cleanText(accept ? accept[2] : two[1], REASON_LIMIT);
       if (untrusted) {
         const why = untrusted === 'edited' ? 'the comment was edited after it was posted; post the command in a new comment' : 'not a code owner';
         ignored.push({ author: login, command, why });
@@ -158,19 +159,27 @@ function parseOverrides(comments, owners) {
 
 /**
  * The one-way-door call: one-way when any source says so (a REVIEW.md
- * path match, the reviewer, the author); none of them can say two-way. Only
- * a code owner's `/two-way <reason>` overrides it, and it is recorded.
+ * path match, the reviewer's report, the author's data in the PR body); none
+ * of them can say two-way. The report and the author's data name the call
+ * alike: `one_way_door`, with `one_way_reason`. Only a code owner's `/two-way <reason>` overrides it, and it is recorded.
  * `changedPaths` and `reviewMd` have no default, so a failed lookup throws
- * instead of matching no path; a repo with no REVIEW.md passes `''`.
+ * instead of matching no path; a repo with no REVIEW.md passes `''`. Each
+ * source's `detail` is a list of lines to show.
  */
-function oneWayDoor({ changedPaths, reviewMd, reviewer = null, author = null, twoWay = null } = {}) {
+function oneWayDoor({ changedPaths, reviewMd, reviewer, author, twoWay = null } = {}) {
   if (!Array.isArray(changedPaths)) throw new Error(`changedPaths must be a list of paths, got ${JSON.stringify(changedPaths)}`);
   if (typeof reviewMd !== 'string') throw new Error(`reviewMd must be REVIEW.md's text ('' when the repo has none), got ${JSON.stringify(reviewMd)}`);
+  for (const [name, said] of [['reviewer', reviewer], ['author', author]]) {
+    if (!said || typeof said !== 'object') throw new Error(`${name} must be the ${name}'s data ({} when there is none), got ${JSON.stringify(said)}`);
+  }
   const sources = [];
+  const claim = (source, said) => {
+    if (said.one_way_door === true) sources.push({ source, detail: [cleanText(said.one_way_reason, REASON_LIMIT) || 'no reason given'] });
+  };
+  claim('reviewer', reviewer);
+  claim('author', author);
   const hits = matchOneWayPaths(changedPaths, parseOneWayPaths(reviewMd));
-  if (hits.length) sources.push({ source: 'paths', detail: hits.map((h) => `${h.path} (${h.pattern})`) });
-  if (reviewer && reviewer.one_way === true) sources.push({ source: 'reviewer', detail: reviewer.reason || null });
-  if (author && author.one_way === true) sources.push({ source: 'author', detail: author.reason || null });
+  if (hits.length) sources.push({ source: 'paths', detail: hits.map((h) => `${codeSpan(h.path)} matches ${codeSpan(h.pattern)}`) });
   const flagged = sources.length > 0;
   return {
     one_way: flagged && !twoWay,

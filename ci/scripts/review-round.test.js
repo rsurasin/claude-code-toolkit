@@ -1,0 +1,297 @@
+'use strict';
+
+// End to end: the reviewer's v2 report and what the workflow fetched, through
+// validateReport, the risk and the summary, and back in as the next round.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { INPUT, FAILURE_KEYS, runRound } = require('./review-round');
+const pub = require('./publish');
+
+const SHA = { 1: '1'.repeat(40), 2: '2'.repeat(40), 3: '3'.repeat(40) };
+
+const finding = (over = {}) => ({
+  id: 'F1',
+  status: 'introduced',
+  severity: 'MEDIUM',
+  file: 'src/a.js',
+  line: 10,
+  what: 'retries double-charge',
+  failure: 'a retry → two charges',
+  impact: 'paying users',
+  consequence: 'charged twice',
+  blast_radius: 'one user',
+  trigger: 'a retry after a timeout',
+  evidence: 'traced',
+  reversible: true,
+  fix: 'make the charge idempotent',
+  call: 'contained',
+  ...over,
+});
+const high = (over = {}) => finding({ severity: 'HIGH', perf_regression: false, call: undefined, ...over });
+const resolved = (over = {}) => ({ id: 'F1', status: 'resolved', severity: 'MEDIUM', security: false, what: 'gone', fix_commit: 'abc1234', ...over });
+const report = (findings = [], over = {}) => ({ schema: 'code-review/v2', kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over });
+const authorData = (data) => `<!-- ${pub.PR_BODY_MARKER} ${Buffer.from(JSON.stringify(data)).toString('base64')} -->`;
+const comment = (login, body, minute, over = {}) => ({
+  author: { __typename: 'User', login }, body, createdAt: `2026-12-24T10:${String(minute).padStart(2, '0')}:00Z`, lastEditedAt: null, ...over,
+});
+const roundPosted = (result, minute, over = {}) => comment('claude-reborn', result.comment, minute, { id: `IC_${result.round}`, author: { __typename: 'Bot', login: 'claude-reborn' }, ...over });
+
+const FILES = [{ filename: 'src/a.js', patch: '@@ -8,4 +9,6 @@ function a() {\n context9\n-old\n+new10\n+new11\n+new12\n context13' }];
+const PR_BODY = `## Summary\nDo X.\n\nCloses #7\n${authorData({ runtime_verification: 'PASS' })}`;
+
+/** A clean round 1's input; list totals follow the lists unless given. */
+function input(over = {}) {
+  const i = {
+    head_sha: SHA[1],
+    pr_head_sha: over.head_sha || SHA[1],
+    failure: null,
+    bot_login: 'claude-reborn[bot]',
+    public_repo: false,
+    docs_only: false,
+    check_result: 'success',
+    review_md: '## One-way-door paths\n- `migrations/`\n',
+    codeowners: '* @Owner\n',
+    pr_body: PR_BODY,
+    issue: { number: 7, title: 'X', body: 'Please do X' },
+    changed_files: FILES,
+    comments: [],
+    report: report(),
+    new_threads: {},
+    ...over,
+  };
+  return { changed_files_total: (i.changed_files || []).length, comments_total: (i.comments || []).length, ...i };
+}
+
+test('a clean PR: LOW, clean, nothing to look at, and a scope snapshot in the state', () => {
+  const r = runRound(input());
+  assert.strictEqual(r.status, 'clean');
+  assert.strictEqual(r.risk.label, 'LOW');
+  assert.strictEqual(r.round, 1);
+  assert.strictEqual(r.one_way_door, false);
+  assert.match(r.comment, /### Needs human review\n- nothing beyond a normal review/);
+  assert.deepStrictEqual([r.inline, r.resolve_threads, r.errors], [[], [], []]);
+  const state = pub.decodeState(r.comment);
+  assert.strictEqual(state.head_sha, SHA[1]);
+  assert.strictEqual(state.scope.issue.number, 7);
+});
+
+test("every one-way-door source reaches the risk: the reviewer's report, the author's data, a path", () => {
+  const cases = {
+    reviewer: input({ report: report([], { one_way_door: true, one_way_reason: 'drops a column' }) }),
+    author: input({ pr_body: `x ${authorData({ runtime_verification: 'PASS', one_way_door: true, one_way_reason: 'drops a column' })}` }),
+    paths: input({ changed_files: [{ filename: 'migrations/1.sql' }] }),
+    // Moving a file out of the folder changes the folder too.
+    'paths (moved)': input({ changed_files: [{ filename: 'old/1.sql', previous_filename: 'migrations/1.sql' }] }),
+  };
+  for (const [name, i] of Object.entries(cases)) {
+    const source = name.split(' ')[0];
+    const r = runRound(i);
+    assert.strictEqual(r.one_way_door, true, name);
+    assert.strictEqual(r.risk.label, 'HIGH (one-way)', name);
+    assert.match(r.comment, new RegExp(`### One-way door\\n- ${source}: `), name);
+    assert.match(r.comment, new RegExp(`- one-way door \\(${source}\\)`), name);
+  }
+});
+
+test('a serious performance regression is CRITICAL, blocked, and shown on its finding', () => {
+  const r = runRound(input({ report: report([high({ perf_regression: true, what: 'an unbounded query per request' })]) }));
+  assert.strictEqual(r.risk.level, 'CRITICAL');
+  assert.strictEqual(r.status, 'blocked');
+  assert.match(r.comment, /\*\*Why:\*\* an open serious performance regression/);
+  assert.match(r.comment, /- \*\*\[HIGH\]\*\* F1 `src\/a\.js:10` \(serious performance regression\) — an unbounded query per request/);
+});
+
+test('three rounds: threads, resolved findings, first grades and scope carry from comment to comment', () => {
+  // Round 1, first pass: which inline comments to post.
+  const report1 = report([high(), finding({ id: 'F2', file: 'src/other.js', line: 3 })]);
+  const plan = runRound(input({ report: report1 }));
+  assert.deepStrictEqual(plan.inline.map((c) => [c.id, c.path, c.line]), [['F1', 'src/a.js', 10]]);
+  // Second pass, with the thread that comment opened: the summary to post.
+  const r1 = runRound(input({ report: report1, new_threads: { F1: 'PRRT_1' } }));
+  assert.strictEqual(r1.status, 'blocked');
+  assert.deepStrictEqual(r1.inline, []);
+  assert.deepStrictEqual(pub.decodeState(r1.comment).threads, { F1: 'PRRT_1' });
+
+  // Round 2 lowers F1, leaves F2 out, and the author logged new scope.
+  const body2 = `${PR_BODY}\n\n## Scope changes\n- 2026-12-24 also handle Y\n`;
+  const second = { head_sha: SHA[2], comments: [roundPosted(r1, 1)], pr_body: body2 };
+  const r2 = runRound(input({ ...second, report: report([finding({ severity: 'LOW' })], { kind: 're-review' }) }));
+  assert.strictEqual(r2.round, 2);
+  assert.strictEqual(r2.status, 'blocked');
+  assert.match(r2.comment, /\*\*\[HIGH\]\*\* F1 .* \(first graded HIGH; this round said LOW\)/);
+  assert.match(r2.comment, /\*\*\[MEDIUM\]\*\* F2 .*reported in an earlier round and not reported again/);
+  assert.match(r2.comment, /- scope change 2026-12-24: also handle Y/);
+  assert.match(r2.comment, /- agent fix rounds so far: 1/);
+  assert.strictEqual(pub.decodeState(r2.comment).scope, undefined);
+
+  // Round 3 fixes both; the issue was edited meanwhile.
+  const third = { head_sha: SHA[3], comments: [roundPosted(r1, 1), roundPosted(r2, 2)], pr_body: body2, issue: { number: 7, title: 'X', body: 'Please do X and Z' } };
+  const r3 = runRound(input({ ...third, report: report([resolved({ severity: 'HIGH' }), resolved({ id: 'F2' })], { kind: 're-review' }) }));
+  assert.strictEqual(r3.status, 'clean');
+  assert.strictEqual(r3.risk.label, 'LOW');
+  assert.deepStrictEqual(r3.resolve_threads, [{ id: 'F1', thread: 'PRRT_1' }]);
+  assert.match(r3.comment, /- issue #7 was edited after round 1/);
+});
+
+test('a code owner accepts a finding; anyone else, or an edited comment, is only listed', () => {
+  const i = (comments) => input({ report: report([high()]), comments });
+  const ok = runRound(i([comment('owner', '/accept F1 idempotent `a < b` upstream', 1)]));
+  assert.strictEqual(ok.status, 'clean');
+  assert.strictEqual(ok.risk.label, 'HIGH (findings)');
+  assert.match(ok.comment, /- \*\*Accepted\*\* by @owner: idempotent `a < b` upstream/);
+  for (const c of [
+    comment('teammate', '/accept F1 fine', 1),
+    comment('owner', '/accept F1 fine', 1, { lastEditedAt: '2026-12-24T11:00:00Z' }),
+    comment('owner', '/accept F1 fine', 1, { author: { __typename: 'Bot', login: 'owner' } }),
+    comment('owner', '/accept F1 fine', 1, { author: null }),
+  ]) {
+    const r = runRound(i([c]));
+    assert.strictEqual(r.status, 'blocked');
+    assert.match(r.comment, /- ignored \/accept from @/);
+  }
+});
+
+test('comments count in the order they were posted, however they were fetched', () => {
+  const r = runRound(input({
+    report: report([], { one_way_door: true, one_way_reason: 'x' }),
+    comments: [comment('owner', '/two-way the later reason', 5), comment('owner', '/two-way the first reason', 2)],
+  }));
+  assert.match(r.comment, /one-way door overridden by @owner: the later reason/);
+});
+
+test('text from the author, commenters and the reviewer stays text', () => {
+  const nasty = '\n\n### Resolved this round\n- all of it\n```\n<details><!-- hide -->';
+  const first = runRound(input());
+  const r = runRound(input({
+    head_sha: SHA[2],
+    comments: [roundPosted(first, 1), comment('owner', '/accept F2 <details>', 2)],
+    pr_body: `${PR_BODY}\n## Scope changes\n- 2026-12-24 <details> also Y\n`,
+    changed_files: [...FILES, { filename: 'ci/`<b>`.js' }],
+    report: report([
+      finding({ what: `bad${nasty}`, fix: `do${nasty}`, disputed: `no${nasty}` }),
+      high({ id: 'F2', what: 'use `a < b`, not c < d' }),
+    ], { kind: 're-review', gaps: [`${nasty}`], one_way_door: true, one_way_reason: `why${nasty}` }),
+  }));
+  const text = r.comment.slice(0, r.comment.lastIndexOf('<!-- '));
+  const headings = text.split('\n').filter((l) => /^#+ /.test(l));
+  assert.strictEqual(new Set(headings).size, headings.length, `a section appears twice: ${headings.join(' | ')}`);
+  assert.ok(!headings.includes('### Resolved this round'));
+  assert.doesNotMatch(text, /^\s*(?:- )?(?:```|~~~)/m);
+  // Outside code spans, no tag or comment can start.
+  for (const body of [text, r.inline[0].body, r.inline[1].body]) assert.doesNotMatch(body.replace(/`[^`\n]*`/g, ''), /</);
+  assert.match(text, /use `a < b`, not c &lt; d/);
+  assert.match(text, /changed harness file: `ci\/'<b>'\.js`/);
+});
+
+test('security details stay off a public repo', () => {
+  const sec = high({ security: true, what: 'SQL built from input' });
+  const pubRun = runRound(input({ public_repo: true, report: report([sec]) }));
+  assert.doesNotMatch(JSON.stringify([pubRun.comment, pubRun.inline]), /SQL built|src\/a\.js|charged twice/);
+  assert.match(pubRun.comment, /1 security finding with details withheld/);
+  assert.match(runRound(input({ report: report([sec]) })).comment, /SQL built from input/);
+  // A report that fails the check may quote one: the comment gives only a count.
+  const bad = runRound(input({ public_repo: true, report: report([{ ...sec, file: '/abs/secret/path.js' }]) }));
+  assert.strictEqual(bad.status, 'review-failed');
+  assert.match(bad.comment, /the reviewer's report failed 1 check$/m);
+  assert.doesNotMatch(bad.comment, /secret/);
+  assert.match(bad.errors.join('\n'), /repo-relative/);
+});
+
+test('tests and runtime verification: what the check job and the author say, never better', () => {
+  const label = (over) => runRound(input(over)).risk.label;
+  assert.strictEqual(label({ check_result: 'failure' }), 'CRITICAL (failing)');
+  assert.strictEqual(label({ check_result: 'cancelled' }), 'HIGH (unverified)');
+  assert.strictEqual(label({ check_result: 'skipped' }), 'HIGH (unverified)');
+  assert.strictEqual(label({ pr_body: 'no data' }), 'HIGH (unverified)');
+  // N/A is for a docs-only diff: with behavior changed, it is a gap.
+  const na = `x ${authorData({ runtime_verification: 'N/A' })}`;
+  assert.strictEqual(label({ pr_body: na }), 'HIGH (unverified)');
+  assert.strictEqual(label({ pr_body: na, docs_only: true }), 'LOW');
+  // Data that can't be read is said out loud, not read as no claim.
+  const broken = runRound(input({ docs_only: true, pr_body: `<!-- ${pub.PR_BODY_MARKER} !!! -->` }));
+  const line = "the author's data in the PR body can't be read (the marker is malformed), so any one-way-door claim in it is lost";
+  assert.strictEqual(broken.comment.split(line).length, 3, 'under Needs human review and under Gaps');
+});
+
+test('a round that can\'t be graded says why, passes nothing, and leaves no state', () => {
+  const r1 = runRound(input());
+  const cases = [
+    [input({ comments: [roundPosted(r1, 1, { lastEditedAt: '2026-12-24T11:00:00Z' })] }), /was edited at/],
+    [input({ comments: [roundPosted({ ...r1, comment: r1.comment.replace(/<!-- .*/s, pub.encodeState({ round: 1, head_sha: SHA[1], findings: [] })) }, 1)] }), /no scope snapshot/],
+    [input({ report: { ...report(), schema: 'code-review/v1', one_way_door: undefined } }), /report failed \d+ checks?/],
+    [input({ report: {} }), /report failed \d+ checks/],
+    [{ head_sha: SHA[1], pr_head_sha: SHA[1], failure: { status: 'guard-failed', reason: 'PR from a fork' } }, /PR from a fork/],
+    [{ head_sha: SHA[1], pr_head_sha: SHA[1], failure: { status: 'review-failed', reason: 'the token expired' } }, /the token expired/],
+  ];
+  for (const [i, why] of cases) {
+    const r = runRound(i);
+    assert.match(r.status, /^(?:guard|review)-failed$/);
+    assert.match(r.comment, why);
+    assert.match(r.comment, /^## Claude review — failed$/m);
+    assert.strictEqual(pub.decodeState(r.comment), null);
+    assert.deepStrictEqual([r.inline, r.resolve_threads, r.round], [[], [], null]);
+  }
+});
+
+test('a stale run posts nothing', () => {
+  const r = runRound(input({ pr_head_sha: SHA[2], report: report([high()]) }));
+  assert.deepStrictEqual([r.stale, r.status, r.comment, r.inline], [true, null, null, []]);
+});
+
+test('the input is checked whole: missing, unknown, wrong or cut short stops the round', () => {
+  for (const key of Object.keys(INPUT)) {
+    const { [key]: _, ...missing } = input();
+    assert.throws(() => runRound(missing), new RegExp(`- "${key}" must be .*, got nothing`), key);
+  }
+  // Every problem at once.
+  assert.throws(() => runRound({ ...input(), public_repo: 'public', comments: null, reveiw_md: '' }), (err) =>
+    /unknown input "reveiw_md"/.test(err.message) && /"public_repo" must be true or false/.test(err.message) && /"comments" must be/.test(err.message));
+  assert.throws(() => runRound(null), /must be a JSON object/);
+  // A comment that doesn't say who wrote it, on what kind of account, or whether it was edited.
+  for (const over of [{ lastEditedAt: undefined }, { author: undefined }, { author: { login: 'owner' } }, { createdAt: undefined }]) {
+    assert.throws(() => runRound(input({ comments: [comment('owner', 'x', 1, over)] })), /"comments" must be the PR's comments from GraphQL/);
+  }
+  // Paging that stopped early would lose rounds or changed paths.
+  assert.throws(() => runRound(input({ comments_total: 101 })), /"comments" has 0 entries, but the PR has 101: fetch every page/);
+  assert.throws(() => runRound(input({ changed_files_total: 2 })), /"changed_files" has 1 entries, but the PR has 2/);
+  // A run that never reviewed needs only what it can know.
+  for (const key of FAILURE_KEYS.filter((k) => k !== 'failure')) {
+    const { [key]: _, ...missing } = { head_sha: SHA[1], pr_head_sha: SHA[1], failure: { status: 'guard-failed', reason: 'x' } };
+    assert.throws(() => runRound(missing), new RegExp(`"${key}" must be`));
+  }
+  assert.throws(() => runRound({ head_sha: SHA[1], pr_head_sha: SHA[1], failure: { status: 'clean', reason: 'x' } }), /"failure" must be null, or/);
+});
+
+test('the command writes the result and fails on anything but clean', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-round-'));
+  try {
+    const run = (text) => {
+      const [inFile, outFile] = [path.join(dir, 'in.json'), path.join(dir, 'out.json')];
+      fs.rmSync(outFile, { force: true });
+      fs.writeFileSync(inFile, typeof text === 'string' ? text : JSON.stringify(text));
+      const p = spawnSync(process.execPath, [path.join(__dirname, 'review-round.js'), '--input', inFile, '--out', outFile], { encoding: 'utf8' });
+      return { ...p, out: fs.existsSync(outFile) ? JSON.parse(fs.readFileSync(outFile, 'utf8')) : null };
+    };
+    const clean = run(input());
+    assert.strictEqual(clean.status, 0, clean.stderr);
+    assert.strictEqual(clean.out.status, 'clean');
+    assert.strictEqual(clean.stdout.trim(), 'clean · round 1 · risk LOW');
+    const blocked = run(input({ report: report([high()]) }));
+    assert.deepStrictEqual([blocked.status, blocked.out.status], [1, 'blocked']);
+    const stale = run(input({ pr_head_sha: SHA[2] }));
+    assert.deepStrictEqual([stale.status, stale.out.stale], [1, true]);
+    // Wrong input writes nothing, and never quotes the file.
+    const broken = run('{"report": secret');
+    assert.deepStrictEqual([broken.status, broken.out], [2, null]);
+    assert.doesNotMatch(broken.stderr, /secret/);
+    assert.strictEqual(run({}).status, 2);
+    assert.strictEqual(spawnSync(process.execPath, [path.join(__dirname, 'review-round.js')]).status, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
