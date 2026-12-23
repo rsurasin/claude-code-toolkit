@@ -16,13 +16,13 @@ reports early access). Run from the repo root:
 
 ```bash
 # Whole suite against the working tree (no push or reinstall needed)
-claude plugin eval . --allow-tools Bash Write Edit
+claude plugin eval . --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 
 # One case, one run per arm, no no-plugin baseline: a quick check
-claude plugin eval . --case pr-description-non-ui-output --runs 1 --ablation none --allow-tools Bash Write Edit
+claude plugin eval . --case pr-description-non-ui-output --runs 1 --ablation none --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 
 # Against the installed plugin instead of the working tree
-claude plugin eval claude-code-toolkit@rahul-claude-code-toolkit --allow-tools Bash Write Edit
+claude plugin eval claude-code-toolkit@rahul-claude-code-toolkit --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 ```
 
 `--allow-tools Bash Write Edit` is required: every case builds a scratch
