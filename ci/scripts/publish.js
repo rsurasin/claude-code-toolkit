@@ -24,11 +24,13 @@ const PR_BODY_MARKER = 'claude-code-toolkit:pr-body';
 const COMMENT_LIMIT = 65536;
 const SCOPE_TEXT_LIMIT = 500;
 /**
- * How the summary's sections share the comment, in the order they get room:
- * each may use its share plus whatever the ones before it left over. The
- * short sections come first, so the findings get all the room that's free.
+ * How the summary's sections share the comment when they don't all fit. A
+ * section that needs less than its share leaves the rest to the others, and
+ * the lists beside the findings also have a ceiling, so a long one is cut
+ * before it buries them.
  */
 const SECTION_SHARES = { door: 0.03, needs: 0.2, gaps: 0.07, unresolved: 0.4, low: 0.15, existing: 0.1, resolved: 0.05 };
+const SECTION_MAX = { door: 2000, needs: 13000, gaps: 4500 };
 const SECTION_ORDER = ['door', 'needs', 'unresolved', 'low', 'existing', 'resolved', 'gaps'];
 const STATUSES = ['clean', 'blocked', 'review-failed', 'guard-failed'];
 const HARNESS_RE = /^(?:AGENTS\.md|CLAUDE\.md|REVIEW\.md|\.agents\/|\.claude\/|\.github\/|ci\/)|(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
@@ -448,15 +450,43 @@ function bullet(f, { publicRepo, detail }) {
   return [head, ...detailLines(f).map((l) => `  ${l}`)].join('\n');
 }
 
+const sectionHead = ({ title, note }) => `\n### ${title}\n${note ? `${note}\n` : ''}`;
+const fullSize = (section) => sectionHead(section).length + section.items.reduce((n, i) => n + i.full.length + 1, 0);
+
+/**
+ * Each section's budget out of `room` characters: what it needs, if that is
+ * within its share of the room the others leave, else that share. When
+ * everything fits, everything gets what it needs.
+ */
+function sectionBudgets(sections, room) {
+  const budgets = {};
+  let open = Object.keys(SECTION_SHARES).filter((name) => sections[name].items.length);
+  const need = Object.fromEntries(open.map((name) => [name, Math.min(fullSize(sections[name]), SECTION_MAX[name] || Infinity)]));
+  let left = Math.max(0, room);
+  for (;;) {
+    const total = open.reduce((n, name) => n + SECTION_SHARES[name], 0);
+    const share = (name) => Math.floor((left * SECTION_SHARES[name]) / total);
+    const fits = open.filter((name) => need[name] <= share(name));
+    if (!fits.length) {
+      for (const name of open) budgets[name] = share(name);
+      return budgets;
+    }
+    for (const name of fits) budgets[name] = need[name];
+    left -= fits.reduce((n, name) => n + need[name], 0);
+    open = open.filter((name) => !fits.includes(name));
+  }
+}
+
 /**
  * One section within `budget` characters: every item in full, else the last
  * ones in their short form, else the last ones left out behind a count (and
  * their IDs, as far as they fit). Items: `{ full, short, id }`.
  */
-function fitSection({ title, note, items }, budget) {
-  const head = `\n### ${title}\n${note ? `${note}\n` : ''}`;
+function fitSection(section, budget) {
+  const { items } = section;
+  const head = sectionHead(section);
   const lines = items.map((i) => i.full);
-  let size = head.length + lines.reduce((n, l) => n + l.length + 1, 0);
+  let size = fullSize(section);
   const full = size <= budget;
   for (let i = items.length - 1; i >= 0 && size > budget; i--) {
     size -= lines[i].length - items[i].short.length;
@@ -466,7 +496,7 @@ function fitSection({ title, note, items }, budget) {
     const tailRoom = Math.min(600, Math.floor(budget / 4));
     while (lines.length && size + tailRoom > budget) size -= lines.pop().length + 1;
     const dropped = items.slice(lines.length);
-    let tail = `- and ${dropped.length} more, cut to fit the comment limit`;
+    let tail = `- and ${dropped.length} more, cut for length`;
     dropped.filter((i) => i.id).forEach((i, n) => {
       const next = `${n ? ', ' : ': '}${i.id}`;
       if (tail.length + next.length < tailRoom) tail += next;
@@ -511,22 +541,16 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
     ...(oneWay.flagged ? [`**One-way door:** ${oneWay.one_way ? 'yes' : `overridden by @${oneWay.override.author}`}`] : []),
     '',
   ].join('\n');
-  const note = "\n_Shortened to fit GitHub's comment limit._\n";
+  const note = '\n_Shortened: some lists or details are cut._\n';
   const room = limit - head.length - note.length - state.length - 1;
-  const out = {};
-  let left = 0;
+  const budgets = sectionBudgets(sections, room);
   let mode = 'full';
-  for (const [name, share] of Object.entries(SECTION_SHARES)) {
-    const budget = Math.max(0, Math.floor(room * share)) + left;
-    out[name] = '';
-    if (sections[name].items.length) {
-      const fitted = fitSection(sections[name], budget);
-      out[name] = fitted.text;
-      if (!fitted.full) mode = 'short';
-    }
-    left = Math.max(0, budget - out[name].length);
-  }
-  const text = `${head}${SECTION_ORDER.map((name) => out[name]).join('')}${mode === 'full' ? '' : note}\n${state}`;
+  const body = SECTION_ORDER.filter((name) => name in budgets).map((name) => {
+    const fitted = fitSection(sections[name], budgets[name]);
+    if (!fitted.full) mode = 'short';
+    return fitted.text;
+  });
+  const text = `${head}${body.join('')}${mode === 'full' ? '' : note}\n${state}`;
   if (text.length <= limit) return { text, mode };
   // Next to no room is left beside the state.
   const minimal = `${top.join('\n')}\n\n${findings.length} findings; see the inline comments.\n\n${state}`;

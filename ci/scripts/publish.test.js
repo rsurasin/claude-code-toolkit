@@ -349,7 +349,7 @@ test('renderSummary: scope entries can\'t push the scope flags out of a shortene
   assert.notStrictEqual(r.mode, 'full');
   assert.match(r.text, /- issue #7 was edited after round 1/);
   assert.match(r.text, /- changed harness file: `REVIEW\.md`/);
-  assert.match(r.text, /- and \d+ more, cut to fit the comment limit/);
+  assert.match(r.text, /- and \d+ more, cut for length/);
 });
 
 test('renderSummary: a one-way door over many paths, or with long reasons, keeps the findings', () => {
@@ -365,7 +365,7 @@ test('renderSummary: a one-way door over many paths, or with long reasons, keeps
   assert.match(section, /^- reviewer: r+…$/m);
   assert.match(section, /^- author: a+…$/m);
   assert.match(section, /^- paths: `supabase\/migrations\/0000_change\.sql` matches `supabase\/migrations\/`$/m);
-  assert.match(section, /^- and 9\d\d more, cut to fit the comment limit$/m);
+  assert.match(section, /^- and 9\d\d more, cut for length$/m);
   assert.ok(section.length < 2100, `the one-way-door section is ${section.length} characters`);
   assert.match(r.text, /### Unresolved findings\n- \*\*\[HIGH\]\*\* F1 .*\n  - \*\*Impact:/);
 });
@@ -377,11 +377,20 @@ test('renderSummary: a long Needs human review list is cut in the shorter forms,
   const r = pub.renderSummary(summaryInput({ findings, needs }));
   assert.ok(r.text.length <= pub.COMMENT_LIMIT);
   assert.strictEqual(r.mode, 'short');
-  assert.match(r.text, /- and \d+ more, cut to fit the comment limit/);
+  assert.match(r.text, /- and \d+ more, cut for length/);
   // Every finding is still listed, the first ones in full.
   assert.match(r.text, /### Unresolved findings\n- \*\*\[MEDIUM\]\*\* F1 .*\n  - \*\*Impact:/);
   for (const f of findings) assert.match(r.text, new RegExp(`^- \\*\\*\\[MEDIUM\\]\\*\\* ${f.id} `, 'm'));
   assert.strictEqual(pub.decodeState(r.text).findings.length, 30);
+});
+
+test('renderSummary: nothing is shortened while everything fits', () => {
+  // Most of the comment in one section, with the others empty or small.
+  const findings = Array.from({ length: 10 }, (_, i) => finding({ id: `F${i + 1}`, severity: 'HIGH', impact: 'i'.repeat(1000), consequence: 'c'.repeat(1000), trigger: 't'.repeat(1000), fix: 'f'.repeat(1000), blast_radius: 'b'.repeat(1000) }));
+  const r = pub.renderSummary(summaryInput({ findings }));
+  assert.ok(r.text.length > 50000);
+  assert.strictEqual(r.mode, 'full');
+  assert.strictEqual(r.text.match(/\*\*Fix:\*\*/g).length, 10);
 });
 
 test('renderSummary: no section can push another out, whatever fills it', () => {
@@ -404,7 +413,7 @@ test('renderSummary: no section can push another out, whatever fills it', () => 
   const all = pub.renderSummary(summaryInput(loud));
   assert.ok(all.text.length <= pub.COMMENT_LIMIT);
   // Findings left out are still named.
-  assert.match(all.text, /- and \d+ more, cut to fit the comment limit: F\d+ \[HIGH\], F\d+/);
+  assert.match(all.text, /- and \d+ more, cut for length: F\d+ \[HIGH\], F\d+/);
 });
 
 function summaryInput(over = {}) {
