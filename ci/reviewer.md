@@ -61,8 +61,9 @@ Audit the diff directly, in one pass (no nested review subagents):
 - **Performance** (unless the workflow says the diff is docs-only; agent
   and skill prompts are code): algorithmic regressions, N+1 or unbounded
   queries, blocking I/O on hot paths, leaks. Set `perf_regression` to
-  `true`, with the reason, only for a serious regression the diff
-  introduces (user-visible on a normal request); it makes the PR CRITICAL.
+  `true` on a finding only for a serious regression the diff introduces
+  (user-visible on a normal request, so HIGH or CRITICAL); it makes the PR
+  CRITICAL.
 - **Docs & harness drift:** repo docs the diff contradicts, and factual
   claims (paths, commands, versions, names) in instruction files the diff
   affects. Mark instruction-file drift `harness`.
@@ -166,8 +167,6 @@ fix what the errors name and write the whole report again.
   "files_reviewed": 3,
   "one_way_door": false,
   "one_way_reason": null,
-  "perf_regression": false,
-  "perf_reason": null,
   "findings": [
     {
       "id": "F1",
@@ -200,8 +199,9 @@ fix what the errors name and write the whole report again.
 - `file`: repo-relative, never absolute; `line`: a number or `"12-14"` on
   the head commit; both `null` for a finding with no location.
 - `one_way_door`: required, `true` or `false`. `one_way_reason`: required
-  when `one_way_door` is `true`. `perf_regression` and `perf_reason`
-  likewise.
+  when `one_way_door` is `true`.
+- `perf_regression`: required, `true` or `false`, on every introduced HIGH
+  or CRITICAL finding; leave it off the others.
 - `call`, `call_test`, `call_reason`, `disputed` only on introduced
   findings; `fix_commit` only and always on resolved ones. A resolved
   finding needs only `id`, `status`, `severity`, `security`, `what` and

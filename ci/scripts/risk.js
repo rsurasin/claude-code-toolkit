@@ -7,8 +7,8 @@
  * inputs and posts the result. The author never picks the level.
  *
  * Thresholds (each level is the first row that applies, top to bottom):
- * - CRITICAL: failing tests; an open introduced CRITICAL; a serious
- *   performance regression; or a one-way door plus an open introduced
+ * - CRITICAL: failing tests; an open introduced CRITICAL; an open introduced
+ *   finding marked a serious performance regression; or a one-way door plus an open introduced
  *   MEDIUM+ finding or a gap (a gate NOT RUN).
  * - HIGH: a one-way door with clean checks; a gap (tests NOT RUN, or
  *   runtime verification NOT RUN while behavior changed); an open
@@ -187,10 +187,11 @@ function worst(findings) {
 
 /**
  * The risk level. `findings` are the round's findings after first grades
- * (`{ id, status, severity }`); `accepted` the IDs a code owner accepted.
+ * (`{ id, status, severity, perf_regression }`); `accepted` the IDs a code
+ * owner accepted.
  * `tests` is the check job's result, `runtime` the runtime verification
  * result, `behaviorChanged` false for a docs-only diff, `oneWay` from
- * oneWayDoor(), `perfRegression` the v2 report's `perf_regression` call.
+ * oneWayDoor().
  * Only `accepted` (none) and `behaviorChanged` (true) have defaults, and
  * both grade higher when left out. Every other input the caller failed to
  * look up throws, instead of grading the PR as if all were well.
@@ -202,13 +203,11 @@ function computeRisk({
   runtime,
   behaviorChanged = true,
   oneWay,
-  perfRegression,
 } = {}) {
   if (!Array.isArray(findings)) throw new Error(`findings must be a list (empty when there are none), got ${JSON.stringify(findings)}`);
   if (!TESTS.includes(tests)) throw new Error(`tests must be one of ${TESTS.join(', ')}, got ${JSON.stringify(tests)}`);
   if (!RUNTIME.includes(runtime)) throw new Error(`runtime must be one of ${RUNTIME.join(', ')}, got ${JSON.stringify(runtime)}`);
   if (!oneWay || typeof oneWay.one_way !== 'boolean') throw new Error(`oneWay must be oneWayDoor()'s result, got ${JSON.stringify(oneWay)}`);
-  if (typeof perfRegression !== 'boolean') throw new Error(`perfRegression must be true or false, got ${JSON.stringify(perfRegression)}`);
   const acceptedSet = new Set([...accepted].map((id) => String(id).toUpperCase()));
   const introduced = findings.filter((f) => f.status === 'introduced');
   for (const f of introduced) {
@@ -229,7 +228,7 @@ function computeRisk({
 
   if (tests === 'FAIL') raise('CRITICAL', 'tests fail', 'failing');
   if (openWorst === 'CRITICAL') raise('CRITICAL', 'an open introduced CRITICAL finding', 'findings');
-  if (perfRegression) raise('CRITICAL', 'a serious performance regression', 'findings');
+  if (open.some((f) => f.perf_regression)) raise('CRITICAL', 'an open serious performance regression', 'findings');
   if (door && openWorst && RANK[openWorst] >= RANK.MEDIUM) raise('CRITICAL', `a one-way door with an open introduced ${openWorst} finding`, 'one-way,findings');
   if (door && gaps.length) raise('CRITICAL', `a one-way door with a gap (${gaps.join('; ')})`, 'one-way,unverified');
   if (door) raise('HIGH', 'a one-way door', 'one-way');

@@ -142,7 +142,8 @@ function nextRound(rounds) {
 
 /**
  * A first grade holds: a finding keeps the highest severity any round gave
- * it and is never re-tagged existing after being introduced. A finding an
+ * it, is never re-tagged existing after being introduced, and keeps its
+ * security and serious-performance-regression marks. A finding an
  * earlier round reported open that this report leaves out stays open,
  * marked `not_re_reported`, until a round reports it resolved.
  */
@@ -150,10 +151,11 @@ function applyFirstGrades(rounds, findings) {
   const first = new Map();
   for (const r of rounds) {
     for (const f of r.findings || []) {
-      const prev = first.get(f.id) || { severity: f.severity, introduced: false, security: false };
+      const prev = first.get(f.id) || { severity: f.severity, introduced: false, security: false, perf_regression: false };
       if (RANK[f.severity] > RANK[prev.severity]) prev.severity = f.severity;
       prev.introduced = prev.introduced || f.status === 'introduced';
       prev.security = prev.security || !!f.security;
+      prev.perf_regression = prev.perf_regression || !!f.perf_regression;
       prev.status = f.status;
       prev.file = f.file || prev.file || null;
       prev.line = f.line || prev.line || null;
@@ -173,6 +175,7 @@ function applyFirstGrades(rounds, findings) {
       }
       if (prev.introduced && g.status === 'existing') g.status = 'introduced';
       if (prev.security) g.security = true;
+      if (prev.perf_regression) g.perf_regression = true;
     }
     out.push(g);
   }
@@ -183,6 +186,7 @@ function applyFirstGrades(rounds, findings) {
       status: prev.introduced ? 'introduced' : prev.status,
       severity: prev.severity,
       security: !!prev.security,
+      perf_regression: !!prev.perf_regression,
       file: prev.file || null,
       line: prev.line || null,
       what: 'reported in an earlier round and not reported again',
@@ -451,6 +455,7 @@ function stateOf({ round, headSha, findings, threads, scope, status, risk, publi
     risk: risk ? risk.label : null,
     findings: findings.map((f) => {
       const keep = { id: f.id, status: f.status, severity: f.severity, security: !!f.security };
+      if (f.perf_regression) keep.perf_regression = true;
       if (!f.security && f.file) {
         keep.file = f.file;
         keep.line = f.line || null;
@@ -467,7 +472,8 @@ function bullet(f, { publicRepo, detail }) {
   const shown = withhold(f, { publicRepo });
   const where = shown.withheld || !f.file ? '' : ` \`${f.file}${f.line ? `:${f.line}` : ''}\``;
   const raised = f.severity_reported ? ` (first graded ${f.severity}; this round said ${f.severity_reported})` : '';
-  const head = `- **[${shown.severity}]** ${shown.id}${where} — ${shown.what}${raised}`;
+  const perf = shown.perf_regression ? ' (serious performance regression)' : '';
+  const head = `- **[${shown.severity}]** ${shown.id}${where}${perf} — ${shown.what}${raised}`;
   if (!detail || shown.withheld) return head;
   return [head, ...detailLines(f).map((l) => `  ${l}`)].join('\n');
 }

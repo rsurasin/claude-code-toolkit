@@ -108,7 +108,7 @@ test('nextRound records fix rounds and never fails on the count', () => {
 
 test('applyFirstGrades: a grade never drops, introduced stays introduced, a left-out finding stays open', () => {
   const rounds = [
-    { round: 1, findings: [{ id: 'F1', status: 'introduced', severity: 'HIGH', file: 'src/a.js', line: 10 }, { id: 'F2', status: 'introduced', severity: 'LOW' }, { id: 'F3', status: 'introduced', severity: 'MEDIUM', security: true }] },
+    { round: 1, findings: [{ id: 'F1', status: 'introduced', severity: 'HIGH', perf_regression: true, file: 'src/a.js', line: 10 }, { id: 'F2', status: 'introduced', severity: 'LOW' }, { id: 'F3', status: 'introduced', severity: 'MEDIUM', security: true }] },
     { round: 2, findings: [{ id: 'F2', status: 'resolved', severity: 'LOW' }, { id: 'F3', status: 'introduced', severity: 'MEDIUM', security: true }] },
   ];
   const now = pub.applyFirstGrades(rounds, [
@@ -124,6 +124,10 @@ test('applyFirstGrades: a grade never drops, introduced stays introduced, a left
   assert.strictEqual(byId.F1.status, 'introduced');
   assert.strictEqual(byId.F1.severity, 'HIGH');
   assert.strictEqual(byId.F1.not_re_reported, true);
+  // Its serious-performance-regression call stays with it, so the risk can't drop.
+  assert.strictEqual(byId.F1.perf_regression, true);
+  assert.strictEqual(pub.applyFirstGrades(rounds, [finding({ severity: 'HIGH', perf_regression: false })])[0].perf_regression, true);
+  assert.strictEqual(pub.stateOf({ round: 3, headSha: HEAD, findings: now, status: 'blocked' }).findings.find((f) => f.id === 'F1').perf_regression, true);
   // F2 was resolved in round 2: it doesn't come back.
   assert.strictEqual(byId.F2, undefined);
   assert.strictEqual(byId.F4.severity, 'LOW');
@@ -389,7 +393,7 @@ function summaryInput(over = {}) {
     finding({ id: 'F4', status: 'resolved', severity: 'MEDIUM', what: 'gone' }),
   ];
   const oneWay = risk.oneWayDoor({ changedPaths: ['migrations/1.sql'], reviewMd: '## One-way-door paths\n- `migrations/`\n' });
-  const r = risk.computeRisk({ findings, tests: 'PASS', runtime: 'PASS', oneWay, perfRegression: false });
+  const r = risk.computeRisk({ findings, tests: 'PASS', runtime: 'PASS', oneWay });
   return {
     round: 2,
     headSha: HEAD,

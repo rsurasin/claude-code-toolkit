@@ -11,12 +11,12 @@ function spec({ door, tests, runtime, behaviorChanged, openWorst, acceptedWorst,
   const gap = tests === 'NOT RUN' || (runtime === 'NOT RUN' && behaviorChanged);
   if (tests === 'FAIL') return 'CRITICAL';
   if (openWorst === 'CRITICAL') return 'CRITICAL';
-  if (perf) return 'CRITICAL';
+  if (perf === 'open') return 'CRITICAL';
   if (door && (atLeast(openWorst, 'MEDIUM') || gap)) return 'CRITICAL';
   if (door) return 'HIGH';
   if (gap) return 'HIGH';
   if (openWorst === 'HIGH') return 'HIGH';
-  if (atLeast(acceptedWorst, 'HIGH')) return 'HIGH';
+  if (atLeast(acceptedWorst, 'HIGH') || perf === 'accepted') return 'HIGH';
   if (openWorst === 'MEDIUM' || acceptedWorst === 'MEDIUM') return 'MEDIUM';
   return 'LOW';
 }
@@ -31,11 +31,12 @@ test('truth table: every combination of inputs matches the rubric', () => {
         for (const behaviorChanged of [true, false])
           for (const openWorst of SEVS)
             for (const acceptedWorst of SEVS)
-              for (const perf of [false, true])
+              for (const perf of [null, 'open', 'accepted'])
                 for (const existingCritical of [false, true]) {
                   const findings = [];
                   if (openWorst) findings.push({ id: 'F1', status: 'introduced', severity: openWorst });
                   if (acceptedWorst) findings.push({ id: 'F2', status: 'introduced', severity: acceptedWorst });
+                  if (perf) findings.push({ id: 'F9', status: 'introduced', severity: 'HIGH', perf_regression: true });
                   // Existing findings, and resolved ones, never raise the level.
                   if (existingCritical) {
                     findings.push({ id: 'F3', status: 'existing', severity: 'CRITICAL', security: true });
@@ -43,12 +44,11 @@ test('truth table: every combination of inputs matches the rubric', () => {
                   }
                   const got = risk.computeRisk({
                     findings,
-                    accepted: acceptedWorst ? ['F2'] : [],
+                    accepted: [...(acceptedWorst ? ['F2'] : []), ...(perf === 'accepted' ? ['F9'] : [])],
                     tests,
                     runtime,
                     behaviorChanged,
                     oneWay: { one_way: door },
-                    perfRegression: perf,
                   });
                   const want = spec({ door, tests, runtime, behaviorChanged, openWorst, acceptedWorst, perf });
                   assert.strictEqual(
@@ -59,11 +59,11 @@ test('truth table: every combination of inputs matches the rubric', () => {
                   assert.ok(got.level === 'LOW' ? got.reasons.length === 0 : got.reasons.length > 0, 'a raised level says why');
                   rows++;
                 }
-  assert.strictEqual(rows, 2 * 3 * 3 * 2 * 5 * 5 * 2 * 2);
+  assert.strictEqual(rows, 2 * 3 * 3 * 2 * 5 * 5 * 3 * 2);
 });
 
 test('fixed rows: the cases the plan names, with their labels', () => {
-  const r = (over) => risk.computeRisk({ findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false }, perfRegression: false, ...over });
+  const r = (over) => risk.computeRisk({ findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false }, ...over });
   const intro = (severity, id = 'F1') => ({ id, status: 'introduced', severity });
 
   assert.strictEqual(r({}).label, 'LOW');
@@ -93,7 +93,7 @@ test('fixed rows: the cases the plan names, with their labels', () => {
 });
 
 test('computeRisk rejects unknown inputs instead of guessing', () => {
-  const ok = { findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false }, perfRegression: false };
+  const ok = { findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false } };
   assert.strictEqual(risk.computeRisk(ok).level, 'LOW');
   assert.throws(() => risk.computeRisk({ ...ok, tests: 'GREEN' }), /tests must be one of/);
   assert.throws(() => risk.computeRisk({ ...ok, runtime: 'SKIPPED' }), /runtime must be one of/);
@@ -105,7 +105,6 @@ test('computeRisk rejects unknown inputs instead of guessing', () => {
   assert.throws(() => risk.computeRisk(without('findings')), /findings must be a list/);
   assert.throws(() => risk.computeRisk(without('oneWay')), /oneWay must be oneWayDoor\(\)'s result/);
   assert.throws(() => risk.computeRisk({ ...ok, oneWay: {} }), /oneWay must be oneWayDoor\(\)'s result/);
-  assert.throws(() => risk.computeRisk(without('perfRegression')), /perfRegression must be true or false/);
   assert.throws(() => risk.computeRisk(), /findings must be a list/);
 });
 

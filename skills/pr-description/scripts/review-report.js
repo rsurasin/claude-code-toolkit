@@ -20,14 +20,15 @@ const { SEVERITIES, SEVERITY_RANK, BUILTIN_DIMENSIONS } = require('./verify-risk
 const SCHEMA = 'code-review/v1';
 // v2 is the CI review report (ci/reviewer.md): every open finding says its
 // impact, consequence, blast radius, trigger, evidence and reversibility,
-// the report makes a one-way-door call and a serious-performance-regression
-// call, and only code-reviewer is a source.
+// an introduced HIGH or CRITICAL one says whether it is a serious
+// performance regression, the report makes a one-way-door call, and only
+// code-reviewer is a source.
 const SCHEMA_V2 = 'code-review/v2';
 const SCHEMAS = [SCHEMA, SCHEMA_V2];
 const EVIDENCE = ['reproduced', 'traced', 'inferred'];
 const STYLE_CAP = 5;
-const V2_REPORT_KEYS = new Set(['one_way_door', 'one_way_reason', 'perf_regression', 'perf_reason']);
-const V2_FINDING_KEYS = new Set(['impact', 'consequence', 'blast_radius', 'trigger', 'evidence', 'reversible', 'style']);
+const V2_REPORT_KEYS = new Set(['one_way_door', 'one_way_reason']);
+const V2_FINDING_KEYS = new Set(['impact', 'consequence', 'blast_radius', 'trigger', 'evidence', 'reversible', 'style', 'perf_regression']);
 const V2_TEXT_FIELDS = ['impact', 'consequence', 'blast_radius', 'trigger', 'fix'];
 const STATUSES = ['introduced', 'existing', 'resolved'];
 const KINDS = ['review', 're-review', 'closing-review'];
@@ -138,22 +139,19 @@ function validateReport(obj, options = {}) {
   for (const key of Object.keys(obj)) {
     if (!REPORT_KEYS.has(key) && !(v2 && V2_REPORT_KEYS.has(key))) errors.push(`unknown top-level field "${key}"`);
   }
-  // v2's calls are required: a report that leaves one out must not read as
-  // two-way, or as no performance regression. A `true` call needs a reason.
-  const call = (key, reasonKey) => {
-    let value = false;
-    let reason = null;
-    if (typeof obj[key] !== 'boolean') {
-      errors.push(`"${key}" must be true or false, got ${obj[key] === undefined ? 'nothing' : JSON.stringify(obj[key])}`);
-    } else value = obj[key];
-    if (obj[reasonKey] !== undefined && obj[reasonKey] !== null && typeof obj[reasonKey] !== 'string') {
-      errors.push(`"${reasonKey}" must be a string`);
-    } else if (typeof obj[reasonKey] === 'string' && obj[reasonKey].trim()) reason = obj[reasonKey].trim();
-    if (value && !reason) errors.push(`"${key}" is true, so "${reasonKey}" must say why`);
-    return [value, reason];
-  };
-  const [oneWayDoor, oneWayReason] = v2 ? call('one_way_door', 'one_way_reason') : [false, null];
-  const [perfRegression, perfReason] = v2 ? call('perf_regression', 'perf_reason') : [false, null];
+  // v2's one-way-door call is required: a report that leaves it out must not
+  // read as two-way. A `true` call needs a reason.
+  const oneWayDoor = obj.one_way_door === true;
+  let oneWayReason = null;
+  if (v2) {
+    if (typeof obj.one_way_door !== 'boolean') {
+      errors.push(`"one_way_door" must be true or false, got ${obj.one_way_door === undefined ? 'nothing' : JSON.stringify(obj.one_way_door)}`);
+    }
+    if (obj.one_way_reason !== undefined && obj.one_way_reason !== null && typeof obj.one_way_reason !== 'string') {
+      errors.push('"one_way_reason" must be a string');
+    } else if (typeof obj.one_way_reason === 'string' && obj.one_way_reason.trim()) oneWayReason = obj.one_way_reason.trim();
+    if (oneWayDoor && !oneWayReason) errors.push('"one_way_door" is true, so "one_way_reason" must say why');
+  }
 
   const findings = [];
   const ids = new Map();
@@ -249,6 +247,20 @@ function validateReport(obj, options = {}) {
       }
       f.style = raw.style === true;
       if (f.style && f.severity !== 'LOW') errors.push(`${where}: a style finding is LOW, but this one is ${f.severity}`);
+      // The call that makes the PR CRITICAL sits on the finding it is about,
+      // and every finding that could carry it must make it: one left out
+      // must not read as no regression.
+      const high = SEVERITY_RANK[f.severity] >= SEVERITY_RANK.HIGH;
+      if (raw.perf_regression !== undefined && raw.perf_regression !== null && typeof raw.perf_regression !== 'boolean') {
+        errors.push(`${where}: "perf_regression" must be true or false`);
+      } else if (f.status === 'introduced' && high && typeof raw.perf_regression !== 'boolean') {
+        errors.push(`${where}: an introduced ${f.severity} finding says whether it is a serious "perf_regression" (true or false)`);
+      } else if (raw.perf_regression === true && f.status === 'existing') {
+        errors.push(`${where}: "perf_regression" is for a regression the diff introduces, but this finding is existing`);
+      } else if (raw.perf_regression === true && !high) {
+        errors.push(`${where}: a serious performance regression is HIGH or CRITICAL, but this one is ${f.severity}`);
+      }
+      f.perf_regression = raw.perf_regression === true;
       if (f.status === 'introduced' || f.status === 'existing') {
         const missing = V2_TEXT_FIELDS.filter((key) => !f[key]);
         if (missing.length) {
@@ -374,7 +386,7 @@ function validateReport(obj, options = {}) {
 
   const report = {
     schema: v2 ? SCHEMA_V2 : SCHEMA,
-    ...(v2 ? { one_way_door: oneWayDoor, one_way_reason: oneWayReason, perf_regression: perfRegression, perf_reason: perfReason } : {}),
+    ...(v2 ? { one_way_door: oneWayDoor, one_way_reason: oneWayReason } : {}),
     kind,
     range: typeof obj.range === 'string' ? obj.range : null,
     merge_base: typeof obj.merge_base === 'string' ? obj.merge_base : null,

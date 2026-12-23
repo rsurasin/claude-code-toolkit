@@ -28,7 +28,7 @@ function finding(over = {}) {
 }
 
 function report(findings = [], over = {}) {
-  return { schema: rr.SCHEMA_V2, kind: 'review', range: 'a...b', one_way_door: false, perf_regression: false, findings, gaps: [], ...over };
+  return { schema: rr.SCHEMA_V2, kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over };
 }
 
 const errorsOf = (obj) => rr.validateReport(obj).errors.join('\n');
@@ -86,18 +86,23 @@ test('v2: a one-way-door call needs its reason', () => {
   assert.strictEqual(res.report.one_way_reason, 'adds a migration');
 });
 
-test('v2: a serious-performance-regression call is required and needs its reason', () => {
-  assert.strictEqual(rr.validateReport(report([])).report.perf_regression, false);
+test('v2: every introduced HIGH or CRITICAL finding makes the serious-performance-regression call', () => {
+  const high = (over) => finding({ severity: 'HIGH', call: undefined, ...over });
   // Left out or null, it never reads as no regression.
-  const { perf_regression, ...noCall } = report([]);
-  assert.match(errorsOf(noCall), /"perf_regression" must be true or false, got nothing/);
-  assert.match(errorsOf(report([], { perf_regression: null })), /"perf_regression" must be true or false, got null/);
-  assert.match(errorsOf(report([], { perf_regression: true })), /"perf_reason" must say why/);
-  assert.match(errorsOf(report([], { perf_regression: false, perf_reason: 3 })), /"perf_reason" must be a string/);
-  const res = rr.validateReport(report([], { perf_regression: true, perf_reason: 'an unbounded query per request' }));
-  assert.deepStrictEqual(res.errors, []);
-  assert.strictEqual(res.report.perf_regression, true);
-  assert.strictEqual(res.report.perf_reason, 'an unbounded query per request');
+  assert.match(errorsOf(report([high()])), /F1\): an introduced HIGH finding says whether it is a serious "perf_regression"/);
+  assert.match(errorsOf(report([high({ severity: 'CRITICAL', perf_regression: null })])), /an introduced CRITICAL finding says whether/);
+  assert.match(errorsOf(report([high({ perf_regression: 'yes' })])), /"perf_regression" must be true or false/);
+  assert.match(errorsOf(report([finding({ perf_regression: true })])), /a serious performance regression is HIGH or CRITICAL, but this one is MEDIUM/);
+  assert.match(errorsOf(report([high({ status: 'existing', perf_regression: true })])), /for a regression the diff introduces, but this finding is existing/);
+  for (const perf_regression of [true, false]) {
+    const res = rr.validateReport(report([high({ perf_regression })]));
+    assert.deepStrictEqual(res.errors, []);
+    assert.strictEqual(res.report.findings[0].perf_regression, perf_regression);
+  }
+  // A finding that can't be one needn't say so.
+  assert.strictEqual(rr.validateReport(report([finding()])).report.findings[0].perf_regression, false);
+  // The call sits on a finding, never on the report, where nothing would show or block it.
+  assert.match(errorsOf(report([], { perf_regression: true })), /unknown top-level field "perf_regression"/);
 });
 
 test('v2: style findings are LOW and capped at five', () => {
