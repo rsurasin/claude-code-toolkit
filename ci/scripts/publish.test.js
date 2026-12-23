@@ -278,11 +278,13 @@ test('needsHumanReview lists findings, doors, gaps, harness files, scope changes
     'F4: the reviewer disputes its first grade',
     'one-way door overridden by @owner: seed data only',
     'Runtime verification NOT RUN while behavior changed',
-    'changed harness files: AGENTS.md, .github/workflows/ci.yml, pkg/CLAUDE.md',
-    'scope change 2026-12-20: also Y',
     'issue #7 was edited after round 1; the review keeps round 1\'s scope',
     '1 security finding with details withheld: run a security review locally',
     'agent fix rounds so far: 2',
+    'changed harness file: AGENTS.md',
+    'changed harness file: pkg/CLAUDE.md',
+    'changed harness file: .github/workflows/ci.yml',
+    'scope change 2026-12-20: also Y',
     'ignored /accept from @teammate: not a code owner',
   ]);
   assert.deepStrictEqual(pub.needsHumanReview(needsInput()), []);
@@ -310,6 +312,29 @@ test('needsHumanReview: a flood of ignored commands or a long entry stays short'
   assert.strictEqual(items[0], 'MEDIUM F1 unresolved');
   assert.ok(items.every((i) => i.length <= 500), 'every item is cut to 500 characters');
   assert.ok(items[1].endsWith('…'));
+});
+
+test('needsHumanReview: each harness file is named, REVIEW.md, AGENTS.md and workflows first, then a count', () => {
+  const claude = Array.from({ length: 30 }, (_, i) => `.claude/skills/s${String(i).padStart(2, '0')}/SKILL.md`);
+  const items = pub.needsHumanReview(needsInput({ changedPaths: [...claude, '.github/workflows/ci.yml', 'AGENTS.md', 'REVIEW.md', 'src/a.js'] }));
+  const harness = items.filter((i) => i.startsWith('changed harness file: '));
+  assert.strictEqual(harness.length, 20);
+  assert.deepStrictEqual(harness.slice(0, 3), ['changed harness file: REVIEW.md', 'changed harness file: AGENTS.md', 'changed harness file: .github/workflows/ci.yml']);
+  assert.strictEqual(items[items.length - 1], 'and 13 more changed harness files');
+  assert.ok(!items.some((i) => i.includes('src/a.js')));
+});
+
+test('renderSummary: scope entries can\'t push the scope flags out of a shortened summary', () => {
+  const scope = {
+    entries: Array.from({ length: 400 }, (_, i) => ({ date: '2026-12-20', text: `entry ${i} ${'z'.repeat(400)}` })),
+    flags: ['issue #7 was edited after round 1; the review keeps round 1\'s scope'],
+  };
+  const needs = pub.needsHumanReview(needsInput({ findings: [finding()], scope, changedPaths: ['REVIEW.md'] }));
+  const r = pub.renderSummary(summaryInput({ needs }));
+  assert.notStrictEqual(r.mode, 'full');
+  assert.match(r.text, /- issue #7 was edited after round 1/);
+  assert.match(r.text, /- changed harness file: REVIEW\.md/);
+  assert.match(r.text, /- and \d+ more, cut to fit the comment limit/);
 });
 
 test('renderSummary: a long Needs human review list is cut in the shorter forms, never the findings', () => {

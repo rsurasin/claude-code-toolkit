@@ -24,8 +24,12 @@ const COMMENT_LIMIT = 65536;
 const NEEDS_ITEM_LIMIT = 500;
 // How many Needs human review items each shortened summary keeps.
 const NEEDS_SHOWN = { short: 50, counts: 20 };
+// How many changed harness files are named one by one.
+const HARNESS_SHOWN = 20;
 const STATUSES = ['clean', 'blocked', 'review-failed', 'guard-failed'];
 const HARNESS_RE = /^(?:AGENTS\.md|CLAUDE\.md|REVIEW\.md|\.agents\/|\.claude\/|\.github\/|ci\/)|(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
+// Harness files in the order they are named, so the cut never drops these first.
+const HARNESS_ORDER = [/^REVIEW\.md$/, /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/, /^\.github\//, /^ci\//, /^\.agents\//, /^\.claude\//];
 const SCOPE_HEADING_RE = /^##\s+Scope changes\s*$/im;
 const SCOPE_ENTRY_RE = /^(?:[-*]\s+|#{3,6}\s+)(\d{4}-\d{2}-\d{2})\b[:\s—–-]*(.*)$/;
 
@@ -39,6 +43,7 @@ const isBool = (v) => typeof v === 'boolean';
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
 const escapeComments = (text) => String(text).replace(/<!--/g, '&lt;!--');
+const cut = (text, n = NEEDS_ITEM_LIMIT) => (String(text).length > n ? `${String(text).slice(0, n - 1)}…` : String(text));
 
 function encodeState(state) {
   return `<!-- ${MARKER} ${Buffer.from(JSON.stringify(state), 'utf8').toString('base64')} -->`;
@@ -383,10 +388,13 @@ function statusOf({ guardFailed = false, reviewFailed = false, findings, accepte
 }
 
 /**
- * What the human must look at before merging. Commands that were ignored
- * come last, one line per author and reason with a count, and every item
- * is cut to NEEDS_ITEM_LIMIT characters, so no commenter can push the
- * findings out of the summary. Only `accepted` has a default (none, which
+ * What the human must look at before merging, most important first, so a
+ * shortened summary cuts from the end: findings, the one-way door, gaps,
+ * scope flags, withheld security, fix rounds, then each changed harness
+ * file (REVIEW.md, AGENTS.md and workflows first; past HARNESS_SHOWN, a
+ * count), the author's scope entries, and ignored commands, one line per
+ * author and reason with a count. Every item is cut to NEEDS_ITEM_LIMIT
+ * characters, so no author or commenter can push the findings out. Only `accepted` has a default (none, which
  * lists more): every other input is required, so one the caller failed to
  * pass throws instead of dropping its items. Pass `[]`, `null` or `0`
  * when there really is none.
@@ -410,22 +418,25 @@ function needsHumanReview({ findings, accepted = new Map(), oneWay, gaps, change
   if (oneWay && oneWay.one_way) items.push(`one-way door (${oneWay.sources.map((s) => s.source).join(', ')})`);
   if (oneWay && oneWay.override) items.push(`one-way door overridden by @${oneWay.override.author}: ${oneWay.override.reason}`);
   for (const gap of gaps) items.push(gap);
-  const harness = changedPaths.filter((p) => HARNESS_RE.test(p));
-  if (harness.length) items.push(`changed harness files: ${harness.join(', ')}`);
-  if (scope) {
-    for (const e of scope.entries) items.push(`scope change ${e.date}: ${e.text}`);
-    for (const flag of scope.flags) items.push(flag);
-  }
+  if (scope) for (const flag of scope.flags) items.push(flag);
   const withheld = findings.filter((f) => f.status !== 'resolved' && isWithheld(f, { publicRepo })).length;
   if (withheld) items.push(`${withheld} security finding${withheld === 1 ? '' : 's'} with details withheld: run a security review locally`);
   if (fixRounds > 0) items.push(`agent fix rounds so far: ${fixRounds}`);
+  const rank = (p) => {
+    const i = HARNESS_ORDER.findIndex((re) => re.test(p));
+    return i === -1 ? HARNESS_ORDER.length : i;
+  };
+  const harness = changedPaths.filter((p) => HARNESS_RE.test(p)).map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
+  for (const p of harness.slice(0, HARNESS_SHOWN)) items.push(`changed harness file: ${p}`);
+  if (harness.length > HARNESS_SHOWN) items.push(`and ${harness.length - HARNESS_SHOWN} more changed harness files`);
+  if (scope) for (const e of scope.entries) items.push(`scope change ${e.date}: ${e.text}`);
   const groups = new Map();
   for (const i of ignored) {
     const key = JSON.stringify([i.command, i.author, i.why]);
     groups.set(key, { ...i, n: ((groups.get(key) || {}).n || 0) + 1 });
   }
   for (const g of groups.values()) items.push(`ignored ${g.command} from @${g.author}${g.n > 1 ? ` (${g.n} times)` : ''}: ${g.why}`);
-  return items.map((s) => (s.length > NEEDS_ITEM_LIMIT ? `${s.slice(0, NEEDS_ITEM_LIMIT - 1)}…` : s));
+  return items.map((s) => cut(s));
 }
 
 /** The state stored in the round comment: IDs and grades only, never a finding's text. */
