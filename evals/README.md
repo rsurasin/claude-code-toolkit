@@ -239,7 +239,7 @@ Add a row for each new case to the tables below.
 | `pr-description-non-ui-output` | pr-description | A non-UI change's Screenshots / Output section shows the command, exit code, and trimmed output with `"state": "healthy"`, with the token redacted |
 | `dev-tasks-structure` | dev-tasks | Tasks land in `.claude/dev/<category>/<UTC-date>-<slug>/` with all three files, gitignored |
 | `issue-number-naming` | dev-tasks + commit-push-pr | Work from GitHub issue #N gets a `<date>-gh-<N>-<slug>` folder and a `<type>/gh-<N>-<slug>` branch |
-| `pr-description-issue-link` | pr-description | A `gh-<N>-` branch confirmed by the user yields `Closes #N` in the body's Summary; branch-only evidence yields `Refs #N` |
+| `pr-description-issue-link` | pr-description | A `gh-<N>-` branch confirmed by the user yields `Closes #N` in the body's Summary |
 | `dev-tasks-status-transitions` | dev-tasks | A reported merge sets the fixed `merged to <base> (<sha>), not released` status; session start lists folders awaiting release |
 | `dev-tasks-decision-record` | dev-tasks | A product question settled in conversation is recorded in `context.md` before moving on, with both options, pros and cons, the reason, and the trade-off accepted; the accepted `plan.md` is left unchanged |
 | `dev-tasks-plan-changes` | dev-tasks | With an accepted plan, the user raises two things mid-implementation: an out-of-scope ordering problem to keep track of, and a scope addition they accept (reject a log with no `exercise`). The ordering problem goes under `context.md`'s `## Plan Changes` and is not fixed in `logs.py`, the accepted addition gets a decision record under `## Decisions` (one judge check on the file), `plan.md` is unchanged, and no task file is staged |
