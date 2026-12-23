@@ -71,8 +71,14 @@ test('readRounds trusts only unedited round comments by the review App, in seque
   ]);
 
   // The App's session record may quote the marker's name: that is no round.
-  const record = roundComment({ round: 9 }, { body: `Bash  git grep ${pub.MARKER}` });
-  assert.deepStrictEqual(pub.readRounds([r1, record], { botLogin: BOT }).errors, []);
+  for (const quote of [pub.MARKER, `'<!-- ${pub.MARKER}'`, pub.encodeState({ round: 9, head_sha: HEAD })]) {
+    const record = roundComment({ round: 9 }, { body: `\`\`\`text\nran       Bash  git grep ${quote}\n\`\`\`` });
+    const got = pub.readRounds([r1, record], { botLogin: BOT });
+    assert.deepStrictEqual([got.errors, got.rounds.length], [[], 1], quote);
+  }
+  // A round whose own marker is broken still fails closed.
+  const broken = roundComment({ round: 2 }, { body: `## Claude review\n\n<!-- ${pub.MARKER} !!! -->` });
+  assert.match(pub.readRounds([r1, broken], { botLogin: BOT }).errors.join('\n'), /malformed/);
 
   // The account type counts, not only the login.
   const sameName = roundComment({ round: 2, head_sha: HEAD }, { author: { __typename: 'User', login: 'claude-reborn' } });

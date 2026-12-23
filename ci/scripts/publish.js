@@ -79,9 +79,9 @@ function readRounds(comments, { botLogin } = {}) {
   const ignored = [];
   const sorted = [...comments].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   for (const c of sorted) {
-    // The comment that opens the marker, not its bare name: the App also posts
-    // session records, which quote what the reviewer searched for.
-    if (!String(c.body || '').includes(`<!-- ${MARKER}`)) continue;
+    // A round's marker starts its own line. The App also posts session
+    // records, which can quote a marker the reviewer searched for.
+    if (!String(c.body || '').split('\n').some((l) => l.startsWith(`<!-- ${MARKER}`))) continue;
     const id = c.id || '?';
     const untrusted = distrust(c, { type: 'Bot', logins: new Set([bot]) });
     if (untrusted === 'author') {
