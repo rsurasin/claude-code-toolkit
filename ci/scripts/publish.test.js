@@ -46,6 +46,7 @@ test('state round-trips through the hidden marker; a broken marker is an error',
   assert.deepStrictEqual(pub.decodeState(`text ${pub.encodeState(state)} more`), state);
   assert.strictEqual(pub.decodeState('no marker here'), null);
   assert.match(pub.decodeState(`<!-- ${pub.MARKER} !!! -->`).error, /malformed/);
+  assert.strictEqual(pub.decodeState(`git grep ${pub.MARKER}`), null);
   assert.match(pub.decodeState(`<!-- ${pub.MARKER} ${Buffer.from('{bad').toString('base64')} -->`).error, /does not parse/);
 });
 
@@ -68,6 +69,10 @@ test('readRounds trusts only unedited round comments by the review App, in seque
   assert.deepStrictEqual(pub.needsHumanReview(needsInput({ ignored: quoted.ignored })), [
     "ignored a review-round marker from @owner: only claude-reborn's round comments carry review state",
   ]);
+
+  // The App's session record may quote the marker's name: that is no round.
+  const record = roundComment({ round: 9 }, { body: `Bash  git grep ${pub.MARKER}` });
+  assert.deepStrictEqual(pub.readRounds([r1, record], { botLogin: BOT }).errors, []);
 
   // The account type counts, not only the login.
   const sameName = roundComment({ round: 2, head_sha: HEAD }, { author: { __typename: 'User', login: 'claude-reborn' } });
@@ -191,6 +196,7 @@ test('readAuthorData reads the PR renderer\'s hidden data, and says when it can\
   const data = { one_way_door: true, runtime_verification: 'PASS' };
   assert.deepStrictEqual(pub.readAuthorData(marker(JSON.stringify(data))), { data, error: null });
   assert.deepStrictEqual(pub.readAuthorData('nothing'), { data: {}, error: null });
+  assert.deepStrictEqual(pub.readAuthorData(`documents the ${pub.PR_BODY_MARKER} marker`), { data: {}, error: null });
   // A marker that can't be read is not the same as none: it may have claimed a one-way door.
   for (const [body, why] of [
     [marker('[1]'), /not an object/],

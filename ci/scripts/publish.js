@@ -51,7 +51,7 @@ function encodeState(state) {
 function decodeState(body) {
   const all = [...String(body || '').matchAll(new RegExp(`<!-- ${MARKER} ([A-Za-z0-9+/=]+) -->`, 'g'))];
   const m = all.length ? all[all.length - 1] : null;
-  if (!m) return String(body || '').includes(MARKER) ? { error: 'the marker is malformed' } : null;
+  if (!m) return String(body || '').includes(`<!-- ${MARKER}`) ? { error: 'the marker is malformed' } : null;
   try {
     return JSON.parse(Buffer.from(m[1], 'base64').toString('utf8'));
   } catch (err) {
@@ -77,7 +77,9 @@ function readRounds(comments, { botLogin } = {}) {
   const ignored = [];
   const sorted = [...comments].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   for (const c of sorted) {
-    if (!String(c.body || '').includes(MARKER)) continue;
+    // The comment that opens the marker, not its bare name: the App also posts
+    // session records, which quote what the reviewer searched for.
+    if (!String(c.body || '').includes(`<!-- ${MARKER}`)) continue;
     const id = c.id || '?';
     const untrusted = distrust(c, { type: 'Bot', logins: new Set([bot]) });
     if (untrusted === 'author') {
@@ -238,7 +240,7 @@ function scopeChanges(snapshot, body, currentIssue) {
  */
 function readAuthorData(body) {
   const failed = (why) => ({ data: {}, error: `the author's data in the PR body can't be read (${why}), so any one-way-door claim in it is lost` });
-  if (!body.includes(PR_BODY_MARKER)) return { data: {}, error: null };
+  if (!body.includes(`<!-- ${PR_BODY_MARKER}`)) return { data: {}, error: null };
   const m = body.match(new RegExp(`<!-- ${PR_BODY_MARKER} ([A-Za-z0-9+/=]+) -->`));
   if (!m) return failed('the marker is malformed');
   let data;
