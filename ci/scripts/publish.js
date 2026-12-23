@@ -21,6 +21,9 @@ const { RANK, normalizeLogin } = require('./risk');
 const MARKER = 'claude-code-toolkit:review-round';
 const PR_BODY_MARKER = 'claude-code-toolkit:pr-body';
 const COMMENT_LIMIT = 65536;
+const NEEDS_ITEM_LIMIT = 500;
+// How many Needs human review items each shortened summary keeps.
+const NEEDS_SHOWN = { short: 50, counts: 20 };
 const STATUSES = ['clean', 'blocked', 'review-failed', 'guard-failed'];
 const HARNESS_RE = /^(?:AGENTS\.md|CLAUDE\.md|REVIEW\.md|\.agents\/|\.claude\/|\.github\/|ci\/)|(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
 const SCOPE_HEADING_RE = /^##\s+Scope changes\s*$/im;
@@ -353,7 +356,12 @@ function statusOf({ guardFailed = false, reviewFailed = false, findings = [], ac
   return blocking ? 'blocked' : 'clean';
 }
 
-/** What the human must look at before merging. */
+/**
+ * What the human must look at before merging. Commands that were ignored
+ * come last, one line per author and reason with a count, and every item
+ * is cut to NEEDS_ITEM_LIMIT characters, so no commenter can push the
+ * findings out of the summary.
+ */
 function needsHumanReview({ findings = [], accepted = new Map(), oneWay = null, gaps = [], changedPaths = [], scope = null, ignored = [], fixRounds = 0, publicRepo = false } = {}) {
   const items = [];
   const open = findings.filter((f) => f.status === 'introduced' && RANK[f.severity] >= RANK.MEDIUM);
@@ -371,11 +379,16 @@ function needsHumanReview({ findings = [], accepted = new Map(), oneWay = null, 
     for (const e of scope.entries) items.push(`scope change ${e.date}: ${e.text}`);
     for (const flag of scope.flags) items.push(flag);
   }
-  for (const i of ignored) items.push(`ignored ${i.command} from @${i.author}: ${i.why}`);
   const withheld = findings.filter((f) => f.status !== 'resolved' && isWithheld(f, { publicRepo })).length;
   if (withheld) items.push(`${withheld} security finding${withheld === 1 ? '' : 's'} with details withheld: run a security review locally`);
   if (fixRounds > 0) items.push(`agent fix rounds so far: ${fixRounds}`);
-  return items;
+  const groups = new Map();
+  for (const i of ignored) {
+    const key = JSON.stringify([i.command, i.author, i.why]);
+    groups.set(key, { ...i, n: ((groups.get(key) || {}).n || 0) + 1 });
+  }
+  for (const g of groups.values()) items.push(`ignored ${g.command} from @${g.author}${g.n > 1 ? ` (${g.n} times)` : ''}: ${g.why}`);
+  return items.map((s) => (s.length > NEEDS_ITEM_LIMIT ? `${s.slice(0, NEEDS_ITEM_LIMIT - 1)}…` : s));
 }
 
 /** The state stored in the round comment: IDs and grades only, never a finding's text. */
@@ -433,7 +446,9 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
       lines.push(`**One-way door:** ${oneWay.one_way ? 'yes' : 'overridden'} — ${src}`);
     }
     lines.push('', '### Needs human review');
-    lines.push(...(needs.length ? needs.map((n) => `- ${n}`) : ['- nothing beyond a normal review']));
+    const shown = mode === 'full' ? needs : needs.slice(0, NEEDS_SHOWN[mode]);
+    lines.push(...(needs.length ? shown.map((n) => `- ${n}`) : ['- nothing beyond a normal review']));
+    if (shown.length < needs.length) lines.push(`- and ${needs.length - shown.length} more, cut to fit the comment limit`);
     const section = (title, list, detail, note) => {
       if (!list.length) return;
       lines.push('', `### ${title}`);

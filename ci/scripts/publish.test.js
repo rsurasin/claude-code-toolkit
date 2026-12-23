@@ -258,11 +258,39 @@ test('needsHumanReview lists findings, doors, gaps, harness files, scope changes
     'changed harness files: AGENTS.md, .github/workflows/ci.yml, pkg/CLAUDE.md',
     'scope change 2026-12-20: also Y',
     'issue #7 was edited after round 1; the review keeps round 1\'s scope',
-    'ignored /accept from @teammate: not a code owner',
     '1 security finding with details withheld: run a security review locally',
     'agent fix rounds so far: 2',
+    'ignored /accept from @teammate: not a code owner',
   ]);
   assert.deepStrictEqual(pub.needsHumanReview({}), []);
+});
+
+test('needsHumanReview: a flood of ignored commands or a long entry stays short', () => {
+  const flood = Array.from({ length: 3000 }, () => ({ author: 'stranger', command: '/accept', why: 'not a code owner' }));
+  const items = pub.needsHumanReview({
+    findings: [finding()],
+    scope: { entries: [{ date: '2026-12-20', text: 'y'.repeat(5000) }], flags: [] },
+    ignored: [...flood, { author: 'teammate', command: '/two-way', why: 'not a code owner' }],
+  });
+  assert.deepStrictEqual(items.filter((i) => i.startsWith('ignored')), [
+    'ignored /accept from @stranger (3000 times): not a code owner',
+    'ignored /two-way from @teammate: not a code owner',
+  ]);
+  assert.strictEqual(items[0], 'MEDIUM F1 unresolved');
+  assert.ok(items.every((i) => i.length <= 500), 'every item is cut to 500 characters');
+  assert.ok(items[1].endsWith('…'));
+});
+
+test('renderSummary: a long Needs human review list is cut in the shorter forms, never the findings', () => {
+  const long = 'x'.repeat(2000);
+  const findings = Array.from({ length: 30 }, (_, i) => finding({ id: `F${i + 1}`, impact: long, consequence: long }));
+  const needs = Array.from({ length: 400 }, (_, i) => `scope change 2026-12-20: entry ${i} ${'z'.repeat(400)}`);
+  const r = pub.renderSummary(summaryInput({ findings, needs }));
+  assert.ok(r.text.length <= pub.COMMENT_LIMIT);
+  assert.ok(r.mode === 'short' || r.mode === 'counts', r.mode);
+  assert.match(r.text, /- and \d+ more, cut to fit the comment limit/);
+  assert.match(r.text, /### Unresolved findings/);
+  assert.strictEqual(pub.decodeState(r.text).findings.length, 30);
 });
 
 function summaryInput(over = {}) {
