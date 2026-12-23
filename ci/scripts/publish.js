@@ -56,13 +56,14 @@ const createdOf = (c) => c.createdAt || c.created_at || '';
 /**
  * The trusted earlier rounds, from the PR's comments (oldest first):
  * `{ rounds, errors, ignored }`. Comments come from GraphQL with
- * `lastEditedAt`: neither `gh pr view --json comments` nor the REST API
- * says whether a comment was edited, so a round comment without the field
- * is an error. A round comment by the review App that was edited, can't be
- * read, or breaks the round sequence is an error, and the caller fails
- * closed. A comment by anyone else that carries the marker (a human
- * quoting a round) is never trusted as state, so it is only listed in
- * `ignored`: failing on it would let any commenter block the review.
+ * `lastEditedAt` (null when never edited). `gh pr view --json comments`
+ * gives only `includesCreatedEdit` and the REST API neither, so a round
+ * comment without `lastEditedAt` is an error. A round comment by the
+ * review App that was edited, can't be read, or breaks the round sequence
+ * is an error, and the caller fails closed. A comment by anyone else that
+ * carries the marker (a human quoting a round) is never trusted as state,
+ * so it is only listed in `ignored`: failing on it would let any commenter
+ * block the review.
  */
 function readRounds(comments, { botLogin }) {
   const bot = normalizeLogin(botLogin);

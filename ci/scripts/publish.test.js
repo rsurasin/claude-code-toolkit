@@ -70,8 +70,8 @@ test('readRounds trusts only unedited round comments by the review App, in seque
   const edited = roundComment({ round: 1, head_sha: HEAD }, { lastEditedAt: '2026-12-19T11:00:00Z' });
   assert.match(pub.readRounds([edited], { botLogin: BOT }).errors.join('\n'), /was edited/);
 
-  // `gh pr view --json comments` and the REST API don't say whether a
-  // comment was edited: without the field, the round isn't trusted.
+  // `gh pr view --json comments` gives only `includesCreatedEdit` and the
+  // REST API nothing: without `lastEditedAt`, the round isn't trusted.
   const { lastEditedAt, ...unknownEdit } = roundComment({ round: 1, head_sha: HEAD });
   const noField = pub.readRounds([unknownEdit, { ...unknownEdit, id: 'IC_rest', last_edited_at: null }], { botLogin: BOT });
   assert.deepStrictEqual(noField.rounds, []);
