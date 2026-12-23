@@ -190,7 +190,7 @@ function worst(findings) {
  * (`{ id, status, severity }`); `accepted` the IDs a code owner accepted.
  * `tests` is the check job's result, `runtime` the runtime verification
  * result, `behaviorChanged` false for a docs-only diff, `oneWay` from
- * oneWayDoor(), `perfRegression` a serious performance regression.
+ * oneWayDoor(), `perfRegression` the v2 report's `perf_regression` call.
  * Only `accepted` (none) and `behaviorChanged` (true) have defaults, and
  * both grade higher when left out. Every other input the caller failed to
  * look up throws, instead of grading the PR as if all were well.
