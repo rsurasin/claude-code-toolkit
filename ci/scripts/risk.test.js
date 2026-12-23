@@ -93,9 +93,13 @@ test('fixed rows: the cases the plan names, with their labels', () => {
 });
 
 test('computeRisk rejects unknown inputs instead of guessing', () => {
-  assert.throws(() => risk.computeRisk({ tests: 'GREEN' }), /tests must be one of/);
-  assert.throws(() => risk.computeRisk({ runtime: 'SKIPPED' }), /runtime must be one of/);
-  assert.throws(() => risk.computeRisk({ findings: [{ id: 'F1', status: 'introduced', severity: 'BAD' }] }), /unknown severity/);
+  assert.throws(() => risk.computeRisk({ tests: 'GREEN', runtime: 'PASS' }), /tests must be one of/);
+  assert.throws(() => risk.computeRisk({ tests: 'PASS', runtime: 'SKIPPED' }), /runtime must be one of/);
+  assert.throws(() => risk.computeRisk({ tests: 'PASS', runtime: 'PASS', findings: [{ id: 'F1', status: 'introduced', severity: 'BAD' }] }), /unknown severity/);
+  // A gate result the caller didn't look up never reads as a pass.
+  assert.throws(() => risk.computeRisk({}), /tests must be one of PASS, FAIL, NOT RUN, got undefined/);
+  assert.throws(() => risk.computeRisk({ tests: 'PASS' }), /runtime must be one of PASS, NOT RUN, N\/A, got undefined/);
+  assert.throws(() => risk.computeRisk(), /tests must be one of/);
 });
 
 test('parseOneWayPaths reads the backticked patterns under the heading only', () => {

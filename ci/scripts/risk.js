@@ -185,12 +185,14 @@ function worst(findings) {
  * `tests` is the check job's result, `runtime` the runtime verification
  * result, `behaviorChanged` false for a docs-only diff, `oneWay` from
  * oneWayDoor(), `perfRegression` a serious performance regression.
+ * `tests` and `runtime` have no default: a result the caller failed to
+ * look up throws, instead of grading the PR as if the gate passed.
  */
 function computeRisk({
   findings = [],
   accepted = [],
-  tests = 'PASS',
-  runtime = 'N/A',
+  tests,
+  runtime,
   behaviorChanged = true,
   oneWay = { one_way: false },
   perfRegression = false,
