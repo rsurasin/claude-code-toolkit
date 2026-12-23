@@ -195,7 +195,8 @@ fix what the errors name and write the whole report again.
 - `id`: `F1`, `F2`, … unique in the report, kept across rounds.
 - `file`: repo-relative, never absolute; `line`: a number or `"12-14"` on
   the head commit; both `null` for a finding with no location.
-- `one_way_reason`: required when `one_way_door` is `true`.
+- `one_way_door`: required, `true` or `false`. `one_way_reason`: required
+  when `one_way_door` is `true`.
 - `call`, `call_test`, `call_reason`, `disputed` only on introduced
   findings; `fix_commit` only and always on resolved ones. A resolved
   finding needs only `id`, `status`, `severity`, `security`, `what` and

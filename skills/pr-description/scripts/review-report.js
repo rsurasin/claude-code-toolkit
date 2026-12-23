@@ -140,9 +140,10 @@ function validateReport(obj, options = {}) {
   let oneWayDoor = false;
   let oneWayReason = null;
   if (v2) {
-    if (obj.one_way_door !== undefined && obj.one_way_door !== null && typeof obj.one_way_door !== 'boolean') {
-      errors.push('"one_way_door" must be true or false');
-    } else oneWayDoor = obj.one_way_door === true;
+    // Required: a report that leaves the call out must not read as two-way.
+    if (typeof obj.one_way_door !== 'boolean') {
+      errors.push(`"one_way_door" must be true or false, got ${obj.one_way_door === undefined ? 'nothing' : JSON.stringify(obj.one_way_door)}`);
+    } else oneWayDoor = obj.one_way_door;
     if (obj.one_way_reason !== undefined && obj.one_way_reason !== null && typeof obj.one_way_reason !== 'string') {
       errors.push('"one_way_reason" must be a string');
     } else if (typeof obj.one_way_reason === 'string' && obj.one_way_reason.trim()) oneWayReason = obj.one_way_reason.trim();

@@ -28,7 +28,7 @@ function finding(over = {}) {
 }
 
 function report(findings = [], over = {}) {
-  return { schema: rr.SCHEMA_V2, kind: 'review', range: 'a...b', findings, gaps: [], ...over };
+  return { schema: rr.SCHEMA_V2, kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over };
 }
 
 const errorsOf = (obj) => rr.validateReport(obj).errors.join('\n');
@@ -76,6 +76,10 @@ test('v2: only code-reviewer is a source; built-in reports are not merged', () =
 test('v2: a one-way-door call needs its reason', () => {
   assert.match(errorsOf(report([], { one_way_door: true })), /"one_way_reason" must say why/);
   assert.match(errorsOf(report([], { one_way_door: 'yes' })), /"one_way_door" must be true or false/);
+  // The call is required: left out or null, it never reads as two-way.
+  const { one_way_door, ...noCall } = report([]);
+  assert.match(errorsOf(noCall), /"one_way_door" must be true or false, got nothing/);
+  assert.match(errorsOf(report([], { one_way_door: null })), /"one_way_door" must be true or false, got null/);
   const res = rr.validateReport(report([], { one_way_door: true, one_way_reason: 'adds a migration' }));
   assert.deepStrictEqual(res.errors, []);
   assert.strictEqual(res.report.one_way_door, true);
