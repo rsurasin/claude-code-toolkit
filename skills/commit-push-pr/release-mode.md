@@ -47,10 +47,12 @@ the user.
    trace, zero secret values). Render with `render-pr-body.js --input <pr.json> --base
    <release-point> --head origin/<integration> --out <file> --review-file
    <code-reviewer report>` and check the flags with
-   `ship-context.js flags --hard-stop <none|unattended-blocked|attended-proceed>`
-   (always explicit: the default is `none`; add `--existing-pr` when updating
-   and apply its output), then create/edit via
-   `--body-file` with fixed title `Release <integration> → <default> (<YYYY-MM-DD>)`.
+   `ship-context.js flags --body-file <file> --hard-stop
+   <none|unattended-blocked|attended-proceed> [--review-failed]
+   [--existing-pr] --title '<title>'` (`--hard-stop` always explicit: the
+   default is `none`), apply its output, then create/edit via `--body-file`,
+   with the title `Release <integration> → <default> (<YYYY-MM-DD>)` as the
+   script prints it.
    Append `release PR open (#<N>)` to each mapped folder's `context.md` Session
    Log (folders stay `merged to ..., not released` until merge).
 
