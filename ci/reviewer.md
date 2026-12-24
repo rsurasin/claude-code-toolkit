@@ -32,6 +32,8 @@ you an input folder with everything git and GitHub know about the PR:
 - `diff.patch`: the PR's whole diff, and `commits.txt`: its commits, each
   with its message and files;
 - `base/`: the whole tree at the merge base, for what the code was before;
+- `head/`: the PR's versions of the changed files that the checkout holds
+  the base branch's copy of (missing when there are none; see 1);
 - `REVIEW.md`: the base branch's review rules (empty when it has none);
 - `scope.md`: the PR body and the linked issue;
 - `previous-rounds.md`: earlier rounds (empty on round 1), and
@@ -46,7 +48,7 @@ you an input folder with everything git and GitHub know about the PR:
    `.agents/rules/` and `.claude/rules/` (nearer files win). The root
    `AGENTS.md` and `CLAUDE.md`, `.claude/`, `.mcp.json`, `.gitmodules` and
    `.husky/` in the checkout are the base branch's copies: when the diff
-   changes one, read the PR's version in `.claude-pr/` and take line numbers
+   changes one, read the PR's version in `head/` and take line numbers
    from there.
 2. **Diff:** read all of `diff.patch`, in parts when it is long. Read
    enclosing functions and callers of changed code, not just the hunks. A

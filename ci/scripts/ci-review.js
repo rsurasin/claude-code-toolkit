@@ -50,7 +50,10 @@ const gitOr = (fallback, ...args) => {
  * file's changes from the diff or leave a file out of the tree.
  */
 const noAttributes = () => [`--attr-source=${git('hash-object', '-t', 'tree', '/dev/null').trim()}`];
-const DIFF = ['diff', '--no-ext-diff', '--no-textconv'];
+const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none'];
+// What claude-code-action puts back from the base branch before each session
+// (SENSITIVE_PATHS in its restore-config.ts, at the SHA ci/action.yml pins).
+const RESTORED = /^(?:\.claude|\.husky)(?:\/|$)|^(?:\.mcp\.json|\.claude\.json|\.gitmodules|\.ripgreprc|CLAUDE\.md|CLAUDE\.local\.md|AGENTS\.md)$/;
 const names = (out) => out.split('\0').filter(Boolean);
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
@@ -84,7 +87,7 @@ async function linkedIssue(gh, pull) {
 
 /** The diff's shape: is it docs only, or docs and workflow files only? */
 function diffShape(range, headSha) {
-  const entries = ship.parseRawDiff(git('diff', '--raw', '--no-renames', '-z', range));
+  const entries = ship.parseRawDiff(git(...DIFF, '--raw', '--no-renames', '-z', range));
   const mdAsCode = ship.findMdAsCodeConfigs(process.cwd(), headSha).length > 0;
   const rest = entries.filter((e) => !risk.isWorkflowPath(e.path));
   return {
@@ -100,7 +103,7 @@ async function gather(ctx, gh) {
   const [comments, changedFiles, issue] = await Promise.all([gh.comments(ctx.pr), gh.files(ctx.pr), linkedIssue(gh, pull)]);
   const base = `origin/${pull.baseRefName}`;
   const { rounds } = pub.readRounds(comments.nodes, { botLogin: ctx.botLogin });
-  const since = (sha) => gitOr(null, 'diff', '--name-only', '--no-renames', '-z', sha, ctx.headSha);
+  const since = (sha) => gitOr(null, ...DIFF, '--name-only', '--no-renames', '-z', sha, ctx.headSha);
   const codeowners = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'].map((f) => gitOr(null, 'show', `${base}:${f}`)).find((t) => t !== null);
   return {
     rounds,
@@ -148,7 +151,7 @@ function writeReviewerFiles(dir, ctx, { rounds, input }) {
   const mergeBase = git('merge-base', base, ctx.headSha).trim();
   const plain = noAttributes();
   write('diff.patch', git(...plain, ...DIFF, `${base}...${ctx.headSha}`));
-  write('commits.txt', git(...plain, 'log', '--reverse', '--stat', '--format=commit %H%n%n%B', `${base}..${ctx.headSha}`));
+  write('commits.txt', git(...plain, 'log', '--reverse', '--stat', '--ignore-submodules=none', '--format=commit %H%n%n%B', `${base}..${ctx.headSha}`));
   write('scope.md', scopeFile(input));
   const last = rounds[rounds.length - 1];
   const sinceLast = last ? gitOr(null, ...plain, ...DIFF, last.head_sha, ctx.headSha) : null;
@@ -167,6 +170,13 @@ function writeReviewerFiles(dir, ctx, { rounds, input }) {
   execFileSync('git', ['read-tree', mergeBase], { env });
   execFileSync('git', [...plain, 'checkout-index', '--all', `--prefix=${tree}/`], { env });
   fs.rmSync(env.GIT_INDEX_FILE);
+  // The checkout will hold the base's copy of these, so the PR's go here.
+  for (const file of names(git(...DIFF, '--name-only', '--no-renames', '--diff-filter=d', '-z', `${base}...${ctx.headSha}`)).filter((f) => RESTORED.test(f))) {
+    const text = gitOr(null, 'show', `${ctx.headSha}:${file}`);
+    if (text === null) continue;
+    fs.mkdirSync(path.join(dir, 'head', path.dirname(file)), { recursive: true });
+    write(path.join('head', file), text);
+  }
   write('REVIEW.md', input.review_md);
   write('run.json', `${JSON.stringify({
     range: `${mergeBase}...${ctx.headSha}`,
@@ -231,10 +241,12 @@ function reportErrors(dir, input) {
     throw new Error('review-report.js could not check the report');
   }
   if (!errors.length) ({ errors } = runRound({ ...input, report, new_threads: {} }, { repoRoot: process.cwd() }));
-  // Parsed and written again, so no escape hides one.
-  const secrets = scanForSecrets(JSON.stringify(report, null, 2), null);
+  const secrets = scanForSecrets(textsOf(report).join('\n'), null);
   return [...errors, ...secrets.map((s) => `the report quotes what looks like a secret; name where it is, never its value (${s})`)];
 }
+
+/** Every text in a value of any shape, as written: JSON escapes could hide a secret. */
+const textsOf = (v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [k, ...textsOf(x)]) : []);
 
 const sessionFiles = (dir) => [1, 2].map((n) => path.join(dir, `session-${n}.json`)).filter((f) => fs.existsSync(f));
 

@@ -603,7 +603,7 @@ function getChangedLines(repoRoot, base, head = 'HEAD') {
     [
       '-c', 'core.quotePath=false', 'diff', '-U0', '--inter-hunk-context=0', '-M', '--src-prefix=a/', '--dst-prefix=b/',
       // --text: a file the branch's own .gitattributes calls binary has lines too.
-      '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--end-of-options', `${base}...${head}`,
+      '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--ignore-submodules=none', '--end-of-options', `${base}...${head}`,
     ],
     { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 }
   );

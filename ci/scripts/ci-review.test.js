@@ -199,8 +199,20 @@ test("the PR's own .gitattributes hides nothing from the reviewer", async (t) =>
   assert.match(patch, /^\+hidden$/m);
   assert.doesNotMatch(patch, /Binary files/);
   assert.strictEqual(fs.readFileSync(path.join(s.dir, 'base/test/a.js'), 'utf8'), 'old test\n');
+  assert.ok(!fs.existsSync(path.join(s.dir, 'head')), 'nothing the action restores changed');
+  // Nor its .gitmodules a submodule's new commit; and the PR's version of a
+  // file the action restores is in the input folder.
+  const sub = (sha) => s.git('update-index', '--add', '--cacheinfo', `160000,${sha},lib`);
+  sub('a'.repeat(40));
+  s.git('update-ref', 'refs/remotes/origin/main', s.push({ '.gitmodules': '[submodule "lib"]\n\tpath = lib\n\turl = https://x.test/lib\n\tignore = all\n', 'AGENTS.md': 'old\n' }, 'base'));
+  sub('b'.repeat(40));
+  s.push({ 'AGENTS.md': 'new\n' }, 'docs: x');
+  await s.step('prepare');
+  assert.match(fs.readFileSync(path.join(s.dir, 'diff.patch'), 'utf8'), /^\+Subproject commit b{40}$/m);
+  assert.deepStrictEqual(fs.readdirSync(path.join(s.dir, 'head')), ['AGENTS.md']);
+  assert.strictEqual(fs.readFileSync(path.join(s.dir, 'head/AGENTS.md'), 'utf8'), 'new\n');
   assert.ok(!fs.existsSync(path.join(s.dir, 'base.index')));
-  assert.strictEqual(s.git('status', '--porcelain'), '', "the checkout's own index is left alone");
+  assert.strictEqual(s.git('ls-files', '-s', 'lib').slice(0, 9), '160000 bb', "the checkout's own index is left alone");
 });
 
 test('one server error does not lose a finished review, and a failed write is not repeated', async (t) => {
@@ -242,7 +254,7 @@ test('a review that did not work is posted as failed, and never prints why it qu
   assert.match(s.comments[0].body, /`review-failed`[\s\S]*left no report\. If the Claude token expired, run `claude setup-token`[\s\S]*no transcript/);
   // A report a script rejects: the reviewer hears all of it, the log and the PR only a count.
   await s.step('prepare');
-  s.report([{ ...HIGH, file: '/abs/hush.js' }], { gaps: [`token ghp_${'a1B2'.repeat(9)}`] });
+  s.report([{ ...HIGH, file: '/abs/hush.js' }], { gaps: [`token\tghp_${'a1B2'.repeat(9)}`] });
   assert.strictEqual((await s.step('check')).out.valid, 'false');
   const errors = fs.readFileSync(path.join(s.dir, 'errors.txt'), 'utf8');
   assert.match(errors, /repo-relative/);
