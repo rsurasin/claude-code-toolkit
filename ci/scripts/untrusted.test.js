@@ -65,6 +65,12 @@ test('cleanText: no links, images or mentions outside a code span', () => {
   assert.strictEqual(cleanText('\\[x](y) \\<b>'), '&#92;&#91;x](y) &#92;&lt;b>');
   assert.strictEqual(cleanText('![x](https://a.b/c.png) and `a[0]`'), '!&#91;x](https://a.b/c.png) and `a[0]`');
   assert.strictEqual(cleanText('ask @octocat or (@org/team), not a@b.c or `@types/node`'), 'ask @\u200boctocat or (@\u200borg/team), not a@b.c or `@types/node`');
+  // GitHub decodes an entity before it looks for a mention.
+  for (const at of ['&#64;', '&#x40;', '&commat;']) assert.strictEqual(cleanText(`ask ${at}octocat`), `ask &amp;${at.slice(1)}octocat`);
+  assert.strictEqual(cleanText('_@octocat_'), '_@\u200boctocat_');
+  assert.strictEqual(cleanText('a && b, `&#64;x`'), 'a && b, `&#64;x`');
+  // The state's text is cleaned again when a round is graded again.
+  for (const text of ['&#64;x <b> [y] \\<c> `', '&amp;#64;x']) assert.strictEqual(cleanText(cleanText(text)), cleanText(text));
 });
 
 test('codeSpan: a path can\'t close its own span', () => {

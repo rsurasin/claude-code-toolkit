@@ -48,8 +48,10 @@ function cleanText(text, limit = TEXT_LIMIT) {
       // A backslash before a backtick would escape it and shift the pairs.
       const beforeRun = i + 1 < parts.length;
       // GitHub finds mentions after it decodes entities, so only a
-      // character between the @ and the name stops one.
-      out += parts[i].replace(/\\(?=[<[])/g, '&#92;').replace(/</g, '&lt;').replace(/\[/g, '&#91;').replace(/(^|[^A-Za-z0-9_])@(?=[A-Za-z0-9])/g, '$1@\u200b').replace(/\\+$/, (m) => (beforeRun ? '&#92;'.repeat(m.length) : m));
+      // character between the @ and the name stops one, and an entity that
+      // could be an @ is shown as written. Those written here stay, so text
+      // cleaned twice reads the same.
+      out += parts[i].replace(/&(?!(?:#9[126]|lt|amp);)(?=#?\w)/g, '&amp;').replace(/\\(?=[<[])/g, '&#92;').replace(/</g, '&lt;').replace(/\[/g, '&#91;').replace(/(^|[^A-Za-z0-9])@(?=[A-Za-z0-9])/g, '$1@\u200b').replace(/\\+$/, (m) => (beforeRun ? '&#92;'.repeat(m.length) : m));
       continue;
     }
     const close = parts.indexOf(parts[i], i + 1);
