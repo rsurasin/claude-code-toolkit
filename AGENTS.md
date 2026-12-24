@@ -41,7 +41,11 @@ the ruleset on `main` is what blocks a direct or forced push there.
     reviewer report: check, derive, render), `render-pr-body.js` (the PR
     body from the `pr-body/v1` input and the reports),
     `verify-risk-level.js` & `check-pr-body.js` (prose checks)
-  - `skills/commit-push-pr/scripts/ship-context.js`
+  - `skills/commit-push-pr/scripts/pr-loop.js` (the PR loop's steps: is the
+    review required, does the body pass, wait for the round and say what
+    comes next, copy `/accept` comments into `context.md`; it reads GitHub
+    through `gh` and trusts only what `ci/scripts/` trusts) and
+    `ship-context.js` (the diff's scope, used by `ci/`)
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
@@ -64,8 +68,10 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `github.js` (the API client), `transcript.js` (the session record: every
     tool call the review made), `pr-body.js`, and `pr-data.js` (records what
     the verify skill ran in the PR body)
-  - `replay/`: a real PR's saved data, run by `replay.test.js`, and
-    `build-pr.js`, which builds the `ci-reviewer-*` eval cases' PRs
+  - `replay/`: a real PR's saved data, run by `replay.test.js`;
+    `build-pr.js`, which builds the `ci-reviewer-*` eval cases' PRs; and
+    `fake-gh.js` with `build-shop.js`, the `gh` and the repo the
+    `pr-loop-*` cases and `pr-loop.test.js` run against
 - `.claude/skills/verify/` — how to prove a change to this repo works, by
   what it touches. Run it before opening or updating a PR here.
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
@@ -106,70 +112,67 @@ When renaming or changing a component, grep its name across `skills/`,
   generic checklists and multi-agent specialist org charts (which raise cost
   and hurt frontier models). Keep prompts lean; enforce hard invariants in
   Node.js scripts (`review-report.js`,
-  `render-pr-body.js`, `check-pr-body.js`, `verify-risk-level.js`,
-  `ship-context.js`, `dev-tasks.js`, `check-repo.js`).
-- **The model supplies data, scripts render the text.** `code-reviewer`
-  writes its JSON report in ship and release mode to a path ship mode gives
-  it, and `pr-description` takes an input JSON; scripts derive the Verdict, Fix loop, must-fix calls, risk level and
-  Needs human review items and render the report and PR body. Parsing
-  model-written markdown with regexes rejected correct reviews over
-  formatting, and fixing one parsing rule kept opening another (#43). Keep
-  the rules in `review-report.js`, in one copy. The orchestrating session
-  never writes a report: given the reviewer's reply to save, sessions in
-  the #43 evals patched rejected reports by script and built closing
-  reviews from earlier ones, so the reviewer writes its own file (its only
-  write) and the session only checks it.
+  `review-round.js`, `pr-body.js`, `pr-loop.js`, `dev-tasks.js`,
+  `check-repo.js`).
+- **The model supplies data, scripts decide.** CI's reviewer writes a JSON
+  report and scripts check it, grade the round, compute the risk and write
+  the comments; `pr-loop.js` reads the round's hidden state, never its
+  prose. Parsing model-written markdown with regexes rejected correct
+  reviews over formatting, and fixing one parsing rule kept opening another
+  (#43). Keep the rules in `review-report.js`, in one copy. The authoring
+  session never writes or edits a report: in the #43 evals, sessions given a
+  rejected report patched it by script.
 - **No generic test/verify agents.** Consuming repos define their own
   `.claude/` qa/verify skills or documented test commands; missing ones record
   `NOT RUN` and raise PR risk.
-- **Gates run once at the PR boundary, not per commit.** `commit-push-pr` has
-  commit mode (fast, atomic, gate-free) and ship mode (Tests + Runtime verify +
-  built-in `/code-review` & `/security-review` + single fresh-context
-  `code-reviewer` over `<base>...HEAD`). On pure docs-only diffs
-  (`ship-context.js diff-info` → `gate_scope: docs-only`), inapplicable gates
-  record `N/A — docs-only diff` without raising risk; missing built-in skills
-  record `N/A` and keep risk above LOW. Never auto-run `/code-review ultra`
-  (user-triggered and billed). Keep the built-ins beside `code-reviewer`:
-  side-by-side runs on a real PR showed each catches what the others miss
-  (`/code-review` traces callers and removed behavior, `/security-review`
-  filters false positives hard, `code-reviewer` runs installed scanners and
-  reads the rules folders).
+- **Gates run once at the PR boundary, in CI, not per commit.**
+  `commit-push-pr` runs the repo's own check and verify skill, opens the PR,
+  and waits: the required `check` and `review` jobs are the gate, the same
+  for every agent. A base branch that doesn't require `review` is a hard
+  stop, since a missing gate must never read as green. The built-in
+  `/code-review` and `/security-review` are ad hoc and local; never auto-run
+  `/code-review ultra` (user-triggered and billed). One local `/simplify`
+  pass (or the same pass by hand, for an agent without it) runs before the
+  check: it edits code, so the review has to see its result.
 - **Fresh-context independence & bounded fix loop.** Never review or grade your
   own branch inline: the authoring session has a stake in how much work the
-  findings create. `code-reviewer` grades cold in one pass; ship mode checks
-  each report with `review-report.js check` and re-dispatches it once on
-  a mismatch, never editing its list. The script, not a second grader, holds
-  each finding's first grade: a re-review may raise it, never lower it or
-  re-tag it existing; a disagreement reaches the human as `disputed`. Ship mode runs at
-  most 2 fix rounds + 1 cleanup pass for contained LOWs + 1 closing review
-  (which can only revert cleanup commits). Unbounded rounds did not converge:
-  every fix raised new minor findings. Don't raise the round count. Hard
-  stops: test already failing on base, `code-reviewer` failing twice, or after
-  2 rounds a branch-broken test or introduced CRITICAL/HIGH still open
-  (attended asks; unattended opens a `[BLOCKED]` draft PR; proceeding opens a
-  draft without `[BLOCKED]`); a hard stop never proceeds on its own.
-  Existing problems (including existing CRITICAL security findings, such as a
-  vulnerable dependency the branch didn't touch) never block a PR, since that
-  would block every ship until they were patched; security details stay
-  private in the ship report.
+  findings create. CI's reviewer grades cold, and scripts hold each finding's
+  first grade: a later round may raise it, never lower it or re-tag it
+  existing; a disagreement reaches the human as `disputed`. The loop makes at
+  most 2 fix rounds, counted by `pr-loop.js` from the commits CI reviewed.
+  Unbounded rounds did not converge: every fix raised new minor findings.
+  Don't raise the round count. A round needs an open introduced CRITICAL or
+  HIGH, a contained MEDIUM, or a failing check; LOWs alone don't earn a push.
+  Hard stops: the base doesn't require the review, the base fails its own
+  check, the review fails twice, or after 2 rounds something still blocks.
+  Attended asks; unattended leaves a `[BLOCKED]` draft PR. A hard stop never
+  proceeds on its own. Existing problems never block a PR, since that would
+  block every ship until they were patched.
+- **Withheld security findings are found again locally.** On a public repo CI
+  says only that there is one, so the loop runs `/security-review` in a
+  subagent to find it, and stops for the user if it can't. The details go in
+  the gitignored `context.md` and nowhere else.
 - **Unattended is defined; doubt means attended.** Only a headless run, or one
   told up front not to stop and ask, is unattended; it never proceeds for the
   user, lowers a severity, or makes a one-way-door change.
-- **The PR tells the human what to look at,** so the human only merges: every
-  PR carries a `Needs human review` line and its Unresolved findings, each
-  with a reason. Don't cut them as noise.
+- **The PR tells the human what to look at,** so the human only merges. CI's
+  round comment lists the risk, the unresolved findings and what needs a
+  person; the PR body's `Needs human review` holds only what the author
+  knows. The body carries no risk level and no findings: it is written before
+  the review and append-only after round 1, so they would go stale. Don't cut
+  either list as noise.
 - **Never weaken tests to pass a gate.** Never delete, skip, or loosen a test.
 - **Dev-tasks separation.** `.claude/dev/` is gitignored working state,
   invisible to other contributors — zero trace in commits or PRs. `plan.md` is
   fixed once accepted; later decisions and `## Plan Changes` go in append-only
-  `context.md`, and the reviewer reads only decisions made before the review
-  cutoff as scope, so neither the author nor an issue edit can move scope
-  mid-review. Findings logged under `## Review Fixes` or `## Plan Changes`
-  are never scope, so recording a finding can't bring it into scope.
+  `context.md`. CI's reviewer can't see any of it: the PR body and the linked
+  issue as they were on round 1 are the scope, plus dated `## Scope changes`
+  entries, so copy the decisions a PR rests on into its body. A code owner's
+  `/accept`, `/two-way` and `/verified` comments are copied back into
+  `context.md` by `pr-loop.js capture`.
 - **Consent-gated harness edits & `AGENTS.md` source of truth.** `sharpen` and
   `agent-sync` never edit harness files without explicit user consent in that
-  conversation (ship mode's fix loop fixes factual claims only and flags them
-  on `Needs human review`). `AGENTS.md` + `.agents/rules/` is the source of
+  conversation. `AGENTS.md` + `.agents/rules/` is the source of
   truth because nearly every harness reads `AGENTS.md` and Antigravity reads
   `.agents/rules/`; rule files need `trigger:` headers (Antigravity drops a
   rule without one) and `.claude/rules -> ../.agents/rules` (Claude Code reads
@@ -184,16 +187,15 @@ When renaming or changing a component, grep its name across `skills/`,
 
 Every PR body follows `.github/pull_request_template.md`, whichever agent
 writes it: Summary (before and after), Decisions, Changes, Testing, Output,
-Evidence, Checks, Risk, Needs human review, and Unresolved findings. Fill
-each section from what actually ran, and pass the body to
-`gh pr create --body-file`. Exception for now: `render-pr-body.js` still renders
-an older set of sections, so a PR opened through `pr-description` keeps that
-layout; add its decisions and evidence to the prose. Once CI's review has
-posted its first round, never replace an open PR's body, whatever a skill
-says: the `pr-body` job fails on any edit but dated entries under
-`## Scope changes` and `ci/scripts/pr-data.js`'s hidden data. Security details depend
-on the repo's visibility: withheld on a public repo; on a private one, given
-in full except for existing findings, which are withheld everywhere.
+Evidence, Checks, and Needs human review. Fill each section from what actually
+ran, and pass the body to `gh pr create --body-file`. The `pr-body` job fails
+on a section that is missing or left as the template has it, and the review
+doesn't start until it passes. Once CI's review has posted its first round,
+never replace an open PR's body: the job fails on any edit but dated entries
+under `## Scope changes` and `ci/scripts/pr-data.js`'s hidden data. Security
+details depend on the repo's visibility: withheld on a public repo; on a
+private one, given in full except for existing findings, which are withheld
+everywhere.
 
 ## Working Tree vs Installed Plugin
 

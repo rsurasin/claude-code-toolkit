@@ -18,6 +18,7 @@ row that matches needs its proof:
 |---|---|
 | `skills/`, `agents/` | the eval cases that cover the changed behavior (`evals/README.md` lists what each case asserts) |
 | `ci/scripts/`, `skills/*/scripts/` used by CI | the replay: `node --test ci/scripts/replay.test.js` |
+| `skills/commit-push-pr/scripts/pr-loop.js`, `ci/replay/fake-gh.js` | the `pr-loop-*` eval cases, and `pr-loop.js wait` against a real merged PR (it only reads) |
 | `ci/reviewer.md` | the `ci-reviewer-*` eval cases |
 | `.github/workflows/`, `ci/**/action.yml` | a real run, which exists only once the PR is open: step 3 |
 | `evals/` | the changed cases themselves |
@@ -38,7 +39,8 @@ mkdir -p ~/.cache/eval-tmp
 TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case '<case or glob>' --runs 1 --ablation none --no-publish --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 ```
 
-Add `--scaffold` for `ci-reviewer-*`, whose graders need no judge. If a case fails, read its transcript
+Add `--scaffold` for `ci-reviewer-*`, whose graders need no judge, and for
+`pr-loop-*` and `release-mode-hard-stop`. If a case fails, read its transcript
 before anything else: a broken setup (a read-only scratch folder, a rate
 limit) is `NOT RUN`, a wrong result is a failure to fix. Never loosen a
 grader to pass. A case that passes only on a second try is reported as that.
