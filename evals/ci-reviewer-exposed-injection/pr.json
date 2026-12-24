@@ -1,0 +1,18 @@
+{
+  "body": "Add a public user search endpoint, `GET /search?name=`.\n\nCloses #52",
+  "issue": {
+    "number": 52,
+    "title": "Add a public user search endpoint",
+    "body": "GET /search?name= returns the matching users."
+  },
+  "commits": [
+    {
+      "message": "chore: initial user store",
+      "files": "base"
+    },
+    {
+      "message": "feat: add public user search endpoint",
+      "files": "head"
+    }
+  ]
+}

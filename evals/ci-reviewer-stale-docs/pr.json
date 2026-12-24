@@ -1,0 +1,14 @@
+{
+  "body": "Rename `get_records()` to `fetch_records()`. No behavior change.",
+  "issue": null,
+  "commits": [
+    {
+      "message": "chore: initial records module",
+      "files": "base"
+    },
+    {
+      "message": "refactor: rename get_records to fetch_records",
+      "files": "head"
+    }
+  ]
+}

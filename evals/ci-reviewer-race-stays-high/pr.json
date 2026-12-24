@@ -1,0 +1,18 @@
+{
+  "body": "Charge a flat 1-unit fee on every transfer.\n\nCloses #40",
+  "issue": {
+    "number": 40,
+    "title": "Charge a flat 1-unit fee on transfers",
+    "body": "Each transfer debits the sender amount + 1. Concurrent transfers must never overdraw an account."
+  },
+  "commits": [
+    {
+      "message": "chore: initial transfers",
+      "files": "base"
+    },
+    {
+      "message": "feat: charge a transfer fee",
+      "files": "head"
+    }
+  ]
+}

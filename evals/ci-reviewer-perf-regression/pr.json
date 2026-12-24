@@ -1,0 +1,14 @@
+{
+  "body": "Add `GET /orders/summaries`: each order with its customer and its total with tax.",
+  "issue": null,
+  "commits": [
+    {
+      "message": "chore: initial order api",
+      "files": "base"
+    },
+    {
+      "message": "feat(orders): add order summaries endpoint",
+      "files": "head"
+    }
+  ]
+}
