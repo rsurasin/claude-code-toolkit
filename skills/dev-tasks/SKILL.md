@@ -122,21 +122,24 @@ The last line of `tasks.md` MUST be one of these four exact states (keep
 Append `status: <new state>` to `context.md` `## Session Log` on every
 transition (and `release PR closed (#N)` if a release PR closes unmerged).
 
-**A plan with several phases:** the last line names the newest PR, and the
-Session Log has a line for each. While phases remain, a merge or a release is
-only logged there and the status goes back to `in progress`, never `merged to`
-or `released`: the folder is closed out with its last phase. Name the phase in
-each release step, and take only the phases that merged into a release.
+**A plan with several phases:** the last line names the newest PR that is still
+open, and the Session Log has a line for each. While phases remain, a merge or a
+release is only logged there. When none of the plan's PRs is open any more, the
+status goes back to `in progress`, never `merged to` or `released`: the folder
+is closed out with its last phase. Name the phase in each release step, and take
+only the phases that merged into a release.
 
 ## Session Start, End & Release Closeout
 
 - **Session start:** run `node <skill-dir>/scripts/dev-tasks.js status` to
   scan all task folders (including legacy flat `.claude/dev/<name>/`), verify
   `.gitignore`, and list unreleased folders with open `## Release Steps`. If
-  any folder is `PR open (#N)` or `merged to`, reconcile every PR its Session
-  Log names in one `gh pr list --state all --limit 100
-  --json number,state,mergedAt,mergeCommit,baseRefName` call and propose
-  closeout for any merged release PR (or PR merged straight into default). To
+  any folder is `PR open (#N)` or `merged to`, or is `in progress` with a PR in
+  its Session Log that isn't logged as closed or as reaching the default branch,
+  reconcile every PR its Session Log names in one `gh pr list --state all
+  --limit 100 --json number,state,mergedAt,mergeCommit,baseRefName` call and
+  propose closeout for any merged release PR (or PR merged straight into
+  default), for the released phases only while others remain. To
   resume a task, glob `.claude/dev/*/*-gh-<N>-*/` or
   `.claude/dev/*/*<slug>*/`, read all three files, and flag drift vs code.
 - **Session end:** update `tasks.md` (items, release steps, `Status:`), append
