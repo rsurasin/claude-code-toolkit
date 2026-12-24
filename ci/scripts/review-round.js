@@ -41,6 +41,7 @@ const { cleanText } = require('./untrusted');
 
 const REPORT_TEXT = ['what', 'failure', 'impact', 'consequence', 'blast_radius', 'trigger', 'fix', 'disputed', 'call_reason'];
 const GAP_LIMIT = 500;
+const RAN_LIMIT = 300;
 // The `check` job's result (`needs.check.result`), as the rubric names it.
 const CHECK_RESULTS = { success: 'PASS', failure: 'FAIL', cancelled: 'NOT RUN', skipped: 'NOT RUN' };
 const FAILURES = ['guard-failed', 'review-failed'];
@@ -66,6 +67,8 @@ const INPUT = {
   bot_login: [isName, "the review App's login"],
   public_repo: [isBool, "true or false (the repo's visibility)"],
   docs_only: [isBool, "true or false (ship-context.js diff-info's gate_scope is docs-only)"],
+  only_workflows: [isBool, 'true or false (the diff changes workflow files and otherwise only docs)'],
+  changed_since: [(v) => isObject(v) && Object.values(v).every((p) => p === null || listOf(isName)(p)), "the paths changed since each earlier round's commit, { SHA: [paths], or null when git no longer has it }"],
   check_result: [(v) => isText(v) && Object.hasOwn(CHECK_RESULTS, v), `the check job's result: ${Object.keys(CHECK_RESULTS).join(', ')}`],
   review_md: [isText, "REVIEW.md from the base branch ('' when it has none)"],
   codeowners: [isText, "CODEOWNERS from the base branch ('' when it has none)"],
@@ -118,10 +121,27 @@ function failedRound(input, status, reasons, details = []) {
   return { stale: false, status, round: null, fix_rounds: null, risk: null, one_way_door: null, comment, inline: [], resolve_threads: [], errors: details };
 }
 
-/** Runtime verification as the author reports it. N/A is only for a docs-only diff. */
-function runtimeOf(author, docsOnly) {
-  const said = author.runtime_verification;
-  return said === 'PASS' || (said === 'N/A' && docsOnly) ? said : 'NOT RUN';
+/**
+ * Runtime verification: `{ result, claims, why }`. A workflow change needs a
+ * code owner's `/verified`, since it runs for real only once the PR is
+ * open; any other change of behavior needs the author's PASS, with what ran.
+ * Both are claims, so the summary shows who made them.
+ */
+function runtimeOf({ author, docsOnly, onlyWorkflows, workflowsChanged, verified }) {
+  const claims = [];
+  const missing = [];
+  if (!docsOnly && !onlyWorkflows) {
+    const ran = cleanText(author.runtime_ran, RAN_LIMIT);
+    if (author.runtime_verification !== 'PASS') missing.push('the PR body records no passing run');
+    else if (!ran) missing.push("the PR body says PASS but not what ran");
+    else claims.push(`the author says: ${ran}`);
+  }
+  if (workflowsChanged) {
+    if (verified) claims.push(`@${verified.author} confirmed the workflow change: ${verified.ran}`);
+    else missing.push('a workflow changed, and no code owner has confirmed a real run with `/verified <what ran>`');
+  }
+  if (missing.length) return { result: 'NOT RUN', claims, why: missing.join('; ') };
+  return { result: claims.length ? 'PASS' : 'N/A', claims, why: '' };
 }
 
 function runRound(input, { repoRoot } = {}) {
@@ -165,6 +185,10 @@ function runRound(input, { repoRoot } = {}) {
   const snapshot = round === 1 ? pub.snapshotScope({ body: input.pr_body, issue }) : null;
   const scope = round === 1 ? null : pub.scopeChanges(rounds[0].scope, input.pr_body, issue);
   const author = pub.readAuthorData(input.pr_body);
+  // Only a code owner takes a one-way door back, not an edit to the PR body.
+  if (author.data.one_way_door !== true && rounds.some((r) => (r.door || []).includes('author'))) {
+    author.data = { ...author.data, one_way_door: true, one_way_reason: 'claimed in an earlier round, and no longer in the PR body' };
+  }
   // A file moved out of a one-way-door path changed that path too.
   const changedPaths = [...new Set(input.changed_files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))];
 
@@ -179,11 +203,17 @@ function runRound(input, { repoRoot } = {}) {
   const door = { changedPaths, reviewMd: input.review_md, reviewer, author: author.data };
   const { accepts: accepted, twoWay, ignored } = risk.bindOverrides(overrides, rounds, { findings, doorKeys: risk.oneWayDoor(door).keys });
   const oneWay = risk.oneWayDoor({ ...door, twoWay });
+  const workflowsChanged = changedPaths.some(risk.isWorkflowPath);
+  const confirmed = risk.bindVerified(overrides.verified, rounds, { headSha: input.head_sha, changedSince: input.changed_since, workflowsChanged });
+  const runtime = runtimeOf({
+    author: author.data, docsOnly: input.docs_only, onlyWorkflows: input.only_workflows, workflowsChanged, verified: confirmed.verified,
+  });
   const graded = risk.computeRisk({
     findings,
     accepted: accepted.keys(),
     tests: CHECK_RESULTS[input.check_result],
-    runtime: runtimeOf(author.data, input.docs_only),
+    runtime: runtime.result,
+    runtimeWhy: runtime.why,
     behaviorChanged: !input.docs_only,
     oneWay,
   });
@@ -191,10 +221,10 @@ function runRound(input, { repoRoot } = {}) {
   const mustSee = [...graded.gaps, ...(author.error ? [author.error] : [])];
   const threads = Object.assign({}, ...rounds.map((r) => r.threads), input.new_threads);
   const needs = pub.needsHumanReview({
-    findings, accepted, oneWay, gaps: mustSee, changedPaths, scope, ignored: [...overrides.ignored, ...ignored, ...markers], fixRounds, publicRepo,
+    findings, accepted, oneWay, gaps: mustSee, changedPaths, scope, ignored: [...overrides.ignored, ...ignored, ...confirmed.ignored, ...markers], fixRounds, publicRepo,
   });
   const summary = pub.renderSummary({
-    round, headSha: input.head_sha, status, risk: graded, oneWay, findings, needs, accepted, publicRepo, threads, scope: snapshot,
+    round, headSha: input.head_sha, status, risk: graded, oneWay, findings, needs, accepted, publicRepo, threads, scope: snapshot, runtime,
     gaps: [...mustSee, ...reviewerGaps],
   });
   return {

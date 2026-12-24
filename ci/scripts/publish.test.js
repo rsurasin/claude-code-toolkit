@@ -199,7 +199,7 @@ test('scope: the PR body is append-only, with dated entries under "## Scope chan
 
 test('readAuthorData reads the PR renderer\'s hidden data, and says when it can\'t', () => {
   const marker = (text) => `text\n<!-- ${pub.PR_BODY_MARKER} ${Buffer.from(text).toString('base64')} -->`;
-  const data = { one_way_door: true, runtime_verification: 'PASS' };
+  const data = { one_way_door: true, runtime_verification: 'PASS', runtime_ran: 'x' };
   assert.deepStrictEqual(pub.readAuthorData(marker(JSON.stringify(data))), { data, error: null });
   assert.deepStrictEqual(pub.readAuthorData('nothing'), { data: {}, error: null });
   assert.deepStrictEqual(pub.readAuthorData(`documents the ${pub.PR_BODY_MARKER} marker`), { data: {}, error: null });
@@ -208,6 +208,7 @@ test('readAuthorData reads the PR renderer\'s hidden data, and says when it can\
     [marker('[1]'), /not an object/],
     [marker('{bad'), /not valid JSON/],
     [marker('{"one_way_door":"yes"}'), /"one_way_door" is not true or false/],
+    [marker('{"runtime_ran":["x"]}'), /"runtime_ran" is not text/],
     [`<!-- ${pub.PR_BODY_MARKER} !!! -->`, /the marker is malformed/],
   ]) {
     const got = pub.readAuthorData(body);
@@ -447,6 +448,7 @@ function summaryInput(over = {}) {
     publicRepo: true,
     threads: { F1: 'PRRT_1' },
     scope: null,
+    runtime: { result: 'PASS', claims: ['the author says: the replay'] },
     ...over,
   };
 }

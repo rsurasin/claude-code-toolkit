@@ -193,8 +193,18 @@ function reusedIds(rounds, findings) {
   return findings.filter((f) => f.status !== 'resolved' && last.get(f.id) === 'resolved').map((f) => f.id);
 }
 
+/**
+ * The PR body as scope: without the hidden data, which the author's agent
+ * updates after each run of the verify skill, and with the line breaks
+ * GitHub's web editor changes put back.
+ */
+function scopeText(body) {
+  return body.replace(/\r\n/g, '\n').replace(new RegExp(`\\n*<!-- ${PR_BODY_MARKER} [^>]*-->`, 'g'), '').trimEnd();
+}
+
 /** Round 1's scope snapshot: hashes of the PR body and the linked issue (null when none is linked). */
-function snapshotScope({ body, issue }) {
+function snapshotScope({ body: raw, issue }) {
+  const body = scopeText(raw);
   return {
     body_sha256: sha256(body),
     body_length: body.length,
@@ -209,7 +219,8 @@ function snapshotScope({ body, issue }) {
  * entries are scope and listed for the human; any other change is flagged.
  * When round 1 linked an issue, no issue now, or another one, is flagged.
  */
-function scopeChanges(snapshot, body, currentIssue) {
+function scopeChanges(snapshot, raw, currentIssue) {
+  const body = scopeText(raw);
   const prefix = body.slice(0, snapshot.body_length);
   const intact = sha256(prefix) === snapshot.body_sha256;
   const flags = [];
@@ -262,6 +273,7 @@ function readAuthorData(body) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return failed('it is not an object');
   if (data.one_way_door !== undefined && typeof data.one_way_door !== 'boolean') return failed('"one_way_door" is not true or false');
+  if (data.runtime_ran !== undefined && typeof data.runtime_ran !== 'string') return failed('"runtime_ran" is not text');
   return { data, error: null };
 }
 
@@ -522,7 +534,7 @@ function fitSection(section, budget) {
  * sections share the rest (SECTION_SHARES), so no list can push another out.
  * Every string is already clean (untrusted.js).
  */
-function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope }, limit = COMMENT_LIMIT) {
+function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope, runtime }, limit = COMMENT_LIMIT) {
   const state = encodeState(stateOf({ round, headSha, findings, threads, scope, status, risk, oneWay, publicRepo }));
   const line = (text) => ({ full: `- ${text}`, short: `- ${text}` });
   const item = (detail) => (f) => {
@@ -548,6 +560,7 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
   const head = [
     ...top,
     ...(risk.reasons.length ? [`**Why:** ${risk.reasons.join('; ')}`] : []),
+    `**Runtime verification:** ${runtime.result}${runtime.claims.length ? ` (${runtime.claims.join('; ')})` : ''}`,
     ...(oneWay.flagged ? [`**One-way door:** ${oneWay.one_way ? 'yes' : `overridden by @${oneWay.override.author}`}`] : []),
     '',
   ].join('\n');
