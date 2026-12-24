@@ -1,0 +1,13 @@
+# Context: coupons and shipping (GitHub #12)
+
+## Relevant Code
+
+- `cart.js`: `subtotal`
+
+## Decisions
+
+## Plan Changes
+
+## Session Log
+
+- 2026-12-20T10:00:00Z: the user accepted plan.md; status: in progress

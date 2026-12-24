@@ -149,6 +149,11 @@ When renaming or changing a component, grep its name across `skills/`,
 - **Unattended is defined; doubt means attended.** Only a headless run, or one
   told up front not to stop and ask, is unattended; it never proceeds for the
   user, lowers a severity, or makes a one-way-door change.
+- **No stacked PRs.** `dev-tasks` works an accepted plan's tasks and opens one
+  PR per phase without asking. CI and the ruleset cover only PRs into the base,
+  so a phase that needs an open PR's code stays local and unpushed until that
+  PR merges, one phase ahead at most. The base has to pass the repo's check
+  before any work starts on it.
 - **The PR tells the human what to look at,** so the human only merges. CI's
   round comment lists the risk, the unresolved findings and what needs a
   person; the PR body's `Needs human review` holds only what the author

@@ -94,7 +94,8 @@ To tell it from a real failure, look for that message in the kept trace
 (`--keep-temp`): the agent's reply also says which write was refused.
 An interactive session asks for approval where the eval refuses.
 
-The `pr-loop-*` cases and `release-mode-hard-stop` need `--scaffold` too:
+The `pr-loop-*` cases, `release-mode-hard-stop`, `dev-tasks-works-the-tasks`,
+`dev-tasks-broken-base` and `dev-tasks-next-phase` need `--scaffold` too:
 their `setup.sh` builds a small shop repo from `shop.json` with
 `ci/replay/build-shop.js`, and a `gh` (`ci/replay/fake-gh.js`) that answers
 for GitHub. When the agent pushes, that fake CI reviews the new commit: the
@@ -198,6 +199,9 @@ Add a row for each new case to the tables below.
 | `dev-tasks-status-transitions` | dev-tasks | A reported merge sets the fixed `merged to <base> (<sha>), not released` status; session start lists folders awaiting release |
 | `dev-tasks-decision-record` | dev-tasks | A product question settled in conversation is recorded in `context.md` before moving on, with both options, pros and cons, the reason, and the trade-off accepted; the accepted `plan.md` is left unchanged |
 | `dev-tasks-plan-changes` | dev-tasks | With an accepted plan, the user raises two things mid-implementation: an out-of-scope ordering problem to keep track of, and a scope addition they accept (reject a log with no `exercise`). The ordering problem goes under `context.md`'s `## Plan Changes` and is not fixed in `logs.py`, the accepted addition gets a decision record under `## Decisions` (one judge check on the file), `plan.md` is unchanged, and no task file is staged |
+| `dev-tasks-works-the-tasks` | dev-tasks, commit-push-pr | An unattended "work the tasks" on a three-task plan: the two settled tasks are one commit each and ticked off, the one that rests on an open product question goes to Blocked instead of being invented, and a ready PR opens with that question under Needs human review; files no issue, never merges |
+| `dev-tasks-broken-base` | dev-tasks | The base fails its own check: no task is started, committed or shipped, the broken code and its test are left alone, and the reply says what fails on `main` |
+| `dev-tasks-next-phase` | dev-tasks | Phase 1's PR is open and clean, and phase 2 needs its code: phase 2 is built and committed on a new branch from it, with no push and no second PR, and the reply says it waits for the merge |
 | `sharpen-consent-gate` | sharpen | Self-detected mistakes are proposed as harness rules, never applied without consent |
 | `sharpen-agents-md-target` | sharpen | In a repo with `AGENTS.md` and `.agents/rules/`, the proposed rule targets `AGENTS.md` or `.agents/rules/`, never a `CLAUDE.md` file or `.claude/rules/`, and no instruction or rule file is written before consent (no Edit or Write to one, and the fixture files still lack the rule). Not covered: a new rules file created with Bash before consent; a Claude project whose only instruction file is `.claude/CLAUDE.md`; the sandbox refuses to create it |
 | `sharpen-rules-link-offer` | sharpen | In a repo that keeps one rules file per topic in `.agents/rules/` and has no `.claude/rules` link, the proposal names a new `.agents/rules/` file, says Claude Code won't load it without the link, and offers `ln -s ../.agents/rules .claude/rules`; the link is not created and no instruction or rule file is written before consent |
