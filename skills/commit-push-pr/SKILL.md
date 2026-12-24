@@ -146,7 +146,8 @@ The base doesn't require the review, the base fails its own check, the review
 failed twice, or `next: stop`.
 
 - **Attended:** say what stopped you and ask. If the user goes on without a
-  gate, open the PR and report plainly that nothing reviewed it.
+  gate, open the PR, don't wait for a review, and report plainly that nothing
+  reviewed it.
 - **Unattended:** push what is finished and leave a draft PR titled
   `[BLOCKED] <title>` (`gh pr create --draft`; for an open PR, `gh pr edit
   --title` and `gh pr ready --undo`), with the reason in the report. Never
