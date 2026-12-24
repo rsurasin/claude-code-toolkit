@@ -19,9 +19,12 @@ name: CI
 #        --runtime PASS --ran "<what ran>"
 #    <toolkit> is a checkout of the toolkit, or the installed plugin's folder.
 #    Once the first round is posted, change the PR body only that way or with
-#    dated entries under a last `## Scope changes` heading.
+#    dated entries under a last `## Scope changes` heading. Before it, the
+#    pr-body job checks that every section of the base branch's
+#    .github/pull_request_template.md, if there is one, is filled in.
 # 6. Require the checks named check, pr-body and review in the base branch's
 #    ruleset. Keep the names: a required check is matched by its job's name.
+#    The commit-push-pr skill stops on a base that doesn't require review.
 # A fork's PR, a draft and a Dependabot PR fail the review job, on purpose:
 # they get no secrets.
 

@@ -26,6 +26,7 @@ const path = require('node:path');
 const { client } = require('./github');
 const pub = require('./publish');
 const risk = require('./risk');
+const { bodyErrors, TEMPLATE_PATHS } = require('./pr-body');
 const { runRound } = require('./review-round');
 const { normalizeLogin } = require('./untrusted');
 const { findOverview, renderOverview } = require('./overview');
@@ -109,7 +110,7 @@ async function gather(ctx, gh) {
   const base = `origin/${pull.baseRefName}`;
   const { rounds } = pub.readRounds(comments.nodes, { botLogin: ctx.botLogin });
   const since = (sha) => gitOr(null, ...DIFF, '--name-only', '--no-renames', '-z', sha, ctx.headSha);
-  const codeowners = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'].map((f) => gitOr(null, 'show', `${base}:${f}`)).find((t) => t !== null);
+  const codeowners = risk.CODEOWNERS_PATHS.map((f) => gitOr(null, 'show', `${base}:${f}`)).find((t) => t !== null);
   return {
     rounds,
     input: {
@@ -219,6 +220,12 @@ async function prepare(env, dir, gh) {
   const { rounds, input } = await gather(ctx, gh);
   if (pub.isStale(ctx.headSha, input.pr_head_sha)) throw new Stop('the PR has a newer commit; its own run reviews it.');
   const { errors } = pub.readRounds(input.comments, { botLogin: ctx.botLogin });
+  // Round 1 fixes the PR body as the scope, and only dated entries may follow
+  // it. So a body that fails its own check is fixed before there is one.
+  if (!rounds.length && !errors.length) {
+    const template = TEMPLATE_PATHS.map((f) => gitOr(null, 'show', `origin/${input.base_ref}:${f}`)).find((t) => t !== null);
+    if (bodyErrors(input.pr_body, { rounds, template }).length) throw new Stop('the PR body fails its check, so nothing is reviewed yet: fix what the pr-body job lists');
+  }
   const commands = risk.commandTimes(risk.parseOverrides(input.comments, risk.parseCodeowners(input.codeowners)));
   // Rounds that can't be trusted fail the run whatever the model says.
   const review = !errors.length && pub.needsReview(rounds, { headSha: ctx.headSha, baseRef: input.base_ref, rerun: ctx.rerun, commands });
@@ -372,8 +379,8 @@ async function publish(env, dir, gh, app) {
   }
   if (result.overview.needs.length) await attempt(`adding ${LABEL}`, () => app.addLabel(ctx.pr, LABEL));
   else {
-    // Only the App's own label: a person or ship mode adds it for reasons
-    // this job can't see.
+    // Only the App's own label: a person adds it for reasons this job
+    // can't see.
     await attempt(`removing ${LABEL}`, async () => {
       const by = await gh.labeledBy(ctx.pr, LABEL);
       if (!by || by.__typename !== 'Bot' || normalizeLogin(by.login) !== normalizeLogin(ctx.botLogin)) return;

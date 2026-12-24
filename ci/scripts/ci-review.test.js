@@ -64,6 +64,7 @@ async function harness(t) {
     }
     const at = url.replace('/repos/o/r', '');
     if (at.startsWith('/pulls/5/files')) return [{ filename: 'src/a.js', patch: '@@ -1 +1,2 @@\n one\n+two' }];
+    if (at.startsWith('/contents/.github/pull_request_template.md') && s.template) return { content: Buffer.from(s.template).toString('base64') };
     if (at === '/issues/7') return { title: 'Retries', body: null };
     if (at === '/pulls/5/comments') return s.inline.push({ id: 100 + s.inline.length, ...body }), s.inline[s.inline.length - 1];
     if (method === 'DELETE' && at.startsWith('/pulls/comments/')) return s.inline.splice(s.inline.findIndex((c) => c.id === Number(at.split('/').pop())), 1), [];
@@ -388,4 +389,37 @@ test('pr-body: only dated scope entries may follow round 1, and the hidden data 
   assert.match(why, /edited above the scope log/);
   s.comments[0].lastEditedAt = 'later';
   assert.match((await run())[1], /can't be compared with round 1/);
+});
+
+test("the PR template's sections are filled in before round 1, and no review starts until they are", async (t) => {
+  const s = await harness(t);
+  const template = '<!--\n## Not a section\n-->\n## Summary\n<!-- say what -->\n**Before:**\n\n## Testing\n1.\n';
+  s.git('switch', '-q', '-c', 'template');
+  s.template = template;
+  s.push({ '.github/pull_request_template.md': template }, 'docs: template');
+  s.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  const errors = (body, over) => prBody.bodyErrors(body, { rounds: [], template, ...over });
+  const filled = '## Summary\n**Before:** none\n\n## testing\n1. run it\n';
+  assert.deepStrictEqual(errors(filled), []);
+  assert.deepStrictEqual(errors('## Summary\n**Before:**\n<!-- say what -->\n'), ['"## Summary" is not filled in', 'the PR template\'s "## Testing" section is missing']);
+  // A heading in a fence or a comment is no section, and a fenced "<!--" hides nothing.
+  assert.strictEqual(errors('## Summary\nx\n```\n## Testing\nx\n```\n').length, 1);
+  assert.strictEqual(errors('## Summary\nx\n<!--\n## Testing\nx\n-->\n').length, 1);
+  assert.deepStrictEqual(errors('## Summary\n```\n<!-- open\n```\nand `<!--` too\n## Testing\nx\n'), []);
+  assert.deepStrictEqual(errors('anything', { template: null }), []);
+
+  s.pull.body = 'Refs #7';
+  const { code, out } = await s.step('prepare');
+  assert.deepStrictEqual([code, out.mode], [1, undefined]);
+  assert.match(s.logs.join('\n'), /the PR body fails its check, so nothing is reviewed yet/);
+  assert.strictEqual(await prBody.main(s.env), 1);
+  assert.deepStrictEqual(s.comments, []);
+
+  s.pull.body = filled;
+  assert.strictEqual((await s.review([])).code, 0);
+  // From round 1 on a missing section could no longer be added.
+  s.pull.body = `${filled}\n## Scope changes\n- 2026-12-24 also Y\n`;
+  s.template = `${template}\n## New\n`;
+  assert.strictEqual(await prBody.main(s.env), 0);
 });
