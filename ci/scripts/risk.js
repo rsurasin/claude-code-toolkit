@@ -18,6 +18,7 @@
  *   raise the level; runtime verification N/A never does either.
  */
 
+const crypto = require('node:crypto');
 const { normalizeLogin, loginOf, distrust, cleanText, codeSpan } = require('./untrusted');
 
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
@@ -157,14 +158,60 @@ function parseOverrides(comments, owners) {
   return { accepts, twoWay, ignored };
 }
 
+/** The last round posted before a comment, or null. */
+function roundBefore(rounds, at) {
+  return rounds.filter((r) => r.created_at < at).pop() || null;
+}
+
+/**
+ * Only the overrides that still fit what their author had seen. An
+ * `/accept` answers a finding the round before it listed as open, at the
+ * grade it had there; a `/two-way` answers the one-way-door sources that
+ * round listed. What a later round raised or added needs a new comment.
+ * `findings` are this round's, after first grades; `doorKeys` this round's
+ * oneWayDoor().keys. Returns `{ accepts, twoWay, ignored }`.
+ */
+function bindOverrides({ accepts, twoWay }, rounds, { findings, doorKeys }) {
+  const ignored = [];
+  const kept = new Map();
+  for (const [id, a] of accepts) {
+    const drop = (why) => ignored.push({ author: a.author, command: `/accept ${id}`, why });
+    const round = roundBefore(rounds, a.at);
+    const seen = round && round.findings.find((f) => f.id === id && f.status !== 'resolved');
+    const now = findings.find((f) => f.id === id);
+    if (!seen) drop(`no review round had listed ${id} as open when this was posted`);
+    else if (now && RANK[now.severity] > RANK[seen.severity]) drop(`${id} was ${seen.severity} when this was posted and is ${now.severity} now; accept it again if that's still right`);
+    else if (now && now.perf_regression && !seen.perf_regression) drop(`${id} was marked a serious performance regression after this was posted; accept it again if that's still right`);
+    else kept.set(id, a);
+  }
+  let door = twoWay;
+  if (twoWay) {
+    const round = roundBefore(rounds, twoWay.at);
+    const seen = new Set((round && round.door) || []);
+    const added = doorKeys.filter((k) => !seen.has(k)).map((k) => k.split(':')[0]);
+    if (added.length) {
+      door = null;
+      ignored.push({
+        author: twoWay.author,
+        command: '/two-way',
+        why: round ? `the one-way door changed after this was posted (${added.join(', ')}); post it again if that's still right` : 'no review round had shown the one-way door when this was posted',
+      });
+    }
+  }
+  return { accepts: kept, twoWay: door, ignored };
+}
+
 /**
  * The one-way-door call: one-way when any source says so (a REVIEW.md
  * path match, the reviewer's report, the author's data in the PR body); none
  * of them can say two-way. The report and the author's data name the call
- * alike: `one_way_door`, with `one_way_reason`. Only a code owner's `/two-way <reason>` overrides it, and it is recorded.
+ * alike: `one_way_door`, with `one_way_reason`. Only a code owner's
+ * `/two-way <reason>` overrides it, and it is recorded.
  * `changedPaths` and `reviewMd` have no default, so a failed lookup throws
  * instead of matching no path; a repo with no REVIEW.md passes `''`. Each
- * source's `detail` is a list of lines to show.
+ * source's `detail` is a list of lines to show. `keys` names the sources
+ * for bindOverrides(), with the matched paths as one hash, so the round's
+ * state can hold them however many there are.
  */
 function oneWayDoor({ changedPaths, reviewMd, reviewer, author, twoWay = null } = {}) {
   if (!Array.isArray(changedPaths)) throw new Error(`changedPaths must be a list of paths, got ${JSON.stringify(changedPaths)}`);
@@ -181,10 +228,12 @@ function oneWayDoor({ changedPaths, reviewMd, reviewer, author, twoWay = null } 
   const hits = matchOneWayPaths(changedPaths, parseOneWayPaths(reviewMd));
   if (hits.length) sources.push({ source: 'paths', detail: hits.map((h) => `${codeSpan(h.path)} matches ${codeSpan(h.pattern)}`) });
   const flagged = sources.length > 0;
+  const paths = crypto.createHash('sha256').update(JSON.stringify(hits.map((h) => h.path).sort())).digest('hex');
   return {
     one_way: flagged && !twoWay,
     flagged,
     sources,
+    keys: sources.map((s) => (s.source === 'paths' ? `paths:${paths}` : s.source)),
     override: flagged && twoWay ? twoWay : null,
   };
 }
@@ -267,6 +316,7 @@ module.exports = {
   globToRegExp,
   matchOneWayPaths,
   parseOverrides,
+  bindOverrides,
   oneWayDoor,
   computeRisk,
 };

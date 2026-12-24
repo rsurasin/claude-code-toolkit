@@ -141,7 +141,7 @@ test('applyFirstGrades: a grade never drops, introduced stays introduced, a left
   // Its serious-performance-regression call stays with it, so the risk can't drop.
   assert.strictEqual(byId.F1.perf_regression, true);
   assert.strictEqual(pub.applyFirstGrades(rounds, [finding({ severity: 'HIGH', perf_regression: false })])[0].perf_regression, true);
-  assert.strictEqual(pub.stateOf({ round: 3, headSha: HEAD, findings: now, status: 'blocked' }).findings.find((f) => f.id === 'F1').perf_regression, true);
+  assert.strictEqual(pub.stateOf({ round: 3, headSha: HEAD, findings: now, status: 'blocked', oneWay: { keys: [] } }).findings.find((f) => f.id === 'F1').perf_regression, true);
   // F2 was resolved in round 2: it doesn't come back.
   assert.strictEqual(byId.F2, undefined);
   assert.strictEqual(byId.F4.severity, 'LOW');
@@ -502,7 +502,7 @@ test('renderSummary stays under the comment limit by shortening, and the state s
   // Tighter limits shorten the sections, then fall to the minimal form; every
   // result fits and keeps the state. Below the state itself it throws.
   const modes = new Set();
-  for (let limit = 8500; limit <= 70000; limit += 250) {
+  for (let limit = 8750; limit <= 70000; limit += 250) {
     const r = pub.renderSummary(input, limit);
     assert.ok(r.text.length <= limit, `${r.mode} at ${limit}`);
     assert.strictEqual(pub.decodeState(r.text).findings.length, 60);

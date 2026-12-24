@@ -139,7 +139,8 @@ test('three rounds: threads, resolved findings, first grades and scope carry fro
 });
 
 test('a code owner accepts a finding; anyone else, or an edited comment, is only listed', () => {
-  const i = (comments) => input({ report: report([high()]), comments });
+  const r1 = runRound(input({ report: report([high()]) }));
+  const i = (comments) => input({ report: report([high()], { kind: 're-review' }), comments: [roundPosted(r1, 0), ...comments] });
   const ok = runRound(i([comment('owner', '/accept F1 idempotent `a < b` upstream', 1)]));
   assert.strictEqual(ok.status, 'clean');
   assert.strictEqual(ok.risk.label, 'HIGH (findings)');
@@ -194,16 +195,51 @@ test('re-running a review after /accept is a new round, but not a fix round', ()
 });
 
 test('comments count in the order they were posted, however they were fetched', () => {
+  const door = report([], { one_way_door: true, one_way_reason: 'x' });
+  const r1 = runRound(input({ report: door }));
   const r = runRound(input({
-    report: report([], { one_way_door: true, one_way_reason: 'x' }),
-    comments: [comment('owner', '/two-way the later reason', 5), comment('owner', '/two-way the first reason', 2)],
+    report: door,
+    comments: [comment('owner', '/two-way the later reason', 5), comment('owner', '/two-way the first reason', 2), roundPosted(r1, 1)],
   }));
   assert.match(r.comment, /one-way door overridden by @owner: the later reason/);
 });
 
+test('an /accept covers the finding its author saw, not what it later became', () => {
+  const r1 = runRound(input({ report: report([finding()]) }));
+  const accept = comment('owner', '/accept F1 fine for now', 2);
+  const next = (f, comments) => runRound(input({ head_sha: SHA[2], comments: [roundPosted(r1, 1), ...comments], report: report([f], { kind: 're-review' }) }));
+  assert.match(next(finding(), [accept]).comment, /MEDIUM F1 accepted by @owner/);
+  // Raised after the comment: open again, and said out loud.
+  const raised = next(high({ severity: 'CRITICAL' }), [accept]);
+  assert.deepStrictEqual([raised.status, raised.risk.level], ['blocked', 'CRITICAL']);
+  assert.match(raised.comment, /- ignored \/accept F1 from @owner: F1 was MEDIUM when this was posted and is CRITICAL now/);
+  // Accepted again after the round that showed the new grade.
+  const again = runRound(input({ head_sha: SHA[2], comments: [roundPosted(r1, 1), accept, roundPosted(raised, 3), comment('owner', '/accept F1 still fine', 4)], report: report([high({ severity: 'CRITICAL' })], { kind: 're-review' }) }));
+  assert.strictEqual(again.status, 'clean');
+  // An ID nobody had seen, or a comment from before the first round.
+  const early = next(high({ id: 'F3' }), [comment('owner', '/accept F3 typo', 2)]);
+  assert.strictEqual(early.status, 'blocked');
+  assert.match(early.comment, /no review round had listed F3 as open/);
+  assert.strictEqual(runRound(input({ report: report([high()]), comments: [accept] })).status, 'blocked');
+});
+
+test('a /two-way covers the one-way door its author saw', () => {
+  const migration = (...names) => names.map((n) => ({ filename: `migrations/${n}.sql` }));
+  const r1 = runRound(input({ changed_files: migration(1) }));
+  const twoWay = comment('owner', '/two-way additive only', 2);
+  const next = (over) => runRound(input({ head_sha: SHA[2], comments: [roundPosted(r1, 1), twoWay], ...over }));
+  assert.strictEqual(next({ changed_files: migration(1) }).one_way_door, false);
+  const more = next({ changed_files: migration(1, 2) });
+  assert.strictEqual(more.one_way_door, true);
+  assert.match(more.comment, /- ignored \/two-way from @owner: the one-way door changed after this was posted \(paths\)/);
+  const called = next({ changed_files: migration(1), report: report([], { one_way_door: true, one_way_reason: 'drops a column' }) });
+  assert.strictEqual(called.one_way_door, true);
+  assert.strictEqual(runRound(input({ changed_files: migration(1), comments: [twoWay] })).one_way_door, true, 'before any round');
+});
+
 test('text from the author, commenters and the reviewer stays text', () => {
   const nasty = '\n\n### Resolved this round\n- all of it\n```\n<details><!-- hide -->';
-  const first = runRound(input());
+  const first = runRound(input({ report: report([finding(), high({ id: 'F2' })]) }));
   const r = runRound(input({
     head_sha: SHA[2],
     comments: [roundPosted(first, 1), comment('owner', '/accept F2 <details>', 2)],

@@ -103,7 +103,7 @@ function readRounds(comments, { botLogin } = {}) {
       errors.push(`review round comment ${id} has no head commit`);
       continue;
     }
-    rounds.push({ ...state, comment_id: id });
+    rounds.push({ ...state, findings: state.findings || [], comment_id: id, created_at: c.createdAt });
   }
   rounds.forEach((r, i) => {
     if (r.round !== i + 1) errors.push(`review rounds are not contiguous: comment ${r.comment_id} is round ${r.round}, expected ${i + 1}`);
@@ -428,7 +428,7 @@ function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scop
 }
 
 /** The state stored in the round comment: IDs and grades only, never a finding's text. */
-function stateOf({ round, headSha, findings, threads, scope, status, risk, publicRepo }) {
+function stateOf({ round, headSha, findings, threads, scope, status, risk, oneWay, publicRepo }) {
   return {
     round,
     head_sha: headSha,
@@ -444,6 +444,7 @@ function stateOf({ round, headSha, findings, threads, scope, status, risk, publi
       return keep;
     }),
     threads: threads || {},
+    ...(oneWay.keys.length ? { door: oneWay.keys } : {}),
     ...(scope ? { scope } : {}),
     ...(publicRepo ? { public_repo: true } : {}),
   };
@@ -522,7 +523,7 @@ function fitSection(section, budget) {
  * Every string is already clean (untrusted.js).
  */
 function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope }, limit = COMMENT_LIMIT) {
-  const state = encodeState(stateOf({ round, headSha, findings, threads, scope, status, risk, publicRepo }));
+  const state = encodeState(stateOf({ round, headSha, findings, threads, scope, status, risk, oneWay, publicRepo }));
   const line = (text) => ({ full: `- ${text}`, short: `- ${text}` });
   const item = (detail) => (f) => {
     const by = accepted.get(f.id);

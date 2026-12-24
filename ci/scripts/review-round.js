@@ -21,7 +21,10 @@
  *
  * It runs twice a round, since a thread's ID exists only after its inline
  * comment is posted: once with `new_threads: {}` to learn which inline
- * comments to post, then with the threads they opened, for the summary.
+ * comments to post, then with the threads they opened, for the summary. The
+ * second run takes the first's input, `pr_head_sha` included: reading it
+ * again could make the run stale after its threads are open, and the next
+ * round would open them a second time.
  *
  * Exit codes: 0 when the status is `clean`, 1 for any other status and for a
  * stale run, 2 when the input is wrong (nothing is written then). A
@@ -158,7 +161,7 @@ function runRound(input, { repoRoot } = {}) {
   // Worst first, so a section that runs out of room drops the least.
   const findings = pub.applyFirstGrades(rounds, reported).sort((a, b) => risk.RANK[b.severity] - risk.RANK[a.severity]);
 
-  const { accepts: accepted, twoWay, ignored } = risk.parseOverrides(comments, risk.parseCodeowners(input.codeowners));
+  const overrides = risk.parseOverrides(comments, risk.parseCodeowners(input.codeowners));
   const snapshot = round === 1 ? pub.snapshotScope({ body: input.pr_body, issue }) : null;
   const scope = round === 1 ? null : pub.scopeChanges(rounds[0].scope, input.pr_body, issue);
   const author = pub.readAuthorData(input.pr_body);
@@ -173,7 +176,9 @@ function runRound(input, { repoRoot } = {}) {
     ? [`${report.gaps.length} noted by the reviewer, withheld with a security finding`]
     : report.gaps.map((g) => cleanText(g, GAP_LIMIT));
 
-  const oneWay = risk.oneWayDoor({ changedPaths, reviewMd: input.review_md, reviewer, author: author.data, twoWay });
+  const door = { changedPaths, reviewMd: input.review_md, reviewer, author: author.data };
+  const { accepts: accepted, twoWay, ignored } = risk.bindOverrides(overrides, rounds, { findings, doorKeys: risk.oneWayDoor(door).keys });
+  const oneWay = risk.oneWayDoor({ ...door, twoWay });
   const graded = risk.computeRisk({
     findings,
     accepted: accepted.keys(),
@@ -186,7 +191,7 @@ function runRound(input, { repoRoot } = {}) {
   const mustSee = [...graded.gaps, ...(author.error ? [author.error] : [])];
   const threads = Object.assign({}, ...rounds.map((r) => r.threads), input.new_threads);
   const needs = pub.needsHumanReview({
-    findings, accepted, oneWay, gaps: mustSee, changedPaths, scope, ignored: [...ignored, ...markers], fixRounds, publicRepo,
+    findings, accepted, oneWay, gaps: mustSee, changedPaths, scope, ignored: [...overrides.ignored, ...ignored, ...markers], fixRounds, publicRepo,
   });
   const summary = pub.renderSummary({
     round, headSha: input.head_sha, status, risk: graded, oneWay, findings, needs, accepted, publicRepo, threads, scope: snapshot,
