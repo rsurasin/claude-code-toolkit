@@ -213,7 +213,7 @@ test('parseCodeowners collects user logins from every rule', () => {
 
 test('parseOverrides: code owners only, reasons required, the latest /two-way wins', () => {
   const owners = new Set(['owner']);
-  const by = (login, body, minute, over = {}) => ({ author: { __typename: 'User', login }, body, createdAt: `2026-12-19T10:0${minute}:00Z`, lastEditedAt: null, ...over });
+  const by = (login, body, minute, over = {}) => ({ id: `IC_${minute}`, author: { __typename: 'User', login }, body, createdAt: `2026-12-19T10:0${minute}:00Z`, lastEditedAt: null, ...over });
   const comments = [
     by('Owner', 'Looks fine.\n/accept F2 the retry is idempotent upstream', 0),
     by('teammate', '/accept F3 I think it is fine', 1),
@@ -229,8 +229,8 @@ test('parseOverrides: code owners only, reasons required, the latest /two-way wi
   ];
   const o = risk.parseOverrides(comments, owners);
   assert.deepStrictEqual([...o.accepts.keys()], ['F2']);
-  assert.deepStrictEqual(o.accepts.get('F2'), { id: 'F2', author: 'owner', reason: 'the retry is idempotent upstream', at: '2026-12-19T10:00:00Z' });
-  assert.deepStrictEqual(o.twoWay, { author: 'owner', reason: 'the migration is additive', at: '2026-12-19T10:06:00Z' });
+  assert.deepStrictEqual(o.accepts.get('F2'), { id: 'F2', author: 'owner', reason: 'the retry is idempotent upstream', at: '2026-12-19T10:00:00Z', comment: 'IC_0', said: '/accept F2 the retry is idempotent upstream' });
+  assert.deepStrictEqual(o.twoWay, { author: 'owner', reason: 'the migration is additive', at: '2026-12-19T10:06:00Z', comment: 'IC_6', said: '/two-way the migration is additive' });
   assert.deepStrictEqual(
     o.ignored.map((i) => `${i.author} ${i.command}: ${i.why}`),
     [

@@ -141,7 +141,7 @@ test('applyFirstGrades: a grade never drops, introduced stays introduced, a left
   // Its serious-performance-regression call stays with it, so the risk can't drop.
   assert.strictEqual(byId.F1.perf_regression, true);
   assert.strictEqual(pub.applyFirstGrades(rounds, [finding({ severity: 'HIGH', perf_regression: false })])[0].perf_regression, true);
-  assert.strictEqual(pub.stateOf({ round: 3, headSha: HEAD, findings: now, status: 'blocked', oneWay: { keys: [] } }).findings.find((f) => f.id === 'F1').perf_regression, true);
+  assert.strictEqual(pub.stateOf({ round: 3, headSha: HEAD, findings: now, accepted: new Map(), status: 'blocked', oneWay: { keys: [] } }).findings.find((f) => f.id === 'F1').perf_regression, true);
   // F2 was resolved in round 2: it doesn't come back.
   assert.strictEqual(byId.F2, undefined);
   assert.strictEqual(byId.F4.severity, 'LOW');
