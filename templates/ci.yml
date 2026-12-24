@@ -12,7 +12,14 @@ name: CI
 # 4. Add REVIEW.md (the repo's review rules, with a `## One-way-door paths`
 #    list) and .github/CODEOWNERS (whose /accept, /two-way and /verified
 #    comments count).
-# 5. Require the checks named check, pr-body and review in the base branch's
+# 5. After running the repo's verify skill or tests of the running app, record
+#    it in the PR body, or a PR that changes behavior reads HIGH (unverified):
+#      node <toolkit>/ci/scripts/pr-data.js --body-file <body.md> \
+#        --runtime PASS --ran "<what ran>"
+#    <toolkit> is a checkout of the toolkit, or the installed plugin's folder.
+#    Once the first round is posted, change the PR body only that way or with
+#    dated entries under a last `## Scope changes` heading.
+# 6. Require the checks named check, pr-body and review in the base branch's
 #    ruleset. Keep the names: a required check is matched by its job's name.
 # A fork's PR, a draft and a Dependabot PR fail the review job, on purpose:
 # they get no secrets.

@@ -186,7 +186,10 @@ Evidence, Checks, Risk, Needs human review, and Unresolved findings. Fill
 each section from what actually ran, and pass the body to
 `gh pr create --body-file`. Exception for now: `render-pr-body.js` still renders
 an older set of sections, so a PR opened through `pr-description` keeps that
-layout; add its decisions and evidence to the prose. Security details depend
+layout; add its decisions and evidence to the prose. Once CI's review has
+posted its first round, never replace an open PR's body, whatever a skill
+says: the `pr-body` job fails on any edit but dated entries under
+`## Scope changes` and `ci/scripts/pr-data.js`'s hidden data. Security details depend
 on the repo's visibility: withheld on a public repo; on a private one, given
 in full except for existing findings, which are withheld everywhere.
 

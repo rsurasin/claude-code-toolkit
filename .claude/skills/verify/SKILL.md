@@ -21,7 +21,8 @@ row that matches needs its proof:
 | `ci/reviewer.md` | the `ci-reviewer-*` eval cases |
 | `.github/workflows/`, `ci/**/action.yml` | a real run, which exists only once the PR is open: step 3 |
 | `evals/` | the changed cases themselves |
-| only docs, the PR template or this skill | none: `N/A`, record nothing |
+| only `README.md` or another plain `.md` file | none: record nothing, and the review calls it N/A |
+| `AGENTS.md`, `REVIEW.md`, `docs/*.html`, the PR template, this skill | nothing covers these alone: `NOT RUN`, unless you exercised the change and can say how. Beside other changes they don't lower the result |
 
 If a changed behavior has no case, the result is `NOT RUN`, naming what
 nothing covers. Say so rather than running something nearby; adding the
