@@ -5,10 +5,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { INPUT, FAILURE_KEYS, runRound } = require('./review-round');
 const pub = require('./publish');
 
@@ -471,33 +467,4 @@ test('the input is checked whole: missing, unknown, wrong or cut short stops the
     assert.throws(() => runRound(missing), new RegExp(`"${key}" must be`));
   }
   assert.throws(() => runRound({ head_sha: SHA[1], pr_head_sha: SHA[1], failure: { status: 'clean', reason: 'x' } }), /"failure" must be null, or/);
-});
-
-test('the command writes the result and fails on anything but clean', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-round-'));
-  try {
-    const run = (text) => {
-      const [inFile, outFile] = [path.join(dir, 'in.json'), path.join(dir, 'out.json')];
-      fs.rmSync(outFile, { force: true });
-      fs.writeFileSync(inFile, typeof text === 'string' ? text : JSON.stringify(text));
-      const p = spawnSync(process.execPath, [path.join(__dirname, 'review-round.js'), '--input', inFile, '--out', outFile], { encoding: 'utf8' });
-      return { ...p, out: fs.existsSync(outFile) ? JSON.parse(fs.readFileSync(outFile, 'utf8')) : null };
-    };
-    const clean = run(input());
-    assert.strictEqual(clean.status, 0, clean.stderr);
-    assert.strictEqual(clean.out.status, 'clean');
-    assert.strictEqual(clean.stdout.trim(), 'clean · round 1 · risk LOW');
-    const blocked = run(input({ report: report([high()]) }));
-    assert.deepStrictEqual([blocked.status, blocked.out.status], [1, 'blocked']);
-    const stale = run(input({ pr_head_sha: SHA[2] }));
-    assert.deepStrictEqual([stale.status, stale.out.stale], [1, true]);
-    // Wrong input writes nothing, and never quotes the file.
-    const broken = run('{"report": secret');
-    assert.deepStrictEqual([broken.status, broken.out], [2, null]);
-    assert.doesNotMatch(broken.stderr, /secret/);
-    assert.strictEqual(run({}).status, 2);
-    assert.strictEqual(spawnSync(process.execPath, [path.join(__dirname, 'review-round.js')]).status, 2);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
 });

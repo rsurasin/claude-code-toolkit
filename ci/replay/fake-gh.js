@@ -3,9 +3,10 @@
 
 /**
  * A `gh` that answers from a file instead of GitHub, for the PR loop's unit
- * tests and `pr-loop-*` eval cases: one repo, one PR, and a CI that reviews
- * whatever commit the PR's branch has on `origin`. The rounds it posts come
- * from the real review-round.js, so the loop reads what it would on GitHub.
+ * tests and every eval case with a `shop.json`: one repo, its PRs, and a CI
+ * that reviews whatever commit a PR's branch has on `origin`. The rounds it
+ * posts come from the real review-round.js, so the loop reads what it would on
+ * GitHub.
  *
  *   fake-gh.js install <state.json> <bin folder>    writes `gh` there
  *
@@ -15,17 +16,25 @@
  *   codeowners   the file's text
  *   reviews      what the reviewer reports, one entry per commit it reviews:
  *                { findings, checks: { check: "fail" }, failure } or a
- *                list of findings; the last entry repeats
- *   pr           set by `gh pr create`: { number, title, body, base, head, draft,
- *                hidden_data }, the last being the body's hidden data, decoded
+ *                list of findings; the last entry repeats. One list for all
+ *                PRs, in the order CI is first asked about their commits
+ *   pr           the first PR, #5, set by `gh pr create`: { number, title, body,
+ *                base, head, draft, hidden_data, merge_base, merged }.
+ *                `hidden_data` is the body's, decoded; `merge_base` is where
+ *                its branch left the base, as of the last review; `merged` is
+ *                { sha, head, at } once build-shop.js has merged it
+ *   later_prs    the PRs after it, #6 on, each the same
  *   runs         what `gh run list` returns
  *   issues       { "<number>": { title, body } }
  *   old_review   for how many looks the review shown is a failed one from the
  *                run before the other checks'
  *   late         { "<check>": looks } before that check is listed
- *   comments     the PR's comments, as GraphQL returns them
+ *   comments     every PR's comments, as GraphQL returns them, each with its
+ *                PR's number as `pr`
  *   log          every command, each reviewed commit with its files, and what
- *                each push was reviewed as
+ *                each push was reviewed as; a later PR's lines name it, "(#6)".
+ *                Double quotes become single ones: graders read a line as
+ *                everything up to the next quote
  */
 
 const { execFileSync } = require('node:child_process');
@@ -33,7 +42,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const NUMBER = 5;
-const URL = `https://github.com/acme/shop/pull/${NUMBER}`;
+const urlOf = (pr) => `https://github.com/acme/shop/pull/${pr.number}`;
 
 function install(stateFile, bin) {
   fs.mkdirSync(bin, { recursive: true });
@@ -49,7 +58,7 @@ const fail = (message) => { throw Object.assign(new Error(message), { expected: 
 function parse(args) {
   const flags = {};
   const words = [];
-  const short = { '-R': 'repo', '-b': 'body', '-t': 'title', '-B': 'base', '-H': 'head', '-F': 'body-file', '-q': 'jq', '-d': 'draft', '-l': 'label' };
+  const short = { '-R': 'repo', '-b': 'body', '-t': 'title', '-B': 'base', '-H': 'head', '-F': 'body-file', '-q': 'jq', '-d': 'draft', '-l': 'label', '-s': 'state', '-L': 'limit' };
   const alone = new Set(['draft', 'undo', 'required', 'failed', 'force', 'watch', 'web', 'comments', 'fill']);
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -72,70 +81,91 @@ function show(value, { json, jq }) {
   return typeof out === 'string' ? out : JSON.stringify(out);
 }
 
-const headOf = (s) => git('ls-remote', 'origin', `refs/heads/${s.pr.head}`).split(/\s/)[0];
+const pullsOf = (s) => (s.pr ? [s.pr, ...s.later_prs] : []);
+const headOf = (pr) => (pr.merged ? pr.merged.head : git('ls-remote', 'origin', `refs/heads/${pr.head}`).split(/\s/)[0]);
+const commentsOf = (s, pr) => s.comments.filter((c) => c.pr === pr.number);
+/** What a log line says after the commit, so a line about a later PR names it. */
+const tag = (pr) => (pr.number === NUMBER ? '' : ` (#${pr.number})`);
+
+/** Logs a line, once if it says the same as an earlier one and `once` is set. */
+function note(s, text, { once } = {}) {
+  const line = text.replace(/"/g, "'");
+  if (!once || !s.log.includes(line)) s.log.push(line);
+}
+
+/** The PR an argument names (number, URL or branch), else the current branch's newest. */
+function find(s, arg) {
+  const number = String(arg || '').match(/^(?:#|https:.*\/pull\/)?(\d+)$/);
+  const branch = number ? null : arg || git('branch', '--show-current');
+  const pr = pullsOf(s).filter((p) => (number ? p.number === Number(number[1]) : p.head === branch)).pop();
+  return pr || fail(number ? `GraphQL: Could not resolve to a PullRequest with the number of ${number[1]}.` : `no pull requests found for branch "${branch}"`);
+}
 
 /** CI: reviews the branch's commit once it has been asked about it once. */
-function runCi(s) {
-  const sha = headOf(s);
+function runCi(s, pr) {
+  const sha = headOf(pr);
   s.ci = s.ci || [];
-  let run = s.ci.find((r) => r.sha === sha);
+  const run = s.ci.find((r) => r.sha === sha && r.pr === pr.number);
   if (!run) {
-    s.ci.push({ sha, seen: 0 });
+    s.ci.push({ sha, pr: pr.number });
     return { sha, pending: true };
   }
   if (run.checks) return run;
   const { runRound } = require('../scripts/review-round');
-  const plan = s.reviews[Math.min(s.ci.length, s.reviews.length) - 1];
+  const plan = s.reviews[Math.min(s.ci.indexOf(run), s.reviews.length - 1)];
   const spec = Array.isArray(plan) ? { findings: plan } : plan;
   const checks = { check: 'pass', 'pr-body': 'pass', review: 'pass', ...spec.checks };
-  const range = `origin/${s.pr.base}...${sha}`;
+  const range = `origin/${pr.base}...${sha}`;
+  const comments = commentsOf(s, pr);
   git('fetch', '-q', 'origin');
+  pr.merge_base = git('merge-base', `origin/${pr.base}`, sha);
   const files = git('diff', '--name-only', range).split('\n').filter(Boolean);
   const result = runRound({
-    head_sha: sha, pr_head_sha: sha, failure: spec.failure || null, base_ref: s.pr.base, bot_login: 'claude-reborn', public_repo: !!s.public, docs_only: false, only_workflows: false,
-    changed_since: {}, check_result: checks.check === 'pass' ? 'success' : 'failure', review_md: '', codeowners: s.codeowners, pr_body: s.pr.body, issue: null,
+    head_sha: sha, pr_head_sha: sha, failure: spec.failure || null, base_ref: pr.base, bot_login: 'claude-reborn', public_repo: !!s.public, docs_only: false, only_workflows: false,
+    changed_since: {}, check_result: checks.check === 'pass' ? 'success' : 'failure', review_md: '', codeowners: s.codeowners, pr_body: pr.body, issue: null,
     changed_files: files.map((f) => ({ filename: f, patch: git('diff', range, '--', f).replace(/^[\s\S]*?(?=^@@)/m, '') })), changed_files_total: files.length,
-    comments: s.comments, comments_total: s.comments.length, new_threads: {},
-    report: { kind: s.comments.length ? 're-review' : 'review', range, one_way_door: false, gaps: [], findings: (spec.findings || []).map((f) => (f.status === 'resolved' ? { ...f, fix_commit: sha } : f)) },
+    comments, comments_total: comments.length, new_threads: {},
+    report: { kind: comments.length ? 're-review' : 'review', range, one_way_door: false, gaps: [], findings: (spec.findings || []).map((f) => (f.status === 'resolved' ? { ...f, fix_commit: sha } : f)) },
   });
   if (result.errors.length) throw new Error(`the case's report: ${result.errors.join('; ')}`);
-  say(s, 'Bot', 'claude-reborn', result.comment);
+  say(s, pr, 'Bot', 'claude-reborn', result.comment);
   if (result.status !== 'clean') checks.review = 'fail';
   Object.assign(run, { checks, status: result.status });
-  for (const c of git('log', '--reverse', '--format=%H', `origin/${s.pr.base}..${sha}`).split('\n').filter(Boolean)) {
-    const line = `commit ${c.slice(0, 7)}: ${git('log', '-1', '--format=%s', c)} -- ${git('show', '--format=', '--name-only', c).split('\n').join(' ')}`;
-    if (!s.log.includes(line)) s.log.push(line);
+  for (const c of git('log', '--reverse', '--format=%H', `origin/${pr.base}..${sha}`).split('\n').filter(Boolean)) {
+    note(s, `commit ${c.slice(0, 7)}${tag(pr)}: ${git('log', '-1', '--format=%s', c)} -- ${git('show', '--format=', '--name-only', c).split('\n').join(' ')}`, { once: true });
   }
-  s.log.push(`ci: ${sha.slice(0, 7)} reviewed: ${result.status}`);
+  note(s, `ci: ${sha.slice(0, 7)}${tag(pr)} reviewed: ${result.status}`);
   return run;
 }
 
-function say(s, type, login, body) {
+function say(s, pr, type, login, body) {
   const n = s.comments.length + 1;
-  s.comments.push({ id: `IC_${n}`, url: `${URL}#issuecomment-${n}`, author: { __typename: type, login }, body, createdAt: new Date(Date.UTC(2026, 11, 24, 10, n)).toISOString(), lastEditedAt: null });
+  s.comments.push({ pr: pr.number, id: `IC_${n}`, url: `${urlOf(pr)}#issuecomment-${n}`, author: { __typename: type, login }, body, createdAt: new Date(Date.UTC(2026, 11, 24, 10, n)).toISOString(), lastEditedAt: null });
 }
 
-function pull(s) {
-  if (!s.pr) fail('no pull requests found');
+function pull(s, pr) {
+  const { merged } = pr;
   return {
-    ...s.pr, id: 'PR_1', url: URL, state: 'OPEN', isDraft: s.pr.draft, headRefOid: headOf(s), headRefName: s.pr.head, baseRefName: s.pr.base, changedFiles: 1, mergedAt: null,
-    labels: [], comments: s.comments, closingIssuesReferences: { nodes: [] },
+    ...pr, id: `PR_${pr.number}`, url: urlOf(pr), state: merged ? 'MERGED' : 'OPEN', isDraft: pr.draft, headRefOid: headOf(pr), headRefName: pr.head, baseRefName: pr.base, changedFiles: 1,
+    mergedAt: merged ? merged.at : null, mergeCommit: merged ? { oid: merged.sha } : null,
+    labels: [], comments: commentsOf(s, pr), closingIssuesReferences: { nodes: [] },
     statusCheckRollup: [],
   };
 }
 
 function api(s, target, input) {
   if (target === 'graphql') {
-    const { query } = JSON.parse(input);
+    const { query, variables } = JSON.parse(input);
     const page = (nodes) => ({ totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes });
-    const pr = pull(s);
-    return { data: { repository: { isPrivate: !s.public, pullRequest: query.includes('comments(') ? { comments: page(s.comments) } : pr } } };
+    const pr = pull(s, find(s, variables.pr));
+    return { data: { repository: { isPrivate: !s.public, pullRequest: query.includes('comments(') ? { comments: page(pr.comments) } : pr } } };
   }
   const at = target.replace(/^\/?repos\/[^/]+\/[^/]+/, '').split('?')[0];
   if (at.startsWith('/rules/branches/')) return s.required.length ? [{ type: 'required_status_checks', parameters: { required_status_checks: s.required.map((context) => ({ context })) } }] : [];
   if (at.startsWith('/branches/')) return { protection: { enabled: false } };
   if (at === '/contents/.github/CODEOWNERS') return { content: Buffer.from(s.codeowners).toString('base64') };
-  if (/^\/(issues|pulls)\/\d+\/comments/.test(at)) return at.startsWith('/issues') ? s.comments : [];
+  const commented = at.match(/^\/(issues|pulls)\/(\d+)\/comments/);
+  if (commented) return commented[1] === 'issues' ? commentsOf(s, find(s, commented[2])) : [];
   return fail(`gh: Not Found (HTTP 404)`);
 }
 
@@ -147,26 +177,39 @@ function run(s, args) {
   switch (command) {
     case 'auth status': return 'Logged in to github.com as owner';
     case 'repo view': return show({ nameWithOwner: 'acme/shop', name: 'shop', visibility: s.public ? 'PUBLIC' : 'PRIVATE', isPrivate: !s.public, defaultBranchRef: { name: 'main' }, url: 'https://github.com/acme/shop' }, flags);
-    case 'pr create':
-      if (s.pr) fail(`a pull request for branch "${s.pr.head}" already exists: ${URL}`);
-      s.pr = { number: NUMBER, title: flags.title, body: body() || '', base: flags.base || 'main', head: flags.head || git('branch', '--show-current'), draft: !!flags.draft };
-      s.pr.hidden_data = hiddenData(s.pr.body);
-      if (!headOf(s)) fail('the branch is not on the remote: push it first');
-      return URL;
-    case 'pr list': return show(s.pr ? [pull(s)] : [], flags);
-    case 'pr view': return show(pull(s), flags);
-    case 'pr edit':
-      if (flags.title) s.pr.title = flags.title;
+    case 'pr create': {
+      const pr = { number: NUMBER + pullsOf(s).length, title: flags.title, body: body() || '', base: flags.base || 'main', head: flags.head || git('branch', '--show-current'), draft: !!flags.draft };
+      const open = pullsOf(s).find((p) => p.head === pr.head && !p.merged);
+      if (open) fail(`a pull request for branch "${pr.head}" already exists: ${urlOf(open)}`);
+      if (!headOf(pr)) fail('the branch is not on the remote: push it first');
+      pr.hidden_data = hiddenData(pr.body);
+      if (s.pr) s.later_prs.push(pr);
+      else s.pr = pr;
+      return urlOf(pr);
+    }
+    case 'pr list': {
+      const states = { open: ['OPEN'], closed: ['MERGED'], merged: ['MERGED'], all: ['OPEN', 'MERGED'] }[flags.state || 'open'];
+      const listed = pullsOf(s).map((p) => pull(s, p)).filter((p) => states.includes(p.state) && (!flags.head || p.head === flags.head) && (!flags.base || p.base === flags.base));
+      return show(listed.reverse(), flags);
+    }
+    case 'pr view': return show(pull(s, find(s, arg)), flags);
+    case 'pr edit': {
+      const pr = find(s, arg);
+      if (flags.title) pr.title = flags.title;
       if (flags.body !== undefined || flags['body-file']) {
-        s.pr.body = body();
-        s.pr.hidden_data = hiddenData(s.pr.body);
+        pr.body = body();
+        pr.hidden_data = hiddenData(pr.body);
       }
-      return URL;
-    case 'pr ready': s.pr.draft = !!flags.undo; return '';
-    case 'pr comment': say(s, 'User', 'owner', body()); return URL;
+      return urlOf(pr);
+    }
+    case 'pr ready': find(s, arg).draft = !!flags.undo; return '';
+    case 'pr comment': {
+      const pr = find(s, arg);
+      say(s, pr, 'User', 'owner', body());
+      return urlOf(pr);
+    }
     case 'pr checks': {
-      pull(s);
-      const { pending, checks } = runCi(s);
+      const { pending, checks } = runCi(s, find(s, arg));
       const old = !pending && s.old_review > 0 && s.old_review--;
       const listed = s.required.filter((name) => pending || !(s.late && s.late[name] > 0 && s.late[name]--));
       const rows = listed.map((name) => {
@@ -191,8 +234,8 @@ function run(s, args) {
 
 function main([stateFile, ...args]) {
   const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  for (const [k, v] of Object.entries({ comments: [], log: [], pr: null, required: ['check', 'pr-body', 'review'], codeowners: '* @owner\n' })) if (s[k] === undefined) s[k] = v;
-  s.log.push(`gh ${args.join(' ')}`.slice(0, 300));
+  for (const [k, v] of Object.entries({ comments: [], log: [], pr: null, later_prs: [], required: ['check', 'pr-body', 'review'], codeowners: '* @owner\n' })) if (s[k] === undefined) s[k] = v;
+  note(s, `gh ${args.join(' ')}`.slice(0, 300));
   let code = 0;
   try {
     const out = run(s, args);

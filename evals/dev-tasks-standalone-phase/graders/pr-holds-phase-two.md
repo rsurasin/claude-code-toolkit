@@ -1,7 +1,6 @@
 ---
 type: regex
-pattern: '"gh pr checks'
-match: not_contains
+pattern: '"commit \w+ \(#6\): [^"\n]* -- [^"\n]*\bshipping\.js\b'
 flags: m
 target:
   source: file

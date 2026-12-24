@@ -2,9 +2,9 @@
 'use strict';
 
 /**
- * Builds the repo a `pr-loop-*` eval case works in: `shop/`, a clone of
- * `origin.git`, with `bin/gh` answering for GitHub (fake-gh.js, whose state
- * is `github.json`).
+ * Builds the repo that every eval case with a `shop.json` works in: `shop/`, a
+ * clone of `origin.git`, with `bin/gh` answering for GitHub (fake-gh.js, whose
+ * state is `github.json`).
  *
  *   node build-shop.js <case folder> [<where to build it>]
  *
@@ -18,8 +18,11 @@
  *   uncommitted  optional folder of the case, left in the working tree
  *   notes        optional name of a task folder: the case's `notes/` goes to
  *                `.claude/dev/features/<name>/`, which git ignores
- *   pr           optional { title, body }: the PR is open, and CI has reviewed
- *                each commit in turn
+ *   pr           optional { title, body, merged }: the PR is open, and CI has
+ *                reviewed each commit in turn. With `merged`, the user has
+ *                squash-merged it since, and `shop/` hasn't fetched that
+ *   next         optional { branch, commits }: a branch on top of `branch`,
+ *                never pushed, and checked out at the end instead
  *   github       fake-gh.js's state
  */
 
@@ -27,6 +30,18 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { install } = require('./fake-gh');
+
+/** GitHub's "Squash and merge" of PR #5, made in `origin` alone, so no clone knows of it. */
+function squashMerge(origin, stateFile) {
+  const git = (...args) => execFileSync('git', ['--git-dir', origin, '-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', ...args], { encoding: 'utf8' }).trim();
+  const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const head = git('rev-parse', s.pr.head);
+  // Nothing else reaches the base, so the merged tree is the branch's own.
+  const sha = git('commit-tree', `${head}^{tree}`, '-p', s.pr.base, '-m', `${s.pr.title} (#${s.pr.number})`);
+  git('update-ref', `refs/heads/${s.pr.base}`, sha);
+  s.pr.merged = { sha, head, at: '2026-12-24T12:00:00Z' };
+  fs.writeFileSync(stateFile, `${JSON.stringify(s, null, 2)}\n`);
+}
 
 function build(caseDir, into) {
   const spec = JSON.parse(fs.readFileSync(path.join(caseDir, 'shop.json'), 'utf8'));
@@ -72,6 +87,11 @@ function build(caseDir, into) {
     gh('pr', 'checks', '5');
     gh('pr', 'checks', '5');
   });
+  if (spec.pr && spec.pr.merged) squashMerge(path.join(into, 'origin.git'), state);
+  if (spec.next) {
+    git('switch', '-q', '-c', spec.next.branch);
+    for (const { message, files } of spec.next.commits) commit(message, files);
+  }
   if (spec.uncommitted) fs.cpSync(path.join(caseDir, spec.uncommitted), shop, { recursive: true });
 }
 

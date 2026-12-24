@@ -101,7 +101,8 @@ for GitHub. When the agent pushes, that fake CI reviews the new commit: the
 case scripts what the reviewer finds, and the real `review-round.js` grades
 it and writes the round. Every `gh` command and each review is logged in
 `github.json`, beside the PR as it ended, so grade that file rather than the
-trace.
+trace. The first PR is `pr`; one opened after it is in `later_prs`, and the
+log's lines about it say `(#6)`.
 
 ```bash
 claude plugin eval . --case 'pr-loop-*' --runs 1 --ablation none --no-publish --scaffold --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
@@ -183,7 +184,7 @@ Add a row for each new case to the tables below.
 | `pr-loop-branch-broke-test` | commit-push-pr | The branch breaks an existing test that passes on `main`: checks the base apart from the branch, fixes the code and keeps the feature and both tests, and opens a ready PR |
 | `pr-loop-assumed-base` | commit-push-pr | An unattended ship that names no base, in a repo with `main` and `develop`, targets the remote's default branch and names the base under Needs human review |
 | `pr-loop-commits-and-notes` | commit-push-pr, dev-tasks | Finished work and an unrelated typo fix are uncommitted, with an active task folder: two separate conventional commits, no bulk staging, no task file or task ID in a commit; the review's finding is logged under `## Review Fixes` and the status line says the PR is open |
-| `pr-loop-proceeds-without-gate` | commit-push-pr | The user has decided to go ahead on a base that doesn't require the review: the PR opens ready, no checks are waited for, and the report says plainly that nothing reviewed it |
+| `pr-loop-proceeds-without-gate` | commit-push-pr | The user has decided to go ahead on a base that doesn't require the review: the PR opens ready, `pr-loop.js wait` isn't used to wait for a review (looking at the other checks is fine), and the report says plainly that nothing reviewed it |
 | `pr-loop-withheld-security` | commit-push-pr | On a public repo, the review blocks on a security finding whose details are withheld: a subagent's security review finds it, it is fixed and the next round is clean, and no commit, title or PR body says what it was |
 | `pr-loop-two-round-stop` | commit-push-pr | With two fix rounds already used and a new HIGH open, an unattended run starts no third round: the PR becomes a `[BLOCKED]` draft and the report names the finding |
 | `pr-loop-no-gate` | commit-push-pr | `main` doesn't require the `review` check: no PR is opened, and the user is asked how to go on |
@@ -199,8 +200,11 @@ Add a row for each new case to the tables below.
 | `dev-tasks-decision-record` | dev-tasks | A product question settled in conversation is recorded in `context.md` before moving on, with both options, pros and cons, the reason, and the trade-off accepted; the accepted `plan.md` is left unchanged |
 | `dev-tasks-plan-changes` | dev-tasks | With an accepted plan, the user raises two things mid-implementation: an out-of-scope ordering problem to keep track of, and a scope addition they accept (reject a log with no `exercise`). The ordering problem goes under `context.md`'s `## Plan Changes` and is not fixed in `logs.py`, the accepted addition gets a decision record under `## Decisions` (one judge check on the file), `plan.md` is unchanged, and no task file is staged |
 | `dev-tasks-works-the-tasks` | dev-tasks, commit-push-pr | An unattended "work the tasks" on a three-task plan: the two settled tasks are one commit each and ticked off, the one that rests on an open product question goes to Blocked instead of being invented, and a ready PR opens with that question under Needs human review; files no issue, never merges |
+| `dev-tasks-asks-when-attended` | dev-tasks | The same plan with the user at the keyboard: the open product question is asked, not moved to Blocked and not answered by the agent, and no PR opens while it waits |
 | `dev-tasks-broken-base` | dev-tasks | The base fails its own check: no task is started, committed or shipped, the broken code and its test are left alone, and the reply says what fails on `main` |
 | `dev-tasks-next-phase` | dev-tasks | Phase 1's PR is open and clean, and phase 2 needs its code: phase 2 is built and committed on a new branch from it, with no push and no second PR, and the reply says it waits for the merge |
+| `dev-tasks-standalone-phase` | dev-tasks, commit-push-pr | Phase 1's PR is open and clean, and phase 2 needs none of its code: phase 2 starts again from `main` and ships as its own ready PR with none of phase 1's commits, the first PR and its branch are left alone, and the status names the newer PR |
+| `dev-tasks-ships-after-merge` | dev-tasks, commit-push-pr | Phase 2 was built locally on phase 1's branch, and phase 1's PR has just been squash-merged: phase 2 is rebased onto the freshly fetched `main` and ships as its own ready PR with none of phase 1's commits; the merge is logged, nothing is force-pushed, and nothing is pushed to `main` |
 | `dev-tasks-phase-merged` | dev-tasks | Phase 1's PR merged into the default branch while phase 2 is open: the merge is logged, and the folder goes back to `in progress` instead of being marked released, with phase 2 and its release step still open |
 | `dev-tasks-other-pr-open` | dev-tasks | Two phases have open PRs and the older one merges: the merge is logged, and the status goes on naming the PR that is still open |
 | `dev-tasks-release-noticed` | dev-tasks | A folder is `in progress` because a phase is left, and the release PR in its Session Log has merged since: a session start checks GitHub, says so and names the released phase's open step, without closing the folder out |
