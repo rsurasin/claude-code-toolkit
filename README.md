@@ -509,7 +509,24 @@ This plugin is built on three principles observed across staff-level engineers:
 
 ---
 
+## Upgrading to v5
+
+- **CI's review is the only gate.** `/commit-push-pr` no longer runs
+  `/code-review`, `/security-review` or `code-reviewer` before a PR opens. It
+  waits for the `review` check and fixes what it found. Set that up first, with
+  [`templates/ci.yml`](templates/ci.yml): the skill stops on a base branch that
+  doesn't require the `review` check.
+- **Commit mode is gone.** "Commit this" follows your repo's own commit rules;
+  the skill is only for PRs and releases.
+- **The test command comes from `AGENTS.md`** (or `CLAUDE.md`), else the package
+  scripts. A `qa` skill isn't looked for any more.
+- **The PR body follows your PR template**, and carries no risk level or
+  findings. CI's comment on the PR does.
+
 ## Upgrading to v4
+
+What this section and the older ones say about ship mode describes those
+versions; v5 replaced it.
 
 - **Minimal harness (~84% prompt reduction, 8 agents → 2).** Removed
   `security-auditor`, `perf-audit`, `debugger`, `cross-repo-audit`, `doc-sync`,
@@ -637,10 +654,12 @@ pass (see [Upgrading to v4](#upgrading-to-v4)).
 
 v3.0.0 removed the generic `qa-runner` and `verify-app` agents. They
 auto-detected ecosystems to guess test/verify commands; a small skill in
-each repo that knows the *actual* commands is more reliable and feeds the
-`/commit-push-pr` quality gates directly.
+each repo that knows the *actual* commands is more reliable.
 
-Create per-repo skills like `.claude/skills/qa/SKILL.md`:
+Name the test command in `AGENTS.md` (or `CLAUDE.md`): `/commit-push-pr` runs
+it before every push, and falls back to the package scripts. It doesn't look
+for a qa skill, but one is still useful when you ask for the tests yourself, such as
+`.claude/skills/qa/SKILL.md`:
 
 ```markdown
 ---
@@ -653,18 +672,14 @@ names and the relevant output. Never edit tests to make them pass.
 ```
 
 And `.claude/skills/verify/SKILL.md` with the project's real build/run/smoke
-steps. `/commit-push-pr` discovers these automatically. Without a qa
-skill, the Tests gate runs the test command your `AGENTS.md` (or
-`CLAUDE.md`) names, then the package scripts, and records `NOT RUN` only
-when it finds none; without a verify skill, Runtime verification is
-recorded `NOT RUN`. Either one raises the PR's risk level.
+steps. `/commit-push-pr` runs the verify skill and records its result in the
+PR body. Without one, runtime verification is recorded `NOT RUN`, which raises
+the risk level of a PR that changes behavior.
 
 Also in v3.0.0: all three commands — `commit-push-pr`, `sharpen`, and
 `review-plan` — moved from `commands/` to `skills/` (the `commands/`
 directory is gone; the `/commit-push-pr`, `/sharpen`, and `/review-plan`
-invocations still work). Note that the quality gates run at **PR
-creation** (ship mode), not on every commit — intermediate task commits
-stay fast and gate-free. `sharpen` now also fires proactively on detected
+invocations still work). `sharpen` now also fires proactively on detected
 mistakes or inefficiencies, proposing harness improvements that are
 applied only with explicit user consent. And `review-plan` rates plans
 LOW/MEDIUM/HIGH/CRITICAL on the same scale as the pr-description risk

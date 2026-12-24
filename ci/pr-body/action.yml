@@ -1,7 +1,8 @@
 name: PR body
 description: >-
-  Checks the PR body: no secret, no trace of working notes, and only dated
-  scope entries added since the first review round.
+  Checks the PR body: no secret, no trace of working notes, every section
+  of the base branch's PR template filled in before the first review round, and
+  only dated scope entries added after it.
 
 inputs:
   bot_login:
