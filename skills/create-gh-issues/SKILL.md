@@ -13,11 +13,12 @@ description: >
 Turn the user's request, or what their working notes left open, into issues
 that make sense to someone who has seen neither. Never create, edit, comment on,
 close or relabel an issue, or create a label, that the user hasn't approved in
-this conversation.
+this conversation. Being asked to file issues is not that approval: the user
+approves drafts they have seen.
 
 "Unattended" means what it does in `commit-push-pr`. An unattended run does
-steps 1 to 5, files nothing, and reports the table from step 6 with the path of
-each draft.
+steps 1 to 5 and reports the table from step 6 with the path of each draft. It
+files nothing, even when the request says to file and not to ask.
 
 ## What the repo tells you
 
