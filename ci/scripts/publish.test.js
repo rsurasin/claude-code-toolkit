@@ -145,6 +145,12 @@ test('applyFirstGrades: a grade never drops, introduced stays introduced, a left
   // F2 was resolved in round 2: it doesn't come back.
   assert.strictEqual(byId.F2, undefined);
   assert.strictEqual(byId.F4.severity, 'LOW');
+  // An existing finding keeps its grade and marks too, reported again or left out, and leaves once resolved.
+  const old = [{ round: 1, findings: [{ id: 'F1', status: 'existing', severity: 'CRITICAL', security: true, file: 'lib/legacy.js', line: 40 }] }];
+  const kept = (now) => pub.applyFirstGrades(old, now).map((f) => [f.id, f.status, f.severity, f.security]);
+  assert.deepStrictEqual(kept([]), [['F1', 'existing', 'CRITICAL', true]]);
+  assert.deepStrictEqual(kept([finding({ status: 'existing', severity: 'LOW', security: false })]), [['F1', 'existing', 'CRITICAL', true]]);
+  assert.deepStrictEqual(pub.applyFirstGrades([...old, { round: 2, findings: [{ id: 'F1', status: 'resolved', severity: 'CRITICAL' }] }], []), []);
 });
 
 test('scope: the PR body is append-only, with dated entries under "## Scope changes"', () => {

@@ -10,7 +10,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { main, RESTORED } = require('./ci-review');
+const { diffShape, main, RESTORED } = require('./ci-review');
 const prBody = require('./pr-body');
 const pub = require('./publish');
 
@@ -194,6 +194,14 @@ test('a PR from its first review to a clean one', async (t) => {
   assert.deepStrictEqual(s.resolved, ['PRRT_100']);
   assert.match(s.comments[1].body, /^- ~~\*\*F1\*\* .*~~ resolved in round 3$/m);
 
+  // One retry, so the reviewer hears it all at once: a bad field, and an ID a resolved finding had.
+  s.push({ 'src/a.js': 'one\nthree\n' }, 'feat: more');
+  await s.step('prepare');
+  s.report([{ ...HIGH, evidence: 'reproduced' }]);
+  assert.strictEqual((await s.step('check')).out.valid, 'false');
+  assert.match(read('errors.txt'), /"evidence" must be[\s\S]*F1 was resolved in an earlier round/);
+  assert.strictEqual(read('errors.txt').match(/"evidence" must be/g).length, 1);
+
   // The job's token only ever read; the App's only wrote, beside finding its threads.
   assert.deepStrictEqual([...s.tokens['Bearer read']], ['read']);
   assert.ok(s.tokens['Bearer app'].has('write'));
@@ -283,6 +291,23 @@ test('one server error does not lose a finished review, and a failed write is no
   await s.step('publish');
   assert.deepStrictEqual([s.comments.length, s.inline.length], [2, 1]);
   assert.deepStrictEqual(Object.keys(pub.decodeState(s.comments[0].body).threads), ['F1']);
+});
+
+test('a diff and a file list larger than the 1 MiB default are read whole', async (t) => {
+  const s = await harness(t);
+  const blob = s.git('rev-parse', 'HEAD:src/a.js');
+  // About 1.3 MB of `git diff --raw -z`, and as much of file names.
+  const pages = Array.from({ length: 12000 }, (_, i) => `100644 ${blob}\tdocs/a-fairly-long-directory-name-to-pad-each-raw-diff-entry/page-${String(i).padStart(5, '0')}.md\n`);
+  const add = (lines) => {
+    execFileSync('git', ['update-index', '--add', '--index-info'], { input: lines.join('') });
+    s.git('commit', '-q', '-m', 'docs: pages');
+    return s.git('rev-parse', 'HEAD');
+  };
+  const docs = add(pages);
+  assert.deepStrictEqual(diffShape(`origin/main...${docs}`, docs), { docs_only: true, only_workflows: false });
+  // The last entry of both lists counts.
+  const code = add([`100644 ${blob}\tz.js\n`]);
+  assert.strictEqual(diffShape(`origin/main...${code}`, code).docs_only, false);
 });
 
 test('a report of the wrong shape goes back to the reviewer, and a failed session leaves its record', async (t) => {

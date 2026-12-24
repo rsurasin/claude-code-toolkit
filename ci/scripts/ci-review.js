@@ -245,8 +245,12 @@ function reportErrors(dir, input) {
   } catch {
     return [`there is no valid JSON at ${reportPath(dir)}`];
   }
-  let errors = checkReport(report, { repoRoot: process.cwd(), base: `origin/${input.base_ref}`, head: input.head_sha });
-  if (!errors.length) ({ errors } = runRound({ ...input, report, new_threads: {} }, { repoRoot: process.cwd() }));
+  const repoRoot = process.cwd();
+  // Both at once, as there is one retry; what both find is said once.
+  const errors = new Set([
+    ...checkReport(report, { repoRoot, base: `origin/${input.base_ref}`, head: input.head_sha }),
+    ...runRound({ ...input, report, new_threads: {} }, { repoRoot }).errors,
+  ]);
   const secrets = scanForSecrets(textsOf(report).join('\n'), null);
   return [...errors, ...secrets.map((s) => `the report quotes what looks like a secret; name where it is, never its value (${s})`)];
 }
@@ -414,4 +418,4 @@ async function main([command], env = process.env) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { COMMANDS, RESTORED, main, writeReviewerFiles };
+module.exports = { COMMANDS, RESTORED, diffShape, main, writeReviewerFiles };

@@ -10,9 +10,11 @@
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { RANK } = require('./risk');
+const risk = require('./risk');
 
-const SEVERITIES = Object.keys(RANK).reverse();
+const { RANK } = risk;
+
+const SEVERITIES = [...risk.SEVERITIES].reverse();
 // Not "reproduced": the reviewer runs no code.
 const EVIDENCE = ['traced', 'inferred'];
 const STATUSES = ['introduced', 'existing', 'resolved'];
@@ -27,6 +29,8 @@ const REPORT_KEYS = new Set(['kind', 'range', 'merge_base', 'files_reviewed', 'o
 // What every open finding says, beside `what`.
 const OPEN_TEXT = ['impact', 'consequence', 'blast_radius', 'trigger', 'fix'];
 const TEXT = [...OPEN_TEXT, 'failure', 'call_reason', 'disputed'];
+// All the reviewer's prose in a finding: what a comment must clean first.
+const FINDING_TEXT = ['what', ...TEXT];
 const FLAGS = ['security', 'steering', 'harness', 'style'];
 const INTRODUCED_ONLY = ['call', 'call_test', 'call_reason', 'disputed'];
 const FINDING_KEYS = new Set([
@@ -322,11 +326,13 @@ function checkFixCommits(report, branchCommits) {
 function checkReport(obj, { repoRoot, base, head = 'HEAD' }) {
   const { report, errors } = validateReport(obj, { repoRoot });
   if (!report) return errors;
+  // The whole diff, binaries as text: read only when a finding needs it.
+  const placed = report.findings.some((f) => f.status === 'existing' && f.file);
   return [
     ...errors,
-    ...checkExistingOnChangedLines(report, getChangedLines(repoRoot, base, head)),
+    ...(placed ? checkExistingOnChangedLines(report, getChangedLines(repoRoot, base, head)) : []),
     ...checkFixCommits(report, getBranchCommits(repoRoot, base, head)),
   ];
 }
 
-module.exports = { normalizeLocation, validateReport, parseChangedLines, checkExistingOnChangedLines, checkFixCommits, checkReport, repoRootOf };
+module.exports = { FINDING_TEXT, validateReport, parseChangedLines, checkExistingOnChangedLines, checkFixCommits, checkReport, repoRootOf };

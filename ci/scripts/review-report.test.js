@@ -245,4 +245,11 @@ test('checkReport checks the findings against the diff and its commits', (t) => 
   assert.match(check(resolved(base)), /F2: "fix_commit" [0-9a-f]+ is not a commit on this branch/);
   assert.match(check(finding({ what: '' })), /"what"/, 'the field checks run too');
   assert.throws(() => rr.checkReport(report([]), { repoRoot, base: 'nope' }));
+  // The reviewed commit, whatever is checked out, and a diff of more than Node's 1 MiB default.
+  const big = commit(`one\n${'x\n'.repeat(700000)}`);
+  git('checkout', '-q', 'main');
+  const at = (line, head) => rr.checkReport(report([finding({ status: 'existing', call: undefined, line, file: 'a.js' })]), { repoRoot, base: 'main', head }).join('\n');
+  assert.match(at(2, fix), /on a line this branch changed/);
+  assert.strictEqual(at(3, fix), '');
+  assert.match(at(700001, big), /on a line this branch changed/);
 });

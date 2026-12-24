@@ -38,12 +38,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { validateReport, checkExistingOnChangedLines, repoRootOf } = require('./review-report');
+const { FINDING_TEXT, validateReport, checkExistingOnChangedLines, repoRootOf } = require('./review-report');
 const risk = require('./risk');
 const pub = require('./publish');
 const { cleanText } = require('./untrusted');
 
-const REPORT_TEXT = ['what', 'failure', 'impact', 'consequence', 'blast_radius', 'trigger', 'fix', 'disputed', 'call_reason'];
 const GAP_LIMIT = 500;
 const RAN_LIMIT = 300;
 // The `check` job's result (`needs.check.result`), as the rubric names it.
@@ -199,7 +198,7 @@ function runRound(input, { repoRoot } = {}) {
   const { round, kind, fix_rounds: fixRounds } = pub.nextRound(rounds, input.head_sha);
   const reported = report.findings.map((f) => ({
     ...f,
-    ...Object.fromEntries(REPORT_TEXT.filter((k) => typeof f[k] === 'string').map((k) => [k, cleanText(f[k])])),
+    ...Object.fromEntries(FINDING_TEXT.filter((k) => typeof f[k] === 'string').map((k) => [k, cleanText(f[k])])),
   }));
   // Worst first, so a section that runs out of room drops the least.
   const findings = pub.applyFirstGrades(rounds, reported, regrade ? `details in round ${last.reviewed_in}` : undefined).sort((a, b) => risk.RANK[b.severity] - risk.RANK[a.severity]);
