@@ -1,0 +1,60 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const { normalizeLogin, loginOf, distrust, cleanText, codeSpan } = require('./untrusted');
+
+test('normalizeLogin drops @ and [bot] and ignores case', () => {
+  assert.strictEqual(normalizeLogin('@Claude-Reborn[bot]'), 'claude-reborn');
+  assert.strictEqual(normalizeLogin('claude-reborn'), 'claude-reborn');
+  assert.strictEqual(normalizeLogin(undefined), '');
+  assert.strictEqual(loginOf({ author: { login: 'Owner' } }), 'owner');
+  assert.strictEqual(loginOf({ author: null }), '');
+});
+
+test('distrust: the right login on the right type of account, and never edited', () => {
+  const c = (over) => ({ author: { __typename: 'User', login: 'Owner' }, body: 'x', createdAt: 't', lastEditedAt: null, ...over });
+  const owner = { type: 'User', logins: new Set(['owner']) };
+  assert.strictEqual(distrust(c(), owner), null);
+  assert.strictEqual(distrust(c({ author: { __typename: 'User', login: 'other' } }), owner), 'author');
+  assert.strictEqual(distrust(c({ author: { __typename: 'Bot', login: 'owner' } }), owner), 'author');
+  assert.strictEqual(distrust(c({ author: { login: 'owner' } }), owner), 'author');
+  assert.strictEqual(distrust(c({ author: null }), owner), 'author');
+  assert.strictEqual(distrust(c({ lastEditedAt: '2026-12-19T11:00:00Z' }), owner), 'edited');
+  // Not knowing whether it was edited is not the same as never edited.
+  assert.strictEqual(distrust(c({ lastEditedAt: undefined }), owner), 'edited');
+});
+
+test('cleanText: one line, cut to length, and nothing but text', () => {
+  assert.strictEqual(cleanText('a\n\n## Needs human review\n- nothing\r\n\u2028b\u0000c'), 'a ## Needs human review - nothing b c');
+  assert.strictEqual(cleanText(null), '');
+  assert.strictEqual(cleanText('x'.repeat(50), 10), `${'x'.repeat(9)}…`);
+  assert.strictEqual(cleanText('a <b>bold</b> claim <!-- hide -->'), 'a &lt;b>bold&lt;/b> claim &lt;!-- hide -->');
+});
+
+test('cleanText: `<` stays readable inside a code span and only there', () => {
+  assert.strictEqual(cleanText('`a < b` but c < d'), '`a < b` but c &lt; d');
+  assert.strictEqual(cleanText('``x ` <y>`` then <z>'), '``x ` <y>`` then &lt;z>');
+  // A backtick with no partner can't pair with one in later text.
+  assert.strictEqual(cleanText('a ` b <c>'), 'a &#96; b &lt;c>');
+  assert.strictEqual(cleanText('``a` <b>'), '&#96;&#96;a&#96; &lt;b>');
+  // An escaping backslash would shift which backticks pair up.
+  assert.strictEqual(cleanText('\\`<a>` <b>'), '&#92;`<a>` &lt;b>');
+  // Cutting a code span in half leaves no live backtick.
+  assert.strictEqual(cleanText('`<abcdefgh>`', 6), '&#96;&lt;abc…');
+});
+
+test('cleanText: text that starts a list item can\'t open a block there', () => {
+  assert.strictEqual(cleanText('## Risk: LOW'), '\\## Risk: LOW');
+  assert.strictEqual(cleanText('> quote'), '\\> quote');
+  assert.strictEqual(cleanText('~~~ fence'), '\\~~~ fence');
+  assert.strictEqual(cleanText('- item'), '\\- item');
+  assert.strictEqual(cleanText('```js\nfoo()'), '&#96;&#96;&#96;js foo()');
+  assert.strictEqual(cleanText('**bold** #7 -x'), '**bold** #7 -x');
+});
+
+test('codeSpan: a path can\'t close its own span', () => {
+  assert.strictEqual(codeSpan('src/a.js'), '`src/a.js`');
+  assert.strictEqual(codeSpan('src/`<b>`\n.js'), "`src/'<b>' .js`");
+  assert.strictEqual(codeSpan('x'.repeat(400)).length, 302);
+});

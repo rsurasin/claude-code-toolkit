@@ -7,8 +7,8 @@
  * inputs and posts the result. The author never picks the level.
  *
  * Thresholds (each level is the first row that applies, top to bottom):
- * - CRITICAL: failing tests; an open introduced CRITICAL; a serious
- *   performance regression; or a one-way door plus an open introduced
+ * - CRITICAL: failing tests; an open introduced CRITICAL; an open introduced
+ *   finding marked a serious performance regression; or a one-way door plus an open introduced
  *   MEDIUM+ finding or a gap (a gate NOT RUN).
  * - HIGH: a one-way door with clean checks; a gap (tests NOT RUN, or
  *   runtime verification NOT RUN while behavior changed); an open
@@ -18,15 +18,13 @@
  *   raise the level; runtime verification N/A never does either.
  */
 
+const { normalizeLogin, loginOf, distrust, cleanText, codeSpan } = require('./untrusted');
+
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const RANK = Object.fromEntries(SEVERITIES.map((s, i) => [s, i]));
 const TESTS = ['PASS', 'FAIL', 'NOT RUN'];
 const RUNTIME = ['PASS', 'NOT RUN', 'N/A'];
-
-/** A GitHub login compared case-insensitively, with any `[bot]` suffix dropped. */
-function normalizeLogin(login) {
-  return String(login || '').trim().replace(/^@/, '').replace(/\[bot\]$/i, '').toLowerCase();
-}
+const REASON_LIMIT = 500;
 
 /** The user logins CODEOWNERS names, on any rule. Teams and emails are skipped. */
 function parseCodeowners(text) {
@@ -111,27 +109,29 @@ function matchOneWayPaths(changedPaths, patterns) {
 
 /**
  * `/accept <id> <reason>` and `/two-way <reason>` lines in PR comments.
- * Only a code owner's command counts, and a command without a reason
- * doesn't; everything ignored is returned with why, so the summary can
- * list it. Comments: `{ author: { login } | user: { login }, body,
- * createdAt | created_at }`, oldest first. The latest `/two-way` wins.
+ * Only a code owner's command in a comment nobody edited counts (the
+ * comment rule in untrusted.js), and a command without a reason doesn't;
+ * everything ignored is returned with why, so the summary can list it.
+ * Comments come oldest first. The latest `/two-way` wins.
  */
 function parseOverrides(comments, owners) {
   const accepts = new Map();
   let twoWay = null;
   const ignored = [];
-  for (const c of comments || []) {
-    const login = normalizeLogin((c.author && c.author.login) || (c.user && c.user.login));
-    const at = c.createdAt || c.created_at || null;
+  for (const c of comments) {
+    const login = loginOf(c) || 'an unknown author';
+    const at = c.createdAt;
+    const untrusted = distrust(c, { type: 'User', logins: owners });
     for (const line of String(c.body || '').split(/\r?\n/)) {
       const text = line.trim();
       const accept = text.match(/^\/accept(?:\s+(\S+))?(?:\s+(.*))?$/i);
       const two = text.match(/^\/two-way(?:\s+(.*))?$/i);
       if (!accept && !two) continue;
       const command = accept ? '/accept' : '/two-way';
-      const reason = ((accept ? accept[2] : two[1]) || '').trim();
-      if (!owners.has(login)) {
-        ignored.push({ author: login, command, why: 'not a code owner' });
+      const reason = cleanText(accept ? accept[2] : two[1], REASON_LIMIT);
+      if (untrusted) {
+        const why = untrusted === 'edited' ? 'the comment was edited after it was posted; post the command in a new comment' : 'not a code owner';
+        ignored.push({ author: login, command, why });
         continue;
       }
       if (accept) {
@@ -159,19 +159,27 @@ function parseOverrides(comments, owners) {
 
 /**
  * The one-way-door call: one-way when any source says so (a REVIEW.md
- * path match, the reviewer, the author); none of them can say two-way. Only
- * a code owner's `/two-way <reason>` overrides it, and it is recorded.
+ * path match, the reviewer's report, the author's data in the PR body); none
+ * of them can say two-way. The report and the author's data name the call
+ * alike: `one_way_door`, with `one_way_reason`. Only a code owner's `/two-way <reason>` overrides it, and it is recorded.
  * `changedPaths` and `reviewMd` have no default, so a failed lookup throws
- * instead of matching no path; a repo with no REVIEW.md passes `''`.
+ * instead of matching no path; a repo with no REVIEW.md passes `''`. Each
+ * source's `detail` is a list of lines to show.
  */
-function oneWayDoor({ changedPaths, reviewMd, reviewer = null, author = null, twoWay = null } = {}) {
+function oneWayDoor({ changedPaths, reviewMd, reviewer, author, twoWay = null } = {}) {
   if (!Array.isArray(changedPaths)) throw new Error(`changedPaths must be a list of paths, got ${JSON.stringify(changedPaths)}`);
   if (typeof reviewMd !== 'string') throw new Error(`reviewMd must be REVIEW.md's text ('' when the repo has none), got ${JSON.stringify(reviewMd)}`);
+  for (const [name, said] of [['reviewer', reviewer], ['author', author]]) {
+    if (!said || typeof said !== 'object') throw new Error(`${name} must be the ${name}'s data ({} when there is none), got ${JSON.stringify(said)}`);
+  }
   const sources = [];
+  const claim = (source, said) => {
+    if (said.one_way_door === true) sources.push({ source, detail: [cleanText(said.one_way_reason, REASON_LIMIT) || 'no reason given'] });
+  };
+  claim('reviewer', reviewer);
+  claim('author', author);
   const hits = matchOneWayPaths(changedPaths, parseOneWayPaths(reviewMd));
-  if (hits.length) sources.push({ source: 'paths', detail: hits.map((h) => `${h.path} (${h.pattern})`) });
-  if (reviewer && reviewer.one_way === true) sources.push({ source: 'reviewer', detail: reviewer.reason || null });
-  if (author && author.one_way === true) sources.push({ source: 'author', detail: author.reason || null });
+  if (hits.length) sources.push({ source: 'paths', detail: hits.map((h) => `${codeSpan(h.path)} matches ${codeSpan(h.pattern)}`) });
   const flagged = sources.length > 0;
   return {
     one_way: flagged && !twoWay,
@@ -187,10 +195,11 @@ function worst(findings) {
 
 /**
  * The risk level. `findings` are the round's findings after first grades
- * (`{ id, status, severity }`); `accepted` the IDs a code owner accepted.
+ * (`{ id, status, severity, perf_regression }`); `accepted` the IDs a code
+ * owner accepted.
  * `tests` is the check job's result, `runtime` the runtime verification
  * result, `behaviorChanged` false for a docs-only diff, `oneWay` from
- * oneWayDoor(), `perfRegression` the v2 report's `perf_regression` call.
+ * oneWayDoor().
  * Only `accepted` (none) and `behaviorChanged` (true) have defaults, and
  * both grade higher when left out. Every other input the caller failed to
  * look up throws, instead of grading the PR as if all were well.
@@ -202,13 +211,11 @@ function computeRisk({
   runtime,
   behaviorChanged = true,
   oneWay,
-  perfRegression,
 } = {}) {
   if (!Array.isArray(findings)) throw new Error(`findings must be a list (empty when there are none), got ${JSON.stringify(findings)}`);
   if (!TESTS.includes(tests)) throw new Error(`tests must be one of ${TESTS.join(', ')}, got ${JSON.stringify(tests)}`);
   if (!RUNTIME.includes(runtime)) throw new Error(`runtime must be one of ${RUNTIME.join(', ')}, got ${JSON.stringify(runtime)}`);
   if (!oneWay || typeof oneWay.one_way !== 'boolean') throw new Error(`oneWay must be oneWayDoor()'s result, got ${JSON.stringify(oneWay)}`);
-  if (typeof perfRegression !== 'boolean') throw new Error(`perfRegression must be true or false, got ${JSON.stringify(perfRegression)}`);
   const acceptedSet = new Set([...accepted].map((id) => String(id).toUpperCase()));
   const introduced = findings.filter((f) => f.status === 'introduced');
   for (const f of introduced) {
@@ -229,7 +236,7 @@ function computeRisk({
 
   if (tests === 'FAIL') raise('CRITICAL', 'tests fail', 'failing');
   if (openWorst === 'CRITICAL') raise('CRITICAL', 'an open introduced CRITICAL finding', 'findings');
-  if (perfRegression) raise('CRITICAL', 'a serious performance regression', 'findings');
+  if (open.some((f) => f.perf_regression)) raise('CRITICAL', 'an open serious performance regression', 'findings');
   if (door && openWorst && RANK[openWorst] >= RANK.MEDIUM) raise('CRITICAL', `a one-way door with an open introduced ${openWorst} finding`, 'one-way,findings');
   if (door && gaps.length) raise('CRITICAL', `a one-way door with a gap (${gaps.join('; ')})`, 'one-way,unverified');
   if (door) raise('HIGH', 'a one-way door', 'one-way');
@@ -255,7 +262,6 @@ module.exports = {
   RANK,
   TESTS,
   RUNTIME,
-  normalizeLogin,
   parseCodeowners,
   parseOneWayPaths,
   globToRegExp,

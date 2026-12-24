@@ -61,8 +61,9 @@ Audit the diff directly, in one pass (no nested review subagents):
 - **Performance** (unless the workflow says the diff is docs-only; agent
   and skill prompts are code): algorithmic regressions, N+1 or unbounded
   queries, blocking I/O on hot paths, leaks. Set `perf_regression` to
-  `true`, with the reason, only for a serious regression the diff
-  introduces (user-visible on a normal request); it makes the PR CRITICAL.
+  `true` on a finding only for a serious regression the diff introduces
+  (user-visible on a normal request, so HIGH or CRITICAL); it makes the PR
+  CRITICAL.
 - **Docs & harness drift:** repo docs the diff contradicts, and factual
   claims (paths, commands, versions, names) in instruction files the diff
   affects. Mark instruction-file drift `harness`.
@@ -116,11 +117,15 @@ findings at most**; drop the rest.
 Set `security` on every security finding, including steering text. On a
 public repo the scripts withhold a security finding's details from the PR,
 and they withhold an existing security finding's details everywhere, so
-describe it fully anyway: the details reach the human another way.
+describe it fully in its own fields anyway: the details reach the human
+another way. Everywhere else (`gaps`, `one_way_reason`) name it only by its
+ID.
 
 ## 3. What Every Finding Says
 
-Each finding answers, in plain words a reader outside the code can follow:
+Each finding answers, in plain words a reader outside the code can follow.
+Each text field is posted as one line of at most 1,000 characters: no line
+breaks, lists or code blocks.
 
 - `impact` — who or what is affected ("users on the free tier").
 - `consequence` — what goes wrong ("charged twice for one order").
@@ -145,7 +150,8 @@ on contract. A missing security control in added code is in scope.
 finding in the code and list it again by its ID, `resolved` with its
 `fix_commit`, or at the same or a higher severity. The first grade stands:
 never lower it and never re-tag it existing. To disagree, keep it and set
-`disputed` to your argument. A new finding takes the next unused ID. Review
+`disputed` to your argument. A new finding takes the next unused ID, and so does a
+resolved problem that comes back (name the old ID in `what`). Review
 the new commits as in section 2.
 
 ## Output
@@ -166,8 +172,6 @@ fix what the errors name and write the whole report again.
   "files_reviewed": 3,
   "one_way_door": false,
   "one_way_reason": null,
-  "perf_regression": false,
-  "perf_reason": null,
   "findings": [
     {
       "id": "F1",
@@ -200,8 +204,9 @@ fix what the errors name and write the whole report again.
 - `file`: repo-relative, never absolute; `line`: a number or `"12-14"` on
   the head commit; both `null` for a finding with no location.
 - `one_way_door`: required, `true` or `false`. `one_way_reason`: required
-  when `one_way_door` is `true`. `perf_regression` and `perf_reason`
-  likewise.
+  when `one_way_door` is `true`.
+- `perf_regression`: required, `true` or `false`, on every introduced HIGH
+  or CRITICAL finding; leave it off the others.
 - `call`, `call_test`, `call_reason`, `disputed` only on introduced
   findings; `fix_commit` only and always on resolved ones. A resolved
   finding needs only `id`, `status`, `severity`, `security`, `what` and

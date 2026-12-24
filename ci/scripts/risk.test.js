@@ -11,12 +11,12 @@ function spec({ door, tests, runtime, behaviorChanged, openWorst, acceptedWorst,
   const gap = tests === 'NOT RUN' || (runtime === 'NOT RUN' && behaviorChanged);
   if (tests === 'FAIL') return 'CRITICAL';
   if (openWorst === 'CRITICAL') return 'CRITICAL';
-  if (perf) return 'CRITICAL';
+  if (perf === 'open') return 'CRITICAL';
   if (door && (atLeast(openWorst, 'MEDIUM') || gap)) return 'CRITICAL';
   if (door) return 'HIGH';
   if (gap) return 'HIGH';
   if (openWorst === 'HIGH') return 'HIGH';
-  if (atLeast(acceptedWorst, 'HIGH')) return 'HIGH';
+  if (atLeast(acceptedWorst, 'HIGH') || perf === 'accepted') return 'HIGH';
   if (openWorst === 'MEDIUM' || acceptedWorst === 'MEDIUM') return 'MEDIUM';
   return 'LOW';
 }
@@ -31,11 +31,12 @@ test('truth table: every combination of inputs matches the rubric', () => {
         for (const behaviorChanged of [true, false])
           for (const openWorst of SEVS)
             for (const acceptedWorst of SEVS)
-              for (const perf of [false, true])
+              for (const perf of [null, 'open', 'accepted'])
                 for (const existingCritical of [false, true]) {
                   const findings = [];
                   if (openWorst) findings.push({ id: 'F1', status: 'introduced', severity: openWorst });
                   if (acceptedWorst) findings.push({ id: 'F2', status: 'introduced', severity: acceptedWorst });
+                  if (perf) findings.push({ id: 'F9', status: 'introduced', severity: 'HIGH', perf_regression: true });
                   // Existing findings, and resolved ones, never raise the level.
                   if (existingCritical) {
                     findings.push({ id: 'F3', status: 'existing', severity: 'CRITICAL', security: true });
@@ -43,12 +44,11 @@ test('truth table: every combination of inputs matches the rubric', () => {
                   }
                   const got = risk.computeRisk({
                     findings,
-                    accepted: acceptedWorst ? ['F2'] : [],
+                    accepted: [...(acceptedWorst ? ['F2'] : []), ...(perf === 'accepted' ? ['F9'] : [])],
                     tests,
                     runtime,
                     behaviorChanged,
                     oneWay: { one_way: door },
-                    perfRegression: perf,
                   });
                   const want = spec({ door, tests, runtime, behaviorChanged, openWorst, acceptedWorst, perf });
                   assert.strictEqual(
@@ -59,11 +59,11 @@ test('truth table: every combination of inputs matches the rubric', () => {
                   assert.ok(got.level === 'LOW' ? got.reasons.length === 0 : got.reasons.length > 0, 'a raised level says why');
                   rows++;
                 }
-  assert.strictEqual(rows, 2 * 3 * 3 * 2 * 5 * 5 * 2 * 2);
+  assert.strictEqual(rows, 2 * 3 * 3 * 2 * 5 * 5 * 3 * 2);
 });
 
 test('fixed rows: the cases the plan names, with their labels', () => {
-  const r = (over) => risk.computeRisk({ findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false }, perfRegression: false, ...over });
+  const r = (over) => risk.computeRisk({ findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false }, ...over });
   const intro = (severity, id = 'F1') => ({ id, status: 'introduced', severity });
 
   assert.strictEqual(r({}).label, 'LOW');
@@ -93,7 +93,7 @@ test('fixed rows: the cases the plan names, with their labels', () => {
 });
 
 test('computeRisk rejects unknown inputs instead of guessing', () => {
-  const ok = { findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false }, perfRegression: false };
+  const ok = { findings: [], tests: 'PASS', runtime: 'PASS', oneWay: { one_way: false } };
   assert.strictEqual(risk.computeRisk(ok).level, 'LOW');
   assert.throws(() => risk.computeRisk({ ...ok, tests: 'GREEN' }), /tests must be one of/);
   assert.throws(() => risk.computeRisk({ ...ok, runtime: 'SKIPPED' }), /runtime must be one of/);
@@ -105,7 +105,6 @@ test('computeRisk rejects unknown inputs instead of guessing', () => {
   assert.throws(() => risk.computeRisk(without('findings')), /findings must be a list/);
   assert.throws(() => risk.computeRisk(without('oneWay')), /oneWay must be oneWayDoor\(\)'s result/);
   assert.throws(() => risk.computeRisk({ ...ok, oneWay: {} }), /oneWay must be oneWayDoor\(\)'s result/);
-  assert.throws(() => risk.computeRisk(without('perfRegression')), /perfRegression must be true or false/);
   assert.throws(() => risk.computeRisk(), /findings must be a list/);
 });
 
@@ -166,35 +165,40 @@ test('globToRegExp: folders, single and double stars, unanchored names', () => {
 });
 
 test('oneWayDoor: any source makes it one-way; only a code owner /two-way overrides', () => {
+  const door = (input) => risk.oneWayDoor({ reviewer: {}, author: {}, ...input });
   const reviewMd = '## One-way-door paths\n- `migrations/`\n';
-  const none = risk.oneWayDoor({ changedPaths: ['src/a.js'], reviewMd });
+  const none = door({ changedPaths: ['src/a.js'], reviewMd });
   assert.strictEqual(none.one_way, false);
   assert.strictEqual(none.flagged, false);
 
-  const byPath = risk.oneWayDoor({ changedPaths: ['src/a.js', 'migrations/002.sql'], reviewMd });
+  const byPath = door({ changedPaths: ['src/a.js', 'migrations/002.sql'], reviewMd });
   assert.strictEqual(byPath.one_way, true);
-  assert.deepStrictEqual(byPath.sources, [{ source: 'paths', detail: ['migrations/002.sql (migrations/)'] }]);
+  assert.deepStrictEqual(byPath.sources, [{ source: 'paths', detail: ['`migrations/002.sql` matches `migrations/`'] }]);
 
-  const byReviewer = risk.oneWayDoor({ changedPaths: ['src/a.js'], reviewMd, reviewer: { one_way: true, reason: 'drops a column' } });
+  const byReviewer = door({ changedPaths: ['src/a.js'], reviewMd, reviewer: { one_way_door: true, one_way_reason: 'drops a column' } });
   assert.strictEqual(byReviewer.one_way, true);
-  assert.strictEqual(byReviewer.sources[0].source, 'reviewer');
+  assert.deepStrictEqual(byReviewer.sources, [{ source: 'reviewer', detail: ['drops a column'] }]);
 
-  const byAuthor = risk.oneWayDoor({ changedPaths: [], reviewMd: '', author: { one_way: true } });
+  const byAuthor = door({ changedPaths: [], reviewMd: '', author: { one_way_door: true } });
   assert.strictEqual(byAuthor.one_way, true);
+  assert.deepStrictEqual(byAuthor.sources, [{ source: 'author', detail: ['no reason given'] }]);
 
   // No source can say two-way: a reviewer's false doesn't cancel a path match.
-  const mixed = risk.oneWayDoor({ changedPaths: ['migrations/1.sql'], reviewMd, reviewer: { one_way: false }, author: { one_way: false } });
+  const mixed = door({ changedPaths: ['migrations/1.sql'], reviewMd, reviewer: { one_way_door: false }, author: { one_way_door: false } });
   assert.strictEqual(mixed.one_way, true);
 
-  const overridden = risk.oneWayDoor({ changedPaths: ['migrations/1.sql'], reviewMd, twoWay: { author: 'owner', reason: 'seed data only' } });
+  const overridden = door({ changedPaths: ['migrations/1.sql'], reviewMd, twoWay: { author: 'owner', reason: 'seed data only' } });
   assert.strictEqual(overridden.one_way, false);
   assert.strictEqual(overridden.flagged, true);
   assert.deepStrictEqual(overridden.override, { author: 'owner', reason: 'seed data only' });
   // An override with nothing flagged records nothing.
-  assert.strictEqual(risk.oneWayDoor({ changedPaths: [], reviewMd: '', twoWay: { author: 'owner', reason: 'x' } }).override, null);
+  assert.strictEqual(door({ changedPaths: [], reviewMd: '', twoWay: { author: 'owner', reason: 'x' } }).override, null);
   // A failed lookup of the changed paths or REVIEW.md throws instead of matching nothing.
-  assert.throws(() => risk.oneWayDoor({ reviewMd }), /changedPaths must be a list/);
-  assert.throws(() => risk.oneWayDoor({ changedPaths: ['migrations/1.sql'] }), /reviewMd must be REVIEW\.md's text/);
+  assert.throws(() => door({ reviewMd }), /changedPaths must be a list/);
+  assert.throws(() => door({ changedPaths: ['migrations/1.sql'] }), /reviewMd must be REVIEW\.md's text/);
+  // So does leaving out who else could have flagged it.
+  assert.throws(() => risk.oneWayDoor({ changedPaths: [], reviewMd: '', author: {} }), /reviewer must be the reviewer's data/);
+  assert.throws(() => risk.oneWayDoor({ changedPaths: [], reviewMd: '', reviewer: {} }), /author must be the author's data/);
   assert.throws(() => risk.oneWayDoor(), /changedPaths must be a list/);
 });
 
@@ -206,15 +210,19 @@ test('parseCodeowners collects user logins from every rule', () => {
 
 test('parseOverrides: code owners only, reasons required, the latest /two-way wins', () => {
   const owners = new Set(['owner']);
+  const by = (login, body, minute, over = {}) => ({ author: { __typename: 'User', login }, body, createdAt: `2026-12-19T10:0${minute}:00Z`, lastEditedAt: null, ...over });
   const comments = [
-    { author: { login: 'Owner' }, body: 'Looks fine.\n/accept F2 the retry is idempotent upstream', createdAt: '2026-12-19T10:00:00Z' },
-    { author: { login: 'teammate' }, body: '/accept F3 I think it is fine', createdAt: '2026-12-19T10:01:00Z' },
-    { user: { login: 'owner' }, body: '/accept F4', created_at: '2026-12-19T10:02:00Z' },
-    { user: { login: 'owner' }, body: '/accept nonsense reason', created_at: '2026-12-19T10:03:00Z' },
-    { author: { login: 'owner' }, body: '/two-way', createdAt: '2026-12-19T10:04:00Z' },
-    { author: { login: 'owner' }, body: '/two-way seed data only', createdAt: '2026-12-19T10:05:00Z' },
-    { author: { login: 'owner' }, body: '/two-way the migration is additive', createdAt: '2026-12-19T10:06:00Z' },
-    { author: { login: 'owner' }, body: 'a line mentioning /accept F9 mid-sentence is not a command' },
+    by('Owner', 'Looks fine.\n/accept F2 the retry is idempotent upstream', 0),
+    by('teammate', '/accept F3 I think it is fine', 1),
+    by('owner', '/accept F4', 2),
+    by('owner', '/accept nonsense reason', 3),
+    by('owner', '/two-way', 4),
+    by('owner', '/two-way seed data only', 5),
+    by('owner', '/two-way the migration is additive', 6),
+    by('owner', 'a line mentioning /accept F9 mid-sentence is not a command', 7),
+    by('owner', '/accept F5 it is fine', 8, { lastEditedAt: '2026-12-19T11:00:00Z' }),
+    by('owner', '/two-way not a person', 9, { author: { __typename: 'Bot', login: 'owner' } }),
+    by('owner', '/accept F6 no author', 9, { author: null }),
   ];
   const o = risk.parseOverrides(comments, owners);
   assert.deepStrictEqual([...o.accepts.keys()], ['F2']);
@@ -227,14 +235,11 @@ test('parseOverrides: code owners only, reasons required, the latest /two-way wi
       'owner /accept: needs a reason after F4',
       'owner /accept: needs a finding ID (F1, F2, …)',
       'owner /two-way: needs a reason',
+      'owner /accept: the comment was edited after it was posted; post the command in a new comment',
+      'owner /two-way: not a code owner',
+      'an unknown author /accept: not a code owner',
     ]
   );
-});
-
-test('normalizeLogin drops @ and [bot] and ignores case', () => {
-  assert.strictEqual(risk.normalizeLogin('@Claude-Reborn[bot]'), 'claude-reborn');
-  assert.strictEqual(risk.normalizeLogin('claude-reborn'), 'claude-reborn');
-  assert.strictEqual(risk.normalizeLogin(undefined), '');
 });
 
 test("this repo's REVIEW.md lists one-way-door paths the risk script can read", () => {
@@ -242,6 +247,6 @@ test("this repo's REVIEW.md lists one-way-door paths the risk script can read", 
   const path = require('node:path');
   const md = fs.readFileSync(path.join(__dirname, '..', '..', 'REVIEW.md'), 'utf8');
   assert.ok(risk.parseOneWayPaths(md).length > 0, 'REVIEW.md has a "One-way-door paths" section with backticked patterns');
-  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'ci/reviewer.md'], reviewMd: md }).one_way, true);
-  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'docs/agentic-loop.html'], reviewMd: md }).one_way, false);
+  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'ci/reviewer.md'], reviewMd: md, reviewer: {}, author: {} }).one_way, true);
+  assert.strictEqual(risk.oneWayDoor({ changedPaths: ['README.md', 'docs/agentic-loop.html'], reviewMd: md, reviewer: {}, author: {} }).one_way, false);
 });

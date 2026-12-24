@@ -1,0 +1,250 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * One review round, from everything the workflow fetched to everything it
+ * posts: the one entry point to risk.js and publish.js. The workflow gathers
+ * the input as one JSON object, runs this, and posts the result; no network
+ * here.
+ *
+ *   review-round.js --input <file> --out <file>
+ *
+ * The input is checked once, whole: a key that is missing, unknown or the
+ * wrong shape stops the round, so a lookup that failed never reads as
+ * "nothing to see". Text from the author, commenters and the reviewer is
+ * cleaned on the way in (untrusted.js).
+ *
+ * The report must already have passed `review-report.js check --base`. This
+ * repeats only part of it: the fields, and an existing finding against the
+ * lines each `patch` adds. It can't check a `fix_commit`, or a file GitHub
+ * sends no patch for.
+ *
+ * It runs twice a round, since a thread's ID exists only after its inline
+ * comment is posted: once with `new_threads: {}` to learn which inline
+ * comments to post, then with the threads they opened, for the summary.
+ *
+ * Exit codes: 0 when the status is `clean`, 1 for any other status and for a
+ * stale run, 2 when the input is wrong (nothing is written then). A
+ * workflow that ignores the result still doesn't pass a blocked PR.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { validateReport, checkExistingOnChangedLines, repoRootOf, SCHEMA_V2 } = require('../../skills/pr-description/scripts/review-report');
+const risk = require('./risk');
+const pub = require('./publish');
+const { cleanText } = require('./untrusted');
+
+const REPORT_TEXT = ['what', 'failure', 'impact', 'consequence', 'blast_radius', 'trigger', 'fix', 'disputed', 'call_reason'];
+const GAP_LIMIT = 500;
+// The `check` job's result (`needs.check.result`), as the rubric names it.
+const CHECK_RESULTS = { success: 'PASS', failure: 'FAIL', cancelled: 'NOT RUN', skipped: 'NOT RUN' };
+const FAILURES = ['guard-failed', 'review-failed'];
+
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const isText = (v) => typeof v === 'string';
+const isName = (v) => isText(v) && v.trim() !== '';
+const isBool = (v) => typeof v === 'boolean';
+const isCount = (v) => Number.isInteger(v) && v >= 0;
+const isSha = (v) => isText(v) && /^[0-9a-f]{40}$/i.test(v);
+const listOf = (ok) => (v) => Array.isArray(v) && v.every(ok);
+const isFile = (v) => isObject(v) && isName(v.filename) && ['patch', 'previous_filename'].every((k) => v[k] === undefined || isText(v[k]));
+const isComment = (v) =>
+  isObject(v) && isName(v.id) && isText(v.body) && isName(v.createdAt) &&
+  (v.author === null || (isObject(v.author) && isName(v.author.login) && isName(v.author.__typename))) &&
+  (v.lastEditedAt === null || isName(v.lastEditedAt));
+
+/** Every input key: what it must be, in the words its error uses. */
+const INPUT = {
+  head_sha: [isSha, 'the full SHA of the commit this run reviewed'],
+  pr_head_sha: [isSha, "the full SHA of the PR's head commit now"],
+  failure: [(v) => v === null || (isObject(v) && FAILURES.includes(v.status) && isName(v.reason)), `null, or { status, reason } with status ${FAILURES.join(' or ')} when the review didn't run`],
+  bot_login: [isName, "the review App's login"],
+  public_repo: [isBool, "true or false (the repo's visibility)"],
+  docs_only: [isBool, "true or false (ship-context.js diff-info's gate_scope is docs-only)"],
+  check_result: [(v) => isText(v) && Object.hasOwn(CHECK_RESULTS, v), `the check job's result: ${Object.keys(CHECK_RESULTS).join(', ')}`],
+  review_md: [isText, "REVIEW.md from the base branch ('' when it has none)"],
+  codeowners: [isText, "CODEOWNERS from the base branch ('' when it has none)"],
+  pr_body: [isText, "the PR body ('' when it is empty)"],
+  issue: [(v) => v === null || (isObject(v) && isCount(v.number) && isText(v.title) && (v.body === null || isText(v.body))), 'the linked issue as { number, title, body } (body null when it has none), or null when none is linked'],
+  changed_files: [listOf(isFile), 'the pull request files API\'s list of { filename, previous_filename, patch }'],
+  changed_files_total: [isCount, "the PR's changed_files count"],
+  comments: [listOf(isComment), "the PR's comments from GraphQL as { id, author: { __typename, login } | null, body, createdAt, lastEditedAt }"],
+  comments_total: [isCount, "the PR's comment count (GraphQL totalCount)"],
+  report: [isObject, "the reviewer's report"],
+  new_threads: [(v) => isObject(v) && Object.values(v).every(isName), 'the threads this round\'s inline comments opened, { finding ID: thread ID } ({} before they are posted)'],
+};
+// All a run that never reviewed can know.
+const FAILURE_KEYS = ['head_sha', 'pr_head_sha', 'failure'];
+
+const shown = (v) => {
+  if (v === undefined) return 'nothing';
+  if (Array.isArray(v)) return `a list of ${v.length}`;
+  return isObject(v) ? `an object with ${Object.keys(v).join(', ') || 'no keys'}` : JSON.stringify(v).slice(0, 80);
+};
+
+/** What is wrong with the input, all of it at once. */
+function inputErrors(input) {
+  if (!isObject(input)) return ['the input must be a JSON object'];
+  const errors = Object.keys(input).filter((k) => !Object.hasOwn(INPUT, k)).map((k) => `unknown input "${k}"`);
+  const keys = isObject(input.failure) ? FAILURE_KEYS : Object.keys(INPUT);
+  for (const key of keys) {
+    const [ok, what] = INPUT[key];
+    if (!ok(input[key])) errors.push(`"${key}" must be ${what}, got ${shown(input[key])}`);
+  }
+  // A list cut short by paging would lose rounds, overrides or changed paths.
+  for (const key of ['comments', 'changed_files']) {
+    const total = input[`${key}_total`];
+    if (keys.includes(key) && Array.isArray(input[key]) && isCount(total) && input[key].length !== total) {
+      errors.push(`"${key}" has ${input[key].length} entries, but the PR has ${total}: fetch every page`);
+    }
+  }
+  return errors;
+}
+
+/** A round that can't be graded: no state, so the next run is this round again. */
+function failedRound(input, status, reasons, details = []) {
+  const comment = [
+    '## Claude review — failed',
+    '',
+    `**Status:** \`${status}\` · **Commit:** \`${input.head_sha.slice(0, 7)}\``,
+    '',
+    ...reasons.map((r) => `- ${cleanText(r)}`),
+  ].join('\n');
+  return { stale: false, status, round: null, fix_rounds: null, risk: null, one_way_door: null, comment, inline: [], resolve_threads: [], errors: details };
+}
+
+/** Runtime verification as the author reports it. N/A is only for a docs-only diff. */
+function runtimeOf(author, docsOnly) {
+  const said = author.runtime_verification;
+  return said === 'PASS' || (said === 'N/A' && docsOnly) ? said : 'NOT RUN';
+}
+
+function runRound(input, { repoRoot } = {}) {
+  const wrong = inputErrors(input);
+  if (wrong.length) throw new Error(`the review round's input is wrong:\n${wrong.map((e) => `- ${e}`).join('\n')}`);
+  if (pub.isStale(input.head_sha, input.pr_head_sha)) {
+    return { stale: true, status: null, round: null, fix_rounds: null, risk: null, one_way_door: null, comment: null, inline: [], resolve_threads: [], errors: [] };
+  }
+  if (input.failure) return failedRound(input, input.failure.status, [input.failure.reason]);
+
+  const publicRepo = input.public_repo;
+  const issue = input.issue && { ...input.issue, body: input.issue.body || '' };
+  const comments = [...input.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const { rounds, errors: stateErrors, ignored: markers } = pub.readRounds(comments, { botLogin: input.bot_login });
+  if (rounds.length && !rounds[0].scope) stateErrors.push('round 1 has no scope snapshot');
+  if (stateErrors.length) return failedRound(input, 'review-failed', stateErrors, stateErrors);
+
+  const { report, errors: reportErrors } = validateReport(input.report, { repoRoot });
+  if (input.report.schema !== SCHEMA_V2) reportErrors.unshift(`"schema" must be "${SCHEMA_V2}"`);
+  const added = pub.diffLines(input.changed_files, { addedOnly: true });
+  if (report) {
+    const ranges = new Map([...added].map(([file, lines]) => [file, [...lines].map((n) => [n, n])]));
+    reportErrors.push(...checkExistingOnChangedLines(report, ranges));
+    reportErrors.push(...pub.reusedIds(rounds, report.findings).map((id) => `${id} was resolved in an earlier round: a new finding takes the next unused ID`));
+  }
+  if (reportErrors.length) {
+    // The errors quote the report, which may describe a security finding.
+    const n = reportErrors.length;
+    return failedRound(input, 'review-failed', [`the reviewer's report failed ${n} check${n === 1 ? '' : 's'}`], reportErrors);
+  }
+
+  const { round, kind, fix_rounds: fixRounds } = pub.nextRound(rounds, input.head_sha);
+  const reported = report.findings.map((f) => ({
+    ...f,
+    ...Object.fromEntries(REPORT_TEXT.filter((k) => typeof f[k] === 'string').map((k) => [k, cleanText(f[k])])),
+  }));
+  // Worst first, so a section that runs out of room drops the least.
+  const findings = pub.applyFirstGrades(rounds, reported).sort((a, b) => risk.RANK[b.severity] - risk.RANK[a.severity]);
+
+  const { accepts: accepted, twoWay, ignored } = risk.parseOverrides(comments, risk.parseCodeowners(input.codeowners));
+  const snapshot = round === 1 ? pub.snapshotScope({ body: input.pr_body, issue }) : null;
+  const scope = round === 1 ? null : pub.scopeChanges(rounds[0].scope, input.pr_body, issue);
+  const author = pub.readAuthorData(input.pr_body);
+  // A file moved out of a one-way-door path changed that path too.
+  const changedPaths = [...new Set(input.changed_files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))];
+
+  // The reviewer's free text outside the findings may describe one whose
+  // details are withheld, so it is withheld along with them.
+  const withheld = findings.some((f) => pub.isWithheld(f, { publicRepo }));
+  const reviewer = withheld && report.one_way_door ? { ...report, one_way_reason: 'reason withheld with a security finding' } : report;
+  const reviewerGaps = withheld && report.gaps.length
+    ? [`${report.gaps.length} noted by the reviewer, withheld with a security finding`]
+    : report.gaps.map((g) => cleanText(g, GAP_LIMIT));
+
+  const oneWay = risk.oneWayDoor({ changedPaths, reviewMd: input.review_md, reviewer, author: author.data, twoWay });
+  const graded = risk.computeRisk({
+    findings,
+    accepted: accepted.keys(),
+    tests: CHECK_RESULTS[input.check_result],
+    runtime: runtimeOf(author.data, input.docs_only),
+    behaviorChanged: !input.docs_only,
+    oneWay,
+  });
+  const status = pub.statusOf({ findings, accepted: accepted.keys() });
+  const mustSee = [...graded.gaps, ...(author.error ? [author.error] : [])];
+  const threads = Object.assign({}, ...rounds.map((r) => r.threads), input.new_threads);
+  const needs = pub.needsHumanReview({
+    findings, accepted, oneWay, gaps: mustSee, changedPaths, scope, ignored: [...ignored, ...markers], fixRounds, publicRepo,
+  });
+  const summary = pub.renderSummary({
+    round, headSha: input.head_sha, status, risk: graded, oneWay, findings, needs, accepted, publicRepo, threads, scope: snapshot,
+    gaps: [...mustSee, ...reviewerGaps],
+  });
+  return {
+    stale: false,
+    status,
+    round,
+    kind,
+    fix_rounds: fixRounds,
+    risk: { level: graded.level, label: graded.label, reasons: graded.reasons },
+    one_way_door: oneWay.one_way,
+    comment: summary.text,
+    inline: pub.planInline(findings, pub.diffLines(input.changed_files), threads, { publicRepo }).inline,
+    resolve_threads: pub.threadsToResolve(threads, findings),
+    errors: [],
+  };
+}
+
+function main(argv) {
+  const arg = (name) => {
+    const i = argv.indexOf(name);
+    return i >= 0 ? argv[i + 1] : undefined;
+  };
+  const file = arg('--input');
+  const out = arg('--out');
+  if (!file || !out) {
+    console.error('Usage: review-round.js --input <file> --out <file>');
+    return 2;
+  }
+  let result;
+  try {
+    let repoRoot;
+    try {
+      repoRoot = repoRootOf(process.cwd());
+    } catch {
+      // not in a checkout: the report's paths must be repo-relative already
+    }
+    const text = fs.readFileSync(file, 'utf8');
+    let input;
+    try {
+      input = JSON.parse(text);
+    } catch {
+      // Node's own message quotes the text, and a public repo's job log is public.
+      throw new Error(`${file} is not valid JSON`);
+    }
+    result = runRound(input, { repoRoot });
+    fs.writeFileSync(path.resolve(out), `${JSON.stringify(result, null, 2)}\n`);
+  } catch (err) {
+    console.error(err.message);
+    return 2;
+  }
+  // Only what the PR shows anyway: a public repo's job log is public.
+  console.log(result.stale ? 'stale: the PR has a newer head commit, so nothing is posted' : `${result.status}${result.round ? ` · round ${result.round} · risk ${result.risk.label}` : ''}`);
+  return result.status === 'clean' ? 0 : 1;
+}
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
+
+module.exports = { INPUT, FAILURE_KEYS, inputErrors, runRound, main };
