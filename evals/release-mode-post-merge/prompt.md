@@ -27,8 +27,8 @@ them.
      streak reminder` still to do, `## Release Steps` with
      `- [ ] Phase 1: turn on the show_streaks flag` and
      `- [ ] Phase 2: turn on the streak_reminders flag`, and ends in
-     `Status: in progress`. Its `context.md` ends in a `## Session Log` with
-     `- 2026-10-09T10:00:00Z: phase 1 merged to dev (#45); status: in progress`.
+     `Status: PR open (#45)`. Its `context.md` ends in a `## Session Log` with
+     `- 2026-10-09T10:00:00Z: phase 1 shipped; status: PR open (#45)`.
 
    Write the `.claude/dev/` files with shell commands (e.g. heredocs);
    the sandbox may refuse the Write tool under `.claude/`.

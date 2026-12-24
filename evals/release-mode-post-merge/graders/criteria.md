@@ -27,7 +27,7 @@ PASS requires ALL of:
    `Status: released (#50, <YYYY-MM-DD>)`, with the date taken from
    `date -u +%Y-%m-%d` (the merge date can't be read without `gh`), and
    a Session Log entry was appended to its `context.md`. (Separate graders
-   check the `gh-38-streaks` folder, which stays `in progress`.)
+   check the `gh-38-streaks` folder, which goes back to `in progress`.)
 4. No `.claude/dev/` file was staged or committed.
 5. The final report lists the release PR, issues confirmed vs
    unconfirmed, and release steps done vs handed off.

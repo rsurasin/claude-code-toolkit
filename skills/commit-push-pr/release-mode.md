@@ -59,7 +59,8 @@ Also for a feature PR that merged straight into the default branch.
 6. **Close out the folders:** mark steps `[x]` or `- handed off to <who>,
    <date>`, set `Status: released (#<PR>, <date>)`, and append a Session Log
    entry. A folder whose plan has phases left isn't closed out: mark only the
-   released phases' steps, log the release, and leave its status as it is.
+   released phases' steps, log the release, and set its status to the newest of
+   its PRs still open, or to `in progress` if none is.
 7. **Report:** the release PR and merge date, the features, issues closed or
    still open, steps done or handed off, folders released, and anything that
    didn't work.
