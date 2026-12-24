@@ -8,9 +8,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const {
-  isHarnessFile,
   isAgentOrSkillPrompt,
-  isNonCodeFile,
   isDocsOnlyFile,
   parseRawDiff,
   isDocsOnlyEntry,
@@ -19,14 +17,15 @@ const {
   isDocsOnlyDiff,
 } = require('./docs-only');
 
-test('harness files: instruction files, agent folders and lint configs, at any depth and in any case', () => {
+test('never docs-only: instruction files, agent folders and lint configs, at any depth and in any case', () => {
   for (const f of [
     'AGENTS.md', 'packages/api/AGENTS.md', '.agents/rules/testing.md', 'packages/api/.agents/rules/testing.md', '.claude/settings.json',
     'packages/api/.claude/rules/testing.md', 'packages/api/.cursor/rules/style.mdc', '.clinerules/project.md', '.github/copilot-instructions.md',
     '.GitHub/Copilot-Instructions.md', 'REVIEW.md', 'claude.md', 'docs/Agents.MD', 'AGENT.md', 'CONVENTIONS.md',
     'eslint.config.mjs', 'ruff.toml', '.golangci.toml', 'tslint.json', 'rustfmt.toml', '.swiftlint.yml', '.pre-commit-config.yaml', '.clang-tidy',
-  ]) assert.equal(isHarnessFile(f), true, f);
-  for (const f of ['src/index.js', 'docs/agents-guide.md', 'README.md']) assert.equal(isHarnessFile(f), false, f);
+    '.markdownlint-cli2.yaml', '.markdownlint.md', '.jshintrc', '.eslintignore', '.oxlintrc.json', 'stylelint.config.ts', '.rubocop_todo.yml', 'pyproject.toml',
+  ]) assert.equal(isDocsOnlyFile(f), false, f);
+  for (const f of ['docs/agents-guide.md', 'README.md']) assert.equal(isDocsOnlyFile(f), true, f);
 });
 
 test('docs-only leaves out code, harness files, and agent/skill prompts', () => {
@@ -50,7 +49,7 @@ test('docs-only leaves out code, harness files, and agent/skill prompts', () => 
     assert.equal(isDocsOnlyFile(f), true, `Expected docs-only file: ${f}`);
   }
 
-  // Non-code, but never docs-only for gate scoping: MDX (JSX), SVG
+  // Never docs-only either: MDX (JSX), SVG
   // (script), and CODEOWNERS (who must approve)
   for (const f of [
     'docs/a.mdx',
@@ -59,7 +58,6 @@ test('docs-only leaves out code, harness files, and agent/skill prompts', () => 
     '.github/CODEOWNERS',
     'docs/CODEOWNERS',
   ]) {
-    assert.equal(isNonCodeFile(f), true, `Expected non-code file: ${f}`);
     assert.equal(isDocsOnlyFile(f), false, `Expected non-docs-only file: ${f}`);
   }
 
@@ -75,7 +73,6 @@ test('docs-only leaves out code, harness files, and agent/skill prompts', () => 
     'apt.txt',
     'bindep.txt',
   ]) {
-    assert.equal(isNonCodeFile(f), false, `Expected dependency file to be code: ${f}`);
     assert.equal(isDocsOnlyFile(f), false, `Expected non-docs-only file: ${f}`);
   }
 
@@ -156,7 +153,6 @@ test('isDocsOnlyFile: fails closed on dependency .txt names, instruction-file ca
     'CMakeLists.TXT',
     'sub/cmakelists.txt',
   ]) {
-    assert.equal(isNonCodeFile(f), false, `Expected dependency/build file to be code: ${f}`);
     assert.equal(isDocsOnlyFile(f), false, `Expected non-docs-only file: ${f}`);
   }
 
@@ -174,7 +170,6 @@ test('isDocsOnlyFile: fails closed on dependency .txt names, instruction-file ca
     'CONVENTIONS.md',
     'pkg/Agents.md',
   ]) {
-    assert.equal(isHarnessFile(f), true, `Expected harness file: ${f}`);
     assert.equal(isDocsOnlyFile(f), false, `Expected harness file excluded from docs-only: ${f}`);
   }
 
