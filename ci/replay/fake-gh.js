@@ -19,6 +19,9 @@
  *   pr           set by `gh pr create`: { number, title, body, base, head, draft }
  *   runs         what `gh run list` returns
  *   issues       { "<number>": { title, body } }
+ *   old_review   for how many looks the review shown is a failed one from the
+ *                run before the other checks'
+ *   late         { "<check>": looks } before that check is listed
  *   comments     the PR's comments, as GraphQL returns them
  *   log          every command, and what each push was reviewed as
  */
@@ -153,7 +156,12 @@ function run(s, args) {
     case 'pr checks': {
       pull(s);
       const { pending, checks } = runCi(s);
-      const rows = s.required.map((name) => ({ name, bucket: pending ? 'pending' : checks[name] || 'pass', state: pending ? 'PENDING' : 'COMPLETED', link: `${URL}/checks` }));
+      const old = !pending && s.old_review > 0 && s.old_review--;
+      const listed = s.required.filter((name) => pending || !(s.late && s.late[name] > 0 && s.late[name]--));
+      const rows = listed.map((name) => {
+        const stale = old && name === 'review';
+        return { name, workflow: 'CI', bucket: pending ? 'pending' : stale ? 'fail' : checks[name] || 'pass', state: pending ? 'PENDING' : 'COMPLETED', link: `https://github.com/acme/shop/actions/runs/${stale ? 1 : 2}/job/1` };
+      });
       if (flags.json) return show(rows, flags);
       return rows.map((r) => `${r.name}\t${r.bucket}\t0\t${r.link}`).join('\n');
     }

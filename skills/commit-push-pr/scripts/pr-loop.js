@@ -26,6 +26,7 @@ const { client } = ci('github');
 const pub = ci('publish');
 const risk = ci('risk');
 const { bodyErrors, TEMPLATE_PATHS } = ci('pr-body');
+const { normalizeLogin } = ci('untrusted');
 
 const REVIEW = 'review';
 const PR_BODY = 'pr-body';
@@ -65,9 +66,9 @@ function connect() {
   return { repo, api: client({ token: '', repo, api: API, fetch: ghFetch }) };
 }
 
-/** The PR's required checks: `[{ name, bucket, link }]`, none while GitHub has yet to start them. */
+/** The PR's required checks: `[{ name, bucket, link, workflow }]`, none while GitHub has yet to start them. */
 function checksOf(repo, pr) {
-  const p = gh(['pr', 'checks', String(pr), '--required', '--json', 'name,bucket,link', '-R', repo]);
+  const p = gh(['pr', 'checks', String(pr), '--required', '--json', 'name,bucket,link,workflow', '-R', repo]);
   if (p.stdout.trim().startsWith('[')) return JSON.parse(p.stdout);
   if (/no (required )?checks reported/i.test(p.stderr)) return [];
   throw new Error(firstLine(p.stderr) || 'gh pr checks failed');
@@ -75,7 +76,7 @@ function checksOf(repo, pr) {
 
 /** Why a review run posted no round, from the App's own comment, or null. */
 function failureOf(comments, { bot, sha, after }) {
-  const said = comments.filter((c) => c.author && c.author.__typename === 'Bot' && c.author.login.replace(/\[bot\]$/, '') === bot
+  const said = comments.filter((c) => c.author && c.author.__typename === 'Bot' && normalizeLogin(c.author.login) === normalizeLogin(bot)
     && c.createdAt > after && c.body.startsWith('## Claude review — failed') && c.body.includes(`\`${sha.slice(0, 7)}\``)).pop();
   if (!said) return null;
   const status = pub.STATUSES.find((s) => said.body.includes(`**Status:** \`${s}\``)) || 'review-failed';
@@ -131,14 +132,23 @@ function decide({ sha, checks, comments, bot }) {
   return { ...out, next: 'done', why: `${fixRounds} fix rounds are used up; these stay open: ${left}` };
 }
 
+/** The workflow run a check belongs to, 0 when its link doesn't name one. Later runs have higher IDs. */
+const runOf = (check) => Number((String(check.link).match(/\/actions\/runs\/(\d+)/) || [])[1] || 0);
+
 /** One look: `{ pending }` while there is nothing to decide on, else decide()'s answer. */
 async function look({ api, repo }, { pr, sha, bot }) {
   const pull = await api.pull(pr);
   if (pub.isStale(sha, pull.headRefOid)) return { pending: `the PR's head is ${pull.headRefOid.slice(0, 7)}, not ${sha.slice(0, 7)}` };
   const checks = checksOf(repo, pr);
-  if (!checks.some((c) => c.name === REVIEW)) return { pending: 'the checks have not started' };
+  const review = checks.find((c) => c.name === REVIEW);
+  if (!review) return { pending: 'the checks have not started' };
+  const missing = [...await api.requiredChecks(pull.baseRefName)].filter((name) => !checks.some((c) => c.name === name));
+  if (missing.length) return { pending: `not started: ${missing.join(', ')}` };
   const running = checks.filter((c) => c.bucket === 'pending').map((c) => c.name);
   if (running.length) return { pending: `running: ${running.join(', ')}` };
+  // The review job starts after `check`. Until then a new run of the same
+  // commit (a body edit) still shows the last run's review.
+  if (checks.some((c) => c.workflow === review.workflow && runOf(c) > runOf(review))) return { pending: 'the review of the newest run has not started' };
   return decide({ sha, checks, comments: (await api.comments(pr)).nodes, bot });
 }
 

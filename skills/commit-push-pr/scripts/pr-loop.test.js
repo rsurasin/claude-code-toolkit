@@ -174,6 +174,25 @@ test('a review that could not run says why: again once, or a stop when it needs 
   assert.deepStrictEqual([r.next, r.status, r.why], ['rerun', 'review-failed', 'the session left no report']);
   s.set({ reviews: [{ failure: { status: 'guard-failed', reason: 'the token expired' } }], ci: [], comments: [] });
   assert.deepStrictEqual([(await s.wait(sha)).next], ['stop']);
+  assert.deepStrictEqual([(await s.wait(sha, '--bot', '@Claude-Reborn[bot]')).next], ['stop'], 'the login however it is typed');
+});
+
+test('wait never decides on a review from an older run, or before every required check is listed', async (t) => {
+  const s = setup(t, { reviews: [[]] });
+  const sha = s.push('one\ntwo\n');
+  s.open();
+  assert.strictEqual((await s.wait(sha)).next, 'done');
+  // The body was edited: `check` is done in the new run, whose review isn't listed yet.
+  s.set({ old_review: 1 });
+  const early = await s.run('wait', '--pr', 5, '--sha', sha, '--minutes', 0);
+  assert.deepStrictEqual([early.code, /the review of the newest run has not started/.test(early.out)], [3, true]);
+  s.set({ old_review: 2 });
+  assert.strictEqual((await s.wait(sha)).next, 'done');
+  assert.strictEqual(s.read().old_review, 0);
+  s.set({ required: ['check', 'pr-body', 'review', 'lint'], late: { lint: 1 } });
+  const late = await s.run('wait', '--pr', 5, '--sha', sha, '--minutes', 0);
+  assert.deepStrictEqual([late.code, /not started: lint/.test(late.out)], [3, true]);
+  assert.strictEqual((await s.wait(sha)).next, 'done');
 });
 
 test('wait gives up after its minutes, and says to run again', async (t) => {
