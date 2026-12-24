@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^## Plan Changes\n+(?:- [^\n]*\n+)*- [^\n]*(?:order|sort|by date)'
+pattern: '^## Plan Changes\n(?:(?!## )[^\n]*\n)*?- (?:(?!\n(?:- |## |\n))[\s\S])*(?:order|sort|by date)'
 flags: im
 target:
   source: file
