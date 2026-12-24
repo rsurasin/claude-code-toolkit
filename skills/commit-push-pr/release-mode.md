@@ -26,9 +26,10 @@ the user.
    <release point>..origin/<integration>`, and the same-repo issues they close
    (`Closes #N`; skip negated mentions).
 4. **Release steps:** map the PRs to their task folders with dev-tasks'
-   Release closeout (`dev-tasks.js map-prs`) and collect `## Release Steps`. A
-   PR with no folder reads "release steps unknown" under "Needs human review".
-   Tell the user, never the PR, about folders that match no PR.
+   Release closeout (`dev-tasks.js map-prs`) and collect `## Release Steps`,
+   leaving out those of a phase that isn't in this release. A PR with no folder
+   reads "release steps unknown" under "Needs human review". Tell the user,
+   never the PR, about folders that match no PR.
 5. **Open it** as in `SKILL.md` section 2, from `<integration>` to
    `<default>`, titled `Release <integration> → <default> (<YYYY-MM-DD>)`. Add
    two sections to the template: `## Features` (one line per PR) and
@@ -57,7 +58,8 @@ Also for a feature PR that merged straight into the default branch.
    off as a checklist naming who does it (default: the user).
 6. **Close out the folders:** mark steps `[x]` or `- handed off to <who>,
    <date>`, set `Status: released (#<PR>, <date>)`, and append a Session Log
-   entry.
+   entry. A folder whose plan has phases left isn't closed out: mark only the
+   released phases' steps, log the release, and leave it `in progress`.
 7. **Report:** the release PR and merge date, the features, issues closed or
    still open, steps done or handed off, folders released, and anything that
    didn't work.

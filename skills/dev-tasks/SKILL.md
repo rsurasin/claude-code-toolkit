@@ -104,8 +104,8 @@ phase's PR has been through its review, go on with the next phase:
 - **It does, or you aren't sure:** branch from the open PR's branch, note that
   commit in `context.md`, and work and commit locally. Don't push or open a PR:
   the review runs only on PRs into the base. Once the user has merged the first
-  PR, run `git rebase --onto origin/<base> <noted commit>`, then the check, and
-  ship. Go one phase past an open PR at most.
+  PR, run `git fetch origin`, then `git rebase --onto origin/<base> <noted
+  commit>`, then the check, and ship. Go one phase past an open PR at most.
 - **Its PR ended in a hard stop:** build nothing on it.
 
 ## Status & Release Tracking
@@ -120,9 +120,13 @@ The last line of `tasks.md` MUST be one of these four exact states (keep
    and closeout completed (never set before merge)
 
 Append `status: <new state>` to `context.md` `## Session Log` on every
-transition (and `release PR closed (#N)` if a release PR closes unmerged). With
-several PRs, the last line names the newest one and the Session Log has a line
-for each; go back to `in progress` when they are merged and tasks remain.
+transition (and `release PR closed (#N)` if a release PR closes unmerged).
+
+**A plan with several phases:** the last line names the newest PR, and the
+Session Log has a line for each. While phases remain, a merge or a release is
+only logged there and the status goes back to `in progress`, never `merged to`
+or `released`: the folder is closed out with its last phase. Name the phase in
+each release step, and take only the phases that merged into a release.
 
 ## Session Start, End & Release Closeout
 
