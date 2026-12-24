@@ -36,7 +36,7 @@ the user.
    `## Release steps` (a checklist, with secret names but never values). End
    the summary with one `Closes #N` per issue. A migration or a step that
    can't be undone makes the release a one-way door: record it with
-   `--one-way`. Append `release PR open (#N)` to each folder's Session Log.
+   `--one-way`, and say so under "Needs human review". Append `release PR open (#N)` to each folder's Session Log.
    If the release PR is already open, its body only takes dated entries.
 6. **Wait** as in `SKILL.md` section 3, but fix nothing on `<integration>`:
    what the review finds becomes a fix PR to `<integration>`, and the release
