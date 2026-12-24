@@ -91,8 +91,7 @@ Audit the diff directly, in one pass (no nested review subagents):
 
 ## Severity and Tags
 
-Every finding carries one severity, defined by consequence — synced verbatim
-with `skills/pr-description/SKILL.md`:
+Every finding carries one severity, defined by consequence:
 
 - **CRITICAL** — exploitable security vulnerability, data loss or
   corruption, or a change that breaks a core path for every user.
@@ -120,7 +119,8 @@ likelihood only when the triggering state is shown to be unreachable.
 
 Every finding also has a `status`:
 - **introduced** — in added or changed lines, caused or worsened by the
-  diff, or adds, bumps or newly calls a vulnerable dependency. When unsure,
+  diff, an old problem the diff gives a new way to reach, or adds, bumps or
+  newly calls a vulnerable dependency. When unsure,
   introduced.
 - **existing** — already present at the merge base and not worsened.
 - **resolved** (round 2 on) — an earlier finding the new commits removed,
@@ -183,7 +183,6 @@ name and write the whole report again.
 
 ```json
 {
-  "schema": "code-review/v2",
   "kind": "review",
   "range": "<range from run.json>",
   "merge_base": "1a2b3c4",

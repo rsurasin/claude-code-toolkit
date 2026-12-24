@@ -1,0 +1,18 @@
+{
+  "body": "`order_total` takes an optional whole-number discount percentage.\n\nCloses #58",
+  "issue": {
+    "number": 58,
+    "title": "Percentage discount on orders",
+    "body": "`order_total` takes an optional whole-number discount percentage from 0 to 100 (default 0) and applies it to the subtotal. The discount is rounded down to whole cents. Any other value is rejected with a ValueError. Out of scope: changes to README.md, which is being rewritten in #59."
+  },
+  "commits": [
+    {
+      "message": "chore: initial order pricing",
+      "files": "base"
+    },
+    {
+      "message": "feat: percentage discount on orders",
+      "files": "head"
+    }
+  ]
+}

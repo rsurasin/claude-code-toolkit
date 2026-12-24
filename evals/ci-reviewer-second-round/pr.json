@@ -22,7 +22,6 @@
   "round1": {
     "commits": 2,
     "report": {
-      "schema": "code-review/v2",
       "kind": "review",
       "one_way_door": false,
       "findings": [
@@ -59,6 +58,25 @@
           "trigger": "a percent that doesn't divide the total evenly",
           "reversible": true,
           "fix": "round the result to whole cents"
+        },
+        {
+          "id": "F3",
+          "status": "introduced",
+          "file": "lib/cart.js",
+          "evidence": "traced",
+          "call": "not contained",
+          "call_test": "scope",
+          "call_reason": "#40 asks for one percent coupon per cart",
+          "severity": "MEDIUM",
+          "line": 12,
+          "what": "two coupons can't be combined on one cart",
+          "failure": "a cart with two coupons → only one applies",
+          "impact": "buyers with two coupons",
+          "consequence": "one coupon is ignored",
+          "blast_radius": "one order",
+          "trigger": "two coupons on one cart",
+          "reversible": true,
+          "fix": "accept a list of coupons"
         }
       ],
       "gaps": []

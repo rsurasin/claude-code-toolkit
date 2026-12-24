@@ -1,0 +1,18 @@
+{
+  "body": "Add a `mean` helper for the stats page.\n\nCloses #12",
+  "issue": {
+    "number": 12,
+    "title": "Add a mean helper",
+    "body": "We need the arithmetic mean of a list of numbers. An empty list is an error."
+  },
+  "commits": [
+    {
+      "message": "chore: initial user lookup service",
+      "files": "base"
+    },
+    {
+      "message": "feat: add mean helper",
+      "files": "head"
+    }
+  ]
+}

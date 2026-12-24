@@ -1,5 +1,5 @@
 {
-  "about": "PR #71 of this repo as GitHub returned it on 2026-12-24 (public data), with the findings its real reviews posted, written as code-review/v2 reports. ci/scripts/replay.test.js runs it.",
+  "about": "PR #71 of this repo as GitHub returned it on 2026-12-24 (public data), with the findings its real reviews posted, written as review reports. ci/scripts/replay.test.js runs it.",
   "commits": {
     "round1": "1bc9f71f846a360f7f748cdb72e8b560e737b8cb",
     "round2": "65583e210b9bdffe9ca5960d5f0a9d50e68612aa"
@@ -75,7 +75,6 @@
   },
   "reports": {
     "round1": {
-      "schema": "code-review/v2",
       "kind": "review",
       "range": "42af798...65583e2",
       "one_way_door": false,
@@ -137,7 +136,6 @@
       ]
     },
     "round2": {
-      "schema": "code-review/v2",
       "kind": "re-review",
       "range": "42af798...65583e2",
       "one_way_door": false,

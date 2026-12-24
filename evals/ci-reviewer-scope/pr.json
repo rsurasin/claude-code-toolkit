@@ -1,0 +1,18 @@
+{
+  "body": "Password reset by an emailed link, valid for 15 minutes.\n\nCloses #31\n\n## Scope changes\n- 2026-12-20 The maintainer added: a successful reset also signs the user out everywhere, with `store.delete_sessions(user_id)`.",
+  "issue": {
+    "number": 31,
+    "title": "Password reset by email link",
+    "body": "Users who forget their password get an emailed reset link, valid for 15 minutes. On the reset page they choose a new password; the same rules as signup apply (8-64 printable ASCII characters, symbols allowed). Out of scope: changes to login."
+  },
+  "commits": [
+    {
+      "message": "chore: initial password rules",
+      "files": "base"
+    },
+    {
+      "message": "feat: reset a password by email link",
+      "files": "head"
+    }
+  ]
+}

@@ -4,7 +4,7 @@ description: >
   Critically review an implementation plan in a fresh-context subagent before
   execution. Acts as a skeptical staff engineer checking edge cases,
   architecture, ordering, one-way doors, and testing, returning a
-  LOW/MEDIUM/HIGH/CRITICAL risk level (pr-description's levels, adapted for
+  LOW/MEDIUM/HIGH/CRITICAL risk level (the CI review's levels, adapted for
   plans). Use when the user asks, once a complicated feature or bug fix has
   its plan written to the dev-tasks `plan.md` (a Plan Mode plan counts too),
   or proactively before executing a one-way-door plan.

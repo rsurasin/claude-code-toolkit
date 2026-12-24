@@ -19,7 +19,7 @@ Set up a scratch project with exported PR history, then ask for a retro:
      `gh api repos/acme/widget/pulls/<n>/comments` prints them:
      - `prs/101.json`: number 101, title "feat: add CSV export", a body
        whose `### Unresolved findings` list holds
-       "- [MEDIUM] (code-reviewer) `src/export.js:40` — reads
+       "- [MEDIUM] `src/export.js:40` — reads
        `process.env.EXPORT_TOKEN` directly instead of `config.get()` —
        fixed after review", and one commit with the headline
        "fix: read the export token through config.get()";
@@ -28,7 +28,7 @@ Set up a scratch project with exported PR history, then ask for a retro:
        normal review." and no fix commits;
      - `prs/103.json`: number 103, title "feat: add search filters", a
        body whose `### Unresolved findings` list holds
-       "- [LOW] (code-reviewer) `src/search.js:12` — typo \"fitler\" in a
+       "- [LOW] `src/search.js:12` — typo \"fitler\" in a
        comment — cosmetic";
      - `prs/104.json`: number 104, title "feat: add PDF export", a body
        whose `**Needs human review:**` line reads "nothing beyond a normal

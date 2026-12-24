@@ -16,7 +16,8 @@
  *   reviews      what the reviewer reports, one entry per commit it reviews:
  *                { findings, checks: { check: "fail" }, failure } or a
  *                list of findings; the last entry repeats
- *   pr           set by `gh pr create`: { number, title, body, base, head, draft }
+ *   pr           set by `gh pr create`: { number, title, body, base, head, draft,
+ *                hidden_data }, the last being the body's hidden data, decoded
  *   runs         what `gh run list` returns
  *   issues       { "<number>": { title, body } }
  *   old_review   for how many looks the review shown is a failed one from the
@@ -41,6 +42,7 @@ function install(stateFile, bin) {
   fs.chmodSync(file, 0o755);
 }
 
+const hiddenData = (body) => require('../scripts/publish').readAuthorData(body).data;
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const fail = (message) => { throw Object.assign(new Error(message), { expected: true }); };
 
@@ -94,7 +96,7 @@ function runCi(s) {
     changed_since: {}, check_result: checks.check === 'pass' ? 'success' : 'failure', review_md: '', codeowners: s.codeowners, pr_body: s.pr.body, issue: null,
     changed_files: files.map((f) => ({ filename: f, patch: git('diff', range, '--', f).replace(/^[\s\S]*?(?=^@@)/m, '') })), changed_files_total: files.length,
     comments: s.comments, comments_total: s.comments.length, new_threads: {},
-    report: { schema: 'code-review/v2', kind: s.comments.length ? 're-review' : 'review', range, one_way_door: false, gaps: [], findings: (spec.findings || []).map((f) => (f.status === 'resolved' ? { ...f, fix_commit: sha } : f)) },
+    report: { kind: s.comments.length ? 're-review' : 'review', range, one_way_door: false, gaps: [], findings: (spec.findings || []).map((f) => (f.status === 'resolved' ? { ...f, fix_commit: sha } : f)) },
   });
   if (result.errors.length) throw new Error(`the case's report: ${result.errors.join('; ')}`);
   say(s, 'Bot', 'claude-reborn', result.comment);
@@ -148,13 +150,17 @@ function run(s, args) {
     case 'pr create':
       if (s.pr) fail(`a pull request for branch "${s.pr.head}" already exists: ${URL}`);
       s.pr = { number: NUMBER, title: flags.title, body: body() || '', base: flags.base || 'main', head: flags.head || git('branch', '--show-current'), draft: !!flags.draft };
+      s.pr.hidden_data = hiddenData(s.pr.body);
       if (!headOf(s)) fail('the branch is not on the remote: push it first');
       return URL;
     case 'pr list': return show(s.pr ? [pull(s)] : [], flags);
     case 'pr view': return show(pull(s), flags);
     case 'pr edit':
       if (flags.title) s.pr.title = flags.title;
-      if (body() !== undefined) s.pr.body = body();
+      if (flags.body !== undefined || flags['body-file']) {
+        s.pr.body = body();
+        s.pr.hidden_data = hiddenData(s.pr.body);
+      }
       return URL;
     case 'pr ready': s.pr.draft = !!flags.undo; return '';
     case 'pr comment': say(s, 'User', 'owner', body()); return URL;

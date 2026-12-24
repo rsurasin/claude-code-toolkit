@@ -8,28 +8,15 @@ const path = require('node:path');
 
 const {
   parseFrontmatter,
-  diffLines,
   checkManifests,
   checkComponentFrontmatter,
   checkEvals,
   checkReadmeRoster,
-  checkSeverityScale,
   checkRepo,
   main,
 } = require('./check-repo');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
-
-const SAMPLE_SEVERITY_SCALE = [
-  '- **CRITICAL** — exploitable security vulnerability or data loss.',
-  '- **HIGH** — a reachable path produces a wrong result.',
-  '- **MEDIUM** — wrong behavior under specific but plausible conditions.',
-  '- **LOW** — hardening, simplification, reuse, or naming.',
-  '',
-  'Style alone is not a finding, unless a project rule requires it; then it is LOW.',
-  '',
-  'A one-line fix for a real race is still HIGH.',
-].join('\n');
 
 /**
  * Create a minimal, fully valid synthetic plugin repository in a temp dir.
@@ -75,20 +62,16 @@ function createValidFixtureRepo() {
 
   write(
     'agents/code-reviewer.md',
-    `---\nname: code-reviewer\ndescription: >\n  Reviews diffs.\nmodel: opus\ntools:\n  - Read\n  - Bash\n---\n\n# Code Reviewer\n\n## Severity and Tags\n\nCode-reviewer intro paragraph (differs from other files).\n\n${SAMPLE_SEVERITY_SCALE}\n\nEvery finding also has a \`status\`:\n\n- **introduced**\n`
+    `---\nname: code-reviewer\ndescription: >\n  Reviews diffs.\nmodel: opus\ntools:\n  - Read\n  - Bash\n---\n\n# Code Reviewer\n`
   );
   write(
     'agents/agent-sync.md',
     `---\nname: agent-sync\ndescription: Audits instruction files.\n---\n\n# Agent Sync\n`
   );
-  write(
-    'ci/reviewer.md',
-    `# CI Reviewer\n\n## Severity and Tags\n\nCI reviewer intro paragraph.\n\n${SAMPLE_SEVERITY_SCALE}\n\nEvery finding also has a \`status\`:\n\n- **introduced**\n`
-  );
 
   write(
     'skills/pr-description/SKILL.md',
-    `---\nname: pr-description\ndescription: Generates PR descriptions.\n---\n\n# PR Description\n\n### Severity Scale\n\nPR-description canonical intro paragraph.\n\n${SAMPLE_SEVERITY_SCALE}\n\n### Rules of evidence\n\nEvidence rules.\n`
+    `---\nname: pr-description\ndescription: Generates PR descriptions.\n---\n\n# PR Description\n`
   );
   write(
     'skills/commit-message/SKILL.md',
@@ -127,7 +110,7 @@ function createValidFixtureRepo() {
   return { dir, write };
 }
 
-test('real repository passes all 5 consistency checks', () => {
+test('real repository passes all 4 consistency checks', () => {
   const res = checkRepo(REPO_ROOT);
   assert.equal(
     res.ok,
@@ -136,7 +119,7 @@ test('real repository passes all 5 consistency checks', () => {
       .map((e) => `[${e.check}] ${e.message}`)
       .join('\n')}`
   );
-  assert.equal(res.checks.length, 5);
+  assert.equal(res.checks.length, 4);
   assert.ok(res.checks.every((c) => c.ok));
 });
 
@@ -717,51 +700,6 @@ test('checkReadmeRoster: catches missing/stale agents & skills in tables, headin
   }
 });
 
-test('checkSeverityScale: detects verbatim drift and prints line-by-line diff', () => {
-  const { dir, write } = createValidFixtureRepo();
-  try {
-    const drifted = SAMPLE_SEVERITY_SCALE.replace(
-      'A one-line fix for a real race is still HIGH.',
-      'A one-line fix for a real race is MEDIUM.'
-    );
-    write(
-      'agents/code-reviewer.md',
-      `---\nname: code-reviewer\ndescription: Reviews diffs.\n---\n\n## Severity and Tags\n\nIntro.\n\n${drifted}\n\nEvery finding also has a \`status\`:\n`
-    );
-
-    const res = checkSeverityScale(dir);
-    assert.equal(res.ok, false);
-    assert.equal(res.errors.length, 1);
-    assert.match(res.errors[0], /skills\/pr-description\/SKILL\.md:\d+-\d+/);
-    assert.match(res.errors[0], /agents\/code-reviewer\.md:\d+-\d+/);
-    assert.match(res.errors[0], /^- A one-line fix for a real race is still HIGH\.$/m);
-    assert.match(res.errors[0], /^\+ A one-line fix for a real race is MEDIUM\.$/m);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('checkSeverityScale: the CI reviewer prompt is held to the same scale', () => {
-  const { dir, write } = createValidFixtureRepo();
-  try {
-    assert.equal(checkSeverityScale(dir).ok, true);
-    const drifted = SAMPLE_SEVERITY_SCALE.replace(
-      'A one-line fix for a real race is still HIGH.',
-      'A one-line fix for a real race is LOW.'
-    );
-    write('ci/reviewer.md', `# CI Reviewer\n\n## Severity and Tags\n\nIntro.\n\n${drifted}\n\nEvery finding also has a \`status\`:\n`);
-    const res = checkSeverityScale(dir);
-    assert.equal(res.ok, false);
-    assert.equal(res.errors.length, 1);
-    assert.match(res.errors[0], /ci\/reviewer\.md:\d+-\d+/);
-    assert.match(res.errors[0], /^\+ A one-line fix for a real race is LOW\.$/m);
-    fs.rmSync(path.join(dir, 'ci/reviewer.md'));
-    assert.match(checkSeverityScale(dir).errors.join('\n'), /ci\/reviewer\.md: file not found/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test('checkEvals: reads case rows only from the "## ... Cases" sections', () => {
   const { dir, write } = createValidFixtureRepo();
   try {
@@ -880,51 +818,6 @@ test('checkReadmeRoster: reports missing sections and reads a tree whose last en
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test('checkSeverityScale: ignores headings inside fences and reports a missing heading or file', () => {
-  const { dir, write } = createValidFixtureRepo();
-  try {
-    // A fenced `# comment` must not end the block early, so drift after it is caught.
-    const withFence = SAMPLE_SEVERITY_SCALE.replace(
-      'A one-line fix for a real race is still HIGH.',
-      '```\n# grade as HIGH\n```\n\nA one-line fix for a real race is still HIGH.'
-    );
-    const write2 = (scale) => {
-      write(
-        'skills/pr-description/SKILL.md',
-        `---\nname: pr-description\ndescription: PRs.\n---\n\n### Severity Scale\n\n${withFence}\n\n### Next\n`
-      );
-      write(
-        'agents/code-reviewer.md',
-        `---\nname: code-reviewer\ndescription: Review.\n---\n\n## Severity and Tags\n\n${scale}\n\nEvery finding also has a \`status\`:\n`
-      );
-      write('ci/reviewer.md', `# CI Reviewer\n\n## Severity and Tags\n\n${withFence}\n\nEvery finding also has a \`status\`:\n`);
-    };
-    write2(withFence);
-    let res = checkSeverityScale(dir);
-    assert.equal(res.ok, true, JSON.stringify(res.errors, null, 2));
-
-    write2(withFence.replace('is still HIGH.', 'is MEDIUM.'));
-    res = checkSeverityScale(dir);
-    assert.equal(res.ok, false);
-    assert.match(res.errors[0], /^\+ A one-line fix for a real race is MEDIUM\.$/m);
-
-    write('agents/code-reviewer.md', '---\nname: code-reviewer\ndescription: x\n---\n\n## Scale\n');
-    res = checkSeverityScale(dir);
-    assert.ok(res.errors.some((e) => /code-reviewer\.md: Severity Scale extraction failed \(section heading not found\)/.test(e)));
-
-    fs.rmSync(path.join(dir, 'agents/code-reviewer.md'));
-    res = checkSeverityScale(dir);
-    assert.ok(res.errors.some((e) => /agents\/code-reviewer\.md: file not found/.test(e)));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('diffLines: produces expected unified diff lines', () => {
-  const diff = diffLines(['a', 'b', 'c'], ['a', 'x', 'c', 'd']);
-  assert.deepEqual(diff, ['  a', '- b', '+ x', '  c', '+ d']);
 });
 
 test('main(): CLI entry point handles --help, --repo, --json, failures, and invalid args', () => {

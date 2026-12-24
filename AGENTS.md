@@ -26,26 +26,18 @@ the ruleset on `main` is what blocks a direct or forced push there.
 
 ## Structure
 
-- `agents/*.md` (2) — `code-reviewer` (single-pass fresh-context PR/branch
-  reviewer covering bugs, caller impact, security + installed scanners, perf,
-  docs/harness factual drift, grading & containment) and `agent-sync`
-  (cross-harness instruction file auditor + rule-pruning checks).
-- `skills/<name>/SKILL.md` (5) — `pr-description`,
-  `commit-push-pr` (+ `release-mode.md`), `dev-tasks`, `sharpen`, and
-  `review-plan`. Phrase argument handling in prose ("if the user provided
-  X") rather than with `$ARGUMENTS` placeholders: those are Claude Code-only,
-  and the same skills run in Antigravity and pi.
+- `agents/agent-sync.md` — the only agent: a cross-harness instruction file
+  auditor with rule-pruning checks.
+- `skills/<name>/SKILL.md` (4) — `commit-push-pr` (+ `release-mode.md`),
+  `dev-tasks`, `sharpen`, and `review-plan`. Phrase argument handling in prose
+  ("if the user provided X") rather than with `$ARGUMENTS` placeholders: those
+  are Claude Code-only, and the same skills run in Antigravity and pi.
 - `skills/<name>/scripts/*.js` — zero-dependency CommonJS validators +
   `node:test` suites (`*.test.js`):
-  - `skills/pr-description/scripts/review-report.js` (the `code-review/v1`
-    reviewer report: check, derive, render), `render-pr-body.js` (the PR
-    body from the `pr-body/v1` input and the reports),
-    `verify-risk-level.js` & `check-pr-body.js` (prose checks)
   - `skills/commit-push-pr/scripts/pr-loop.js` (the PR loop's steps: is the
     review required, does the body pass, wait for the round and say what
     comes next, copy `/accept` comments into `context.md`; it reads GitHub
-    through `gh` and trusts only what `ci/scripts/` trusts) and
-    `ship-context.js` (the diff's scope, used by `ci/`)
+    through `gh` and trusts only what `ci/scripts/` trusts)
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
@@ -53,7 +45,7 @@ the ruleset on `main` is what blocks a direct or forced push there.
   use this toolkit (`templates/ci.yml` is their starter workflow; they pin
   a commit SHA). `action.yml` runs one round: `ci-review.js prepare` writes
   what the reviewer reads as files, the model follows `reviewer.md` with no
-  shell and writes a `code-review/v2` report, `check` sends a bad report
+  shell and writes a JSON report, `check` sends a bad report
   back once, and `publish` grades and posts it. `close-threads` closes the
   threads of resolved findings. The App's two tokens exist only after the
   model is done: the one that posts can't write the repo's contents, and the
@@ -65,6 +57,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
     (the round comment and its hidden state, the scope log, threads),
     `untrusted.js` (cleans outside text) and `overview.js` (the one comment
     that follows the PR across rounds)
+  - `review-report.js` (the report's format, and its findings against the
+    diff), `docs-only.js` (is a diff only docs?) and `secrets.js` (the scan of
+    everything about to be public)
   - `github.js` (the API client), `transcript.js` (the session record: every
     tool call the review made), `pr-body.js`, and `pr-data.js` (records what
     the verify skill ran in the PR body)
@@ -76,10 +71,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
   what it touches. Run it before opening or updating a PR here.
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
   sync, `"source": "./"`), component frontmatter, eval frontmatter +
-  `evals/README.md` parity, `README.md` roster/tree parity, and verbatim
-  Severity Scale parity across `skills/pr-description/SKILL.md`,
-  `agents/code-reviewer.md` and `ci/reviewer.md`. Also update `docs/agentic-loop.html` when
-  changing workflow, risk rubric, fix-loop bounds, or hard stops.
+  `evals/README.md` parity, and `README.md` roster/tree parity. Also update
+  `docs/agentic-loop.html` when changing workflow, risk rubric, fix-loop
+  bounds, or hard stops.
 - `.github/workflows/ci.yml` — three jobs, matched by name in `main`'s
   ruleset, so never rename one: `check` (`check-repo.js` and all unit
   tests), `pr-body`, and `review`, which runs the PR's own copy of `ci/` and
