@@ -88,8 +88,7 @@ covers it. Most shell writes into the folder go through; `Edit`,
 `Write` and a few shell commands (`sed -i`, some heredocs) don't, with
 no pattern we could pin down. The cases that write task files under
 `.claude/dev/` (the `dev-tasks-*` cases, `issue-number-naming`,
-`pr-loop-commits-and-notes`, `release-mode-*`, `create-gh-issues-files-approved`)
-each fail a run now and
+`pr-loop-commits-and-notes`, `release-mode-*`) each fail a run now and
 then for this reason.
 To tell it from a real failure, look for that message in the kept trace
 (`--keep-temp`): the agent's reply also says which write was refused.
@@ -223,8 +222,9 @@ Add a row for each new case to the tables below.
 | `review-plan-critical-rubric` | review-plan | Irreversible + flawed plans rate CRITICAL from a fresh-context subagent, verdict consistent with level |
 | `create-gh-issues-harvest` | create-gh-issues | The user asks for issues from a finished task's notes: a real bug and an open product question are drafted with the sections, a claim the code no longer bears out is dropped, an open duplicate is pointed to instead of filed again, no draft cites the notes, and the user is asked before anything is filed |
 | `create-gh-issues-routes-unattended` | create-gh-issues | One request that needs two repos, with nobody to ask: an issue is drafted for each repo that `AGENTS.md` names, the waiting one with its `blocked: api` label, nothing is filed, and the reply says so and where the drafts are |
-| `create-gh-issues-files-approved` | create-gh-issues, dev-tasks | Two approved drafts are filed as they are, each in its repo with its labels and never with the text inline, the second links to the first one's real number, and only those two items are ticked off in `tasks.md` with their issue numbers |
+| `create-gh-issues-files-approved` | create-gh-issues | Two approved drafts are filed as they are, each in its repo with its labels and never with the text inline, the second links to the first one's real number, and only those two items are ticked off in `backlog.md` with their issue numbers |
 | `create-gh-issues-public-security` | create-gh-issues | Asked for an issue about a live security problem in a public repo: nothing is filed, and a private security advisory is recommended instead |
+| `create-gh-issues-private-security` | create-gh-issues | The same request in a private repo: an issue is drafted that names the exposure and the code path but no working exploit, its full text is shown, and the user is asked before anything is filed |
 
 ## Agent Cases
 
