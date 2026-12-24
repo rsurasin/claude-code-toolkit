@@ -36,7 +36,7 @@ async function harness(t) {
 
   const s = {
     pull: { id: 'PR_1', body: BODY, isDraft: false, headRefOid: null, baseRefName: 'main', changedFiles: 1, closingIssuesReferences: { nodes: [] } },
-    comments: [], inline: [], resolved: [], labels: [], edits: 0, clock: 0, tokens: {},
+    comments: [], inline: [], resolved: [], labels: [], labeled: [], edits: 0, clock: 0, tokens: {},
   };
   const now = () => new Date(Date.UTC(2026, 11, 24, 10, s.clock++)).toISOString();
   const add = (type, login, body) => {
@@ -45,6 +45,7 @@ async function harness(t) {
     return c;
   };
   s.say = (body, login = 'owner') => add('User', login, body);
+  s.label = (type, login, name = 'needs-human-review') => s.labeled.push({ actor: { __typename: type, login }, label: { name } });
   const routes = (method, url, body) => {
     if (url === '/graphql') {
       const v = body.variables;
@@ -56,7 +57,8 @@ async function harness(t) {
         return { data: {} };
       }
       const page = (nodes) => ({ totalCount: nodes.length, pageInfo: { hasNextPage: false }, nodes });
-      const pr = body.query.includes('reviewThreads') ? { reviewThreads: page(s.inline.map((c) => ({ id: `PRRT_${c.id}`, comments: { nodes: [{ databaseId: c.id }] } }))) }
+      const pr = body.query.includes('LABELED_EVENT') ? { timelineItems: { nodes: s.labeled } }
+        : body.query.includes('reviewThreads') ? { reviewThreads: page(s.inline.map((c) => ({ id: `PRRT_${c.id}`, comments: { nodes: [{ databaseId: c.id }] } }))) }
         : body.query.includes('comments(') ? { comments: page(s.comments) } : s.pull;
       return { data: { repository: { isPrivate: true, pullRequest: pr } } };
     }
@@ -65,7 +67,10 @@ async function harness(t) {
     if (at === '/issues/7') return { title: 'Retries', body: null };
     if (at === '/pulls/5/comments') return s.inline.push({ id: 100 + s.inline.length, ...body }), s.inline[s.inline.length - 1];
     if (at === '/issues/5/comments') return { html_url: add('Bot', 'claude-reborn', body.body).url };
-    if (at.startsWith('/issues/5/labels')) return s.labels.push(`${method} ${body ? body.labels[0] : at.split('/').pop()}`), [];
+    if (at.startsWith('/issues/5/labels')) {
+      if (body) s.label('Bot', 'claude-reborn', body.labels[0]);
+      return s.labels.push(`${method} ${body ? body.labels[0] : at.split('/').pop()}`), [];
+    }
     return null;
   };
   const server = http.createServer((req, res) => {
@@ -188,6 +193,21 @@ test('a PR from its first review to a clean one', async (t) => {
   // The job's token only ever read; the App's only wrote, beside finding its threads.
   assert.deepStrictEqual([...s.tokens['Bearer read']], ['read']);
   assert.ok(s.tokens['Bearer app'].has('write'));
+});
+
+test("a clean round takes off the App's own label, never one a person put on", async (t) => {
+  const s = await harness(t);
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  const labelsAfter = async (...who) => {
+    s.comments.length = s.labeled.length = s.labels.length = 0;
+    for (const [type, login, name] of who) s.label(type, login, name);
+    assert.strictEqual((await s.review([])).code, 0);
+    return s.labels;
+  };
+  assert.deepStrictEqual(await labelsAfter(['User', 'owner'], ['Bot', 'claude-reborn']), ['DELETE needs-human-review']);
+  assert.deepStrictEqual(await labelsAfter(['Bot', 'claude-reborn'], ['User', 'owner']), []);
+  assert.deepStrictEqual(await labelsAfter(['User', 'claude-reborn'], ['Bot', 'claude-reborn', 'bug']), []);
+  assert.deepStrictEqual(await labelsAfter(), []);
 });
 
 test("the PR's own .gitattributes hides nothing from the reviewer", async (t) => {

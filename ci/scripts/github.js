@@ -12,6 +12,8 @@ const PULL = `query($owner:String!,$name:String!,$pr:Int!){repository(owner:$own
   id body isDraft headRefOid baseRefName changedFiles closingIssuesReferences(first:1){nodes{number title body}}}}}`;
 const THREADS = `query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){
   reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id comments(first:1){nodes{databaseId}}}}}}}`;
+const LABELED = `query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
+  timelineItems(last:100,itemTypes:[LABELED_EVENT]){nodes{... on LabeledEvent{actor{__typename login} label{name}}}}}}}`;
 const RESOLVE = 'mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}';
 const UPDATE = 'mutation($id:ID!,$body:String!){updateIssueComment(input:{id:$id,body:$body}){issueComment{url}}}';
 
@@ -77,6 +79,12 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
       return new Map(nodes.filter((t) => t.comments.nodes[0]).map((t) => [t.comments.nodes[0].databaseId, t.id]));
     },
     resolveThread: (id) => graphql(RESOLVE, { id }),
+    /** Who last put `label` on the PR (`{ __typename, login }`), or null. */
+    async labeledBy(pr, label) {
+      const { repository: r } = await graphql(LABELED, { owner, name, pr });
+      const last = r.pullRequest.timelineItems.nodes.filter((e) => e.label.name === label).pop();
+      return last ? last.actor : null;
+    },
     addLabel: (pr, label) => rest('POST', `/issues/${pr}/labels`, { labels: [label] }),
     removeLabel: (pr, label) => rest('DELETE', `/issues/${pr}/labels/${encodeURIComponent(label)}`),
   };

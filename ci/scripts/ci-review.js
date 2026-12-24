@@ -25,6 +25,7 @@ const { client } = require('./github');
 const pub = require('./publish');
 const risk = require('./risk');
 const { runRound } = require('./review-round');
+const { normalizeLogin } = require('./untrusted');
 const { findOverview, renderOverview } = require('./overview');
 const { summarize, render } = require('./transcript');
 const ship = require('../../skills/commit-push-pr/scripts/ship-context');
@@ -345,7 +346,15 @@ async function publish(env, dir, gh, app) {
   };
   for (const t of result.resolve_threads) await attempt(`resolving ${t.id}'s thread`, () => app.resolveThread(t.thread));
   if (result.overview.needs.length) await attempt(`adding ${LABEL}`, () => app.addLabel(ctx.pr, LABEL));
-  else await attempt(`removing ${LABEL}`, () => app.removeLabel(ctx.pr, LABEL).catch((err) => { if (err.status !== 404) throw err; }));
+  else {
+    // Only the App's own label: a person or ship mode adds it for reasons
+    // this job can't see.
+    await attempt(`removing ${LABEL}`, async () => {
+      const by = await gh.labeledBy(ctx.pr, LABEL);
+      if (!by || by.__typename !== 'Bot' || normalizeLogin(by.login) !== normalizeLogin(ctx.botLogin)) return;
+      await app.removeLabel(ctx.pr, LABEL).catch((err) => { if (err.status !== 404) throw err; });
+    });
+  }
   return done(result);
 }
 
