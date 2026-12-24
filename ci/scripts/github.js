@@ -73,6 +73,7 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
     comment: (pr, body) => rest('POST', `/issues/${pr}/comments`, { body }),
     updateComment: (id, body) => graphql(UPDATE, { id, body }),
     inlineComment: (pr, comment) => rest('POST', `/pulls/${pr}/comments`, comment),
+    deleteInlineComment: (id) => rest('DELETE', `/pulls/comments/${id}`),
     /** The review thread each inline comment opened, by the comment's number. */
     async threadsByComment(pr) {
       const { nodes } = await pages(THREADS, { pr }, (d) => d.repository.pullRequest.reviewThreads);

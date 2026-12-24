@@ -66,6 +66,7 @@ async function harness(t) {
     if (at.startsWith('/pulls/5/files')) return [{ filename: 'src/a.js', patch: '@@ -1 +1,2 @@\n one\n+two' }];
     if (at === '/issues/7') return { title: 'Retries', body: null };
     if (at === '/pulls/5/comments') return s.inline.push({ id: 100 + s.inline.length, ...body }), s.inline[s.inline.length - 1];
+    if (method === 'DELETE' && at.startsWith('/pulls/comments/')) return s.inline.splice(s.inline.findIndex((c) => c.id === Number(at.split('/').pop())), 1), [];
     if (at === '/issues/5/comments') return { html_url: add('Bot', 'claude-reborn', body.body).url };
     if (at.startsWith('/issues/5/labels')) {
       if (body) s.label('Bot', 'claude-reborn', body.labels[0]);
@@ -241,11 +242,17 @@ test('one server error does not lose a finished review, and a failed write is no
   s.failNext = (body) => body.includes('query(');
   assert.strictEqual((await s.step('prepare')).out.mode, 'review');
   assert.strictEqual(s.failed, 1);
-  s.report([]);
+  s.report([HIGH]);
   await s.step('check');
-  s.failNext = (body, url) => url.endsWith('/issues/5/comments');
+  let inline;
+  s.failNext = (body, url) => url.endsWith('/issues/5/comments') && (inline = s.inline.length);
   assert.strictEqual((await s.step('publish')).code, 1);
   assert.deepStrictEqual([s.failed, s.comments.length], [2, 0]);
+  assert.deepStrictEqual([inline, s.inline.length], [1, 0], 'no thread is left that no round records');
+  // The next run posts the round and its thread once.
+  await s.step('publish');
+  assert.deepStrictEqual([s.comments.length, s.inline.length], [2, 1]);
+  assert.deepStrictEqual(Object.keys(pub.decodeState(s.comments[0].body).threads), ['F1']);
 });
 
 test('a report of the wrong shape goes back to the reviewer, and a failed session leaves its record', async (t) => {

@@ -287,9 +287,11 @@ function sessionRecord(dir, sha) {
   return scanForSecrets(text, null).length ? `**Session record (${sha})** withheld: it holds what looks like a secret.\n` : text;
 }
 
-/** Opens the inline comments and returns their threads by finding ID. */
-async function postInline(app, pr, sha, inline) {
-  const opened = new Map();
+/**
+ * Opens the inline comments, noting each in `opened` (finding ID → comment
+ * number), and returns their threads by finding ID.
+ */
+async function postInline(app, pr, sha, inline, opened) {
   for (const { id, ...comment } of inline) {
     try {
       opened.set(id, (await app.inlineComment(pr, { ...comment, commit_id: sha })).id);
@@ -329,14 +331,7 @@ async function publish(env, dir, gh, app) {
   }
   if (plan.unchanged) return done(plan);
 
-  const threads = await postInline(app, ctx.pr, ctx.headSha, plan.inline);
-  const result = runRound({ ...input, new_threads: threads }, { repoRoot: process.cwd() });
-  const { html_url: url } = await app.comment(ctx.pr, result.comment);
-  const overview = findOverview(input.comments, ctx.botLogin);
-  const { body, create } = renderOverview({ previous: overview && overview.body, result, sha: ctx.headSha, url, record });
-  if (create) await app.comment(ctx.pr, body);
-  else await app.updateComment(overview.id, body);
-  // The round is posted: what follows is housekeeping, and never fails it.
+  // Housekeeping never fails the round.
   const attempt = async (what, call) => {
     try {
       await call();
@@ -344,6 +339,23 @@ async function publish(env, dir, gh, app) {
       console.log(`::warning::${what} failed: ${err.message}`);
     }
   };
+  const opened = new Map();
+  let result;
+  let url;
+  try {
+    const threads = await postInline(app, ctx.pr, ctx.headSha, plan.inline, opened);
+    result = runRound({ ...input, new_threads: threads }, { repoRoot: process.cwd() });
+    ({ html_url: url } = await app.comment(ctx.pr, result.comment));
+  } catch (err) {
+    // Only the round comment records the threads. Without it the next run
+    // would open them all again beside these.
+    for (const [id, comment] of opened) await attempt(`deleting ${id}'s inline comment`, () => app.deleteInlineComment(comment));
+    throw err;
+  }
+  const overview = findOverview(input.comments, ctx.botLogin);
+  const { body, create } = renderOverview({ previous: overview && overview.body, result, sha: ctx.headSha, url, record });
+  if (create) await app.comment(ctx.pr, body);
+  else await app.updateComment(overview.id, body);
   for (const t of result.resolve_threads) await attempt(`resolving ${t.id}'s thread`, () => app.resolveThread(t.thread));
   if (result.overview.needs.length) await attempt(`adding ${LABEL}`, () => app.addLabel(ctx.pr, LABEL));
   else {
