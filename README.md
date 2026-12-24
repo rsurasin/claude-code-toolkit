@@ -429,7 +429,7 @@ claude-code-toolkit/
 │   │   ├── pr-71.json               # A real PR's data as GitHub returned it, run by replay.test.js
 │   │   ├── build-pr.js              # Builds the PR a ci-reviewer-* eval case describes
 │   │   ├── fake-gh.js               # A gh that answers from a file, with a CI graded by review-round.js
-│   │   ├── build-shop.js            # Builds the repo a pr-loop-* eval case works in
+│   │   ├── build-shop.js            # Builds the repo an eval case with a shop.json works in
 │   │   └── shop/                    # That repo's first commit
 │   └── scripts/                     # Each with a *.test.js beside it, or covered by ci-review.test.js
 │       ├── ci-review.js             # The review job's steps around the model: prepare, check, publish

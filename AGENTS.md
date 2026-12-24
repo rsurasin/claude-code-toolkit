@@ -65,8 +65,8 @@ the ruleset on `main` is what blocks a direct or forced push there.
     the verify skill ran in the PR body)
   - `replay/`: a real PR's saved data, run by `replay.test.js`;
     `build-pr.js`, which builds the `ci-reviewer-*` eval cases' PRs; and
-    `fake-gh.js` with `build-shop.js`, the `gh` and the repo the
-    `pr-loop-*` cases and `pr-loop.test.js` run against
+    `fake-gh.js` with `build-shop.js`, the `gh` and the repo that
+    `pr-loop.test.js` and every eval case with a `shop.json` run against
 - `.claude/skills/verify/` — how to prove a change to this repo works, by
   what it touches. Run it before opening or updating a PR here.
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version

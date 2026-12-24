@@ -39,11 +39,12 @@ mkdir -p ~/.cache/eval-tmp
 TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case '<case or glob>' --runs 1 --ablation none --no-publish --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 ```
 
-Add `--scaffold` for `ci-reviewer-*`, whose graders need no judge, and for
-`pr-loop-*` and `release-mode-hard-stop`. If a case fails, read its transcript
-before anything else: a broken setup (a read-only scratch folder, a rate
-limit) is `NOT RUN`, a wrong result is a failure to fix. Never loosen a
-grader to pass. A case that passes only on a second try is reported as that.
+Add `--scaffold` for every case with a `scaffold_script` in its `case.yaml`
+(`grep -l scaffold_script evals/*/case.yaml`). The `ci-reviewer-*` graders need
+no judge. If a case fails, read its transcript before anything else: a broken
+setup (a read-only scratch folder, a rate limit) is `NOT RUN`, a wrong result
+is a failure to fix. Never loosen a grader to pass. A case that passes only on
+a second try is reported as that.
 
 The overall result is `PASS` only if every proof you picked passed. The
 workflow row doesn't count against it: it has its own confirmation.
