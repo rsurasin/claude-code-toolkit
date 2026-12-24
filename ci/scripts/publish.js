@@ -280,6 +280,13 @@ function readAuthorData(body) {
   return { data, error: null };
 }
 
+/** The PR body with `data` as its hidden data, in place of any it had. */
+function writeAuthorData(body, data) {
+  const marker = `<!-- ${PR_BODY_MARKER} ${Buffer.from(JSON.stringify(data), 'utf8').toString('base64')} -->`;
+  const old = new RegExp(`<!-- ${PR_BODY_MARKER} [^>]*-->`);
+  return old.test(body) ? body.replace(old, marker) : `${body.trimEnd()}\n\n${marker}\n`;
+}
+
 /**
  * The head-side lines each file's diff hunks cover, from the pull request
  * files API (`[{ filename, patch }]`): GitHub accepts an inline comment only
@@ -630,6 +637,7 @@ module.exports = {
   snapshotScope,
   scopeChanges,
   readAuthorData,
+  writeAuthorData,
   diffLines,
   isWithheld,
   withhold,

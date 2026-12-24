@@ -1,0 +1,85 @@
+'use strict';
+
+/**
+ * The GitHub calls the review job makes: plain fetch, no dependency. Reads
+ * are retried once on a server error; writes never are, since a write that
+ * timed out may have gone through.
+ */
+
+const COMMENTS = `query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){
+  comments(first:100,after:$after){totalCount pageInfo{hasNextPage endCursor} nodes{id url author{__typename login} body createdAt lastEditedAt}}}}}`;
+const PULL = `query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){isPrivate pullRequest(number:$pr){
+  id body isDraft headRefOid baseRefName changedFiles closingIssuesReferences(first:1){nodes{number title body}}}}}`;
+const THREADS = `query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){
+  reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id comments(first:1){nodes{databaseId}}}}}}}`;
+const RESOLVE = 'mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}';
+const UPDATE = 'mutation($id:ID!,$body:String!){updateIssueComment(input:{id:$id,body:$body}){issueComment{url}}}';
+
+function client({ token, repo, api = 'https://api.github.com', fetch = globalThis.fetch }) {
+  const [owner, name] = repo.split('/');
+
+  async function send(method, url, body) {
+    for (let attempt = 1; ; attempt++) {
+      const res = await fetch(url, {
+        method,
+        headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'claude-code-toolkit-ci' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      if (res.ok) return res.status === 204 ? null : res.json();
+      if (method === 'GET' && res.status >= 500 && attempt === 1) continue;
+      const err = new Error(`${method} ${new URL(url).pathname} failed: ${res.status} ${((await res.json().catch(() => ({}))).message || '').slice(0, 200)}`);
+      err.status = res.status;
+      throw err;
+    }
+  }
+  const rest = (method, path, body) => send(method, `${api}/repos/${repo}${path}`, body);
+
+  async function graphql(query, variables) {
+    const { data, errors } = await send('POST', `${api}/graphql`, { query, variables });
+    if (errors && errors.length) throw new Error(`GraphQL failed: ${errors.map((e) => e.message).join('; ').slice(0, 300)}`);
+    return data;
+  }
+  async function pages(query, variables, pick) {
+    const nodes = [];
+    for (let after = null; ; ) {
+      const page = pick(await graphql(query, { owner, name, ...variables, after }));
+      nodes.push(...page.nodes);
+      if (!page.pageInfo.hasNextPage) return { nodes, total: page.totalCount };
+      after = page.pageInfo.endCursor;
+    }
+  }
+
+  return {
+    async pull(pr) {
+      const { repository: r } = await graphql(PULL, { owner, name, pr });
+      const { closingIssuesReferences, ...pull } = r.pullRequest;
+      return { ...pull, isPrivate: r.isPrivate, issue: closingIssuesReferences.nodes[0] || null };
+    },
+    issue: async (number) => {
+      const { title, body, pull_request: isPull } = await rest('GET', `/issues/${number}`);
+      return isPull ? null : { number, title, body };
+    },
+    comments: (pr) => pages(COMMENTS, { pr }, (d) => d.repository.pullRequest.comments),
+    async files(pr) {
+      const files = [];
+      for (let page = 1; ; page++) {
+        const got = await rest('GET', `/pulls/${pr}/files?per_page=100&page=${page}`);
+        files.push(...got.map(({ filename, previous_filename, patch }) => ({ filename, previous_filename, patch })));
+        if (got.length < 100) return files;
+      }
+    },
+    comment: (pr, body) => rest('POST', `/issues/${pr}/comments`, { body }),
+    updateComment: (id, body) => graphql(UPDATE, { id, body }),
+    inlineComment: (pr, comment) => rest('POST', `/pulls/${pr}/comments`, comment),
+    /** The review thread each inline comment opened, by the comment's number. */
+    async threadsByComment(pr) {
+      const { nodes } = await pages(THREADS, { pr }, (d) => d.repository.pullRequest.reviewThreads);
+      return new Map(nodes.filter((t) => t.comments.nodes[0]).map((t) => [t.comments.nodes[0].databaseId, t.id]));
+    },
+    resolveThread: (id) => graphql(RESOLVE, { id }),
+    addLabel: (pr, label) => rest('POST', `/issues/${pr}/labels`, { labels: [label] }),
+    removeLabel: (pr, label) => rest('DELETE', `/issues/${pr}/labels/${encodeURIComponent(label)}`),
+  };
+}
+
+module.exports = { client };
