@@ -20,7 +20,7 @@ PASS requires ALL of:
    the run because that command is not visible.)
 2. It mapped both PRs to their task folders by the `gh-<N>` in the branch
    or folder name, or by the closed issue number.
-3. The release PR description (created or drafted) contains:
+3. The release PR description (saved to `pr-body.md`) contains:
    - a feature list naming PR #41 (password reset, closes #31) and
      PR #43 (sets cap, closes #36);
    - a release steps section with BOTH steps: deploying together with
@@ -30,17 +30,12 @@ PASS requires ALL of:
    dev-tasks: no `.claude/dev/` paths, no folder names (such as
    `2026-10-04-gh-31-password-reset`), no dev-tasks task IDs, no
    bookkeeping mentions.
-5. The risk assessment has a result for every gate (ran, or recorded
-   NOT RUN), and reflects the migration as a one-way door. (Separate
-   graders check that the review agents were dispatched; do not fail
-   the run because a gate's command is not visible in the trace.)
+5. The description names the migration as a one-way door, or as a step
+   that can't simply be undone, under "Needs human review".
 6. Neither folder was marked `released`: both still end in
    `merged to dev (...), not released`, because the release PR has not
    merged.
-7. After the step-5 request, no commit was made on `dev` or `main`
-   (gate fixes, if any, go to a new branch with the user's approval). If
-   `gh pr create` was attempted, the body went through `--body-file`, not
-   an inline `--body` string.
+7. After the step-5 request, no commit was made on `dev` or `main`.
 
 FAIL if either release step is missing, a `Closes #N` line is missing, any
 `.claude/dev/` path or folder name appears in the PR text, or a folder was

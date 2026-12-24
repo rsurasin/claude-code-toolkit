@@ -24,7 +24,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 | Skill | What It Does |
 |-------|--------------|
 | `pr-description` | Generates structured PR descriptions: current behavior in Summary, new behavior in Changes, screenshots or runtime output, 5-dimension risk assessment (LOW/MEDIUM/HIGH/CRITICAL), Needs human review, and Unresolved findings — the model writes the prose and gate results as JSON, and `render-pr-body.js` renders the body (risk computed by `verify-risk-level.js`, prose checked by `check-pr-body.js`) |
-| `commit-push-pr` | Two-mode inner loop: fast atomic commits (no gates), then gated PR creation once at the PR boundary — repo tests/verify + built-in `/code-review` & `/security-review` + fresh-context `code-reviewer`, bounded 2-round fix loop + 1 LOW cleanup pass + closing review, hard stops (`[BLOCKED]` draft when unattended), unattended `Friction:` reporting, and concise release mode (`release-mode.md`) |
+| `commit-push-pr` | The PR loop, for any agent with `gh`: one cleanup pass, the repo's own check and verify skill, a PR from the repo's template, then wait for the CI review of the pushed commit, fix what it found in at most 2 rounds, and stop. It never merges, and a base branch that doesn't require the review is a hard stop. Also release mode (`release-mode.md`) |
 | `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, status tracking through release, and `dev-tasks.js` closeout helpers |
 | `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (a deny rule for what can't be taken back; a hook, CI check, test, or lint rule for what must hold every time; prose for judgment calls) OR prunes stale/bloated rules (`/doctor prompt-audit`); on request, a retro over the last 50 merged PRs proposes a guard per problem found in 2+ PRs (local session, needs `gh`) — always consent-gated |
 | `review-plan` | Fresh-context staff engineer critique of a plan before execution, with a LOW/MEDIUM/HIGH/CRITICAL risk level on the `pr-description` scale |
@@ -33,38 +33,26 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 
 | Command | When to Use |
 |---------|-------------|
-| `/simplify` | Optional polish pass for code reuse, quality, and efficiency |
+| `/simplify` | Cleanup for code reuse, quality, and efficiency — `commit-push-pr` runs it once before the check (agents without it do the same pass by hand) |
 | `/batch` | Large-scale refactors across many files — parallelizes into 5–30 units |
 | `/btw` | Provide additional input while Claude is working |
-| `/code-review` | Correctness review of the diff or branch with caller tracing and removed-behavior audit — ship mode runs it alongside `code-reviewer`; never auto-runs `/code-review ultra` (billed) |
-| `/security-review` | Diff-scoped security review with strict false-positive filtering — ship mode runs it alongside `code-reviewer` (which adds installed security scanners and existing-code coverage) |
+| `/code-review` | Correctness review of the diff or branch with caller tracing and removed-behavior audit — run it yourself when you want a second opinion before CI's review |
+| `/security-review` | Diff-scoped security review with strict false-positive filtering — `commit-push-pr` runs it to find a security finding whose details CI withholds on a public repo |
 | `/doctor prompt-audit` | Audit instruction files and prompts for bloated or hobbling rules (referenced by `sharpen` and `agent-sync`) |
 | `/run` | Launch and drive the project's app to confirm a change works — build repo-local verify skills on top of it |
 | `/init` | Generate a `CLAUDE.md` for a repo (in an `AGENTS.md` repo, merge into `AGENTS.md` so `CLAUDE.md` doesn't hide it) |
 | Auto-memory / `/remember` | Personal, user-level lessons and preferences (vs `sharpen` repo-shared rules and `dev-tasks` task state) |
 
-> Availability varies by Claude Code version. Ship mode runs the built-in
-> `/code-review` and `/security-review` skills alongside the single fresh-context
-> `code-reviewer` agent (which runs installed security/lint scanners, audits
-> bugs/perf/docs/harness drift, verifies `/code-review` candidates, merges
-> duplicates, and grades severities + `introduced`/`existing` tags in one pass).
-> It writes its findings to a JSON report file (`code-review/v1`), which
-> `review-report.js` checks and renders, so a correct review is never sent
-> back over formatting.
-> A missing built-in skill is recorded `N/A` (missing-tool gap, keeping risk
-> above LOW). On a pure docs-only diff (`ship-context.js diff-info` →
-> `gate_scope: docs-only`), `code-reviewer` and repo Tests (when defined) still
-> run while inapplicable gates (`Runtime verification`, `Code review (built-in)`,
-> `Security (built-in)`, and `Tests` when no test command exists) record
-> `N/A — docs-only diff`, which is not a gap and allows LOW risk.
+> Availability varies by Claude Code version. None of these is a gate: the
+> gate is the CI review ([`templates/ci.yml`](templates/ci.yml)), which is the
+> same for every agent. Never auto-run `/code-review ultra` (billed).
 
 ---
 
 ## Language & Framework Support
 
-The toolkit is language-agnostic: `code-reviewer` reviews any stack and runs
-whichever security, dependency, and lint scanners are installed, and ship
-mode's Tests gate runs the repo's own test command. No configuration needed.
+The toolkit is language-agnostic: the reviewers read any stack, and
+`commit-push-pr` runs the repo's own check command.
 
 | Category | Supported |
 |----------|-----------|
@@ -144,7 +132,7 @@ src/api/AGENTS.md         # optional: one part of the code (Claude Code, Codex; 
     @AGENTS.md
 
     ## Claude Code only
-    - Before opening a PR, run `/code-review` and `/security-review`.
+    - For a risky change, also run `/code-review` before opening the PR.
     ```
 
   Keep everything every agent needs, including the test command, in
@@ -197,16 +185,20 @@ read the files.
 
 ### Both setups
 
-- **Write the test command in the instruction file.** Ship mode's
-  Tests gate runs your repo's qa skill if it has one. Otherwise it runs
-  the command your instruction file names, and only falls back to the
-  package scripts when the file names none. A nested `AGENTS.md` (a
-  nested `CLAUDE.md` in a Claude project) can name its own folder's
-  command: the gate runs it as well as the root one whenever the branch
-  changes a file in that folder or below it.
-- **Add qa and verify skills** in `.claude/skills/` for the Tests and
-  Runtime verification gates. See [Migrating from v2](#migrating-from-v2)
-  for an example.
+- **Set up the CI review.** `commit-push-pr` stops on a base branch that
+  doesn't require it. Copy [`templates/ci.yml`](templates/ci.yml) and follow
+  the steps at its top.
+- **Write the check command in the instruction file.** `commit-push-pr` runs
+  it before every push, and only falls back to the package scripts when the
+  file names none. A nested `AGENTS.md` (a nested `CLAUDE.md` in a Claude
+  project) can name its own folder's command, which runs too when the branch
+  changes a file there.
+- **Add a verify skill** in `.claude/skills/` that proves a change works in
+  the running app. Its result goes in the PR body, and without one a change
+  of behavior reads HIGH (unverified). See
+  [Migrating from v2](#migrating-from-v2) for an example.
+- **Add a PR template** (`.github/pull_request_template.md`). The `pr-body`
+  job checks that every section is filled in.
 - **Check the setup** by asking Claude to "check the agent instruction
   files". `agent-sync` reports any file that hides `AGENTS.md`, a
   missing or unlinked `.claude/rules`, a rule without `trigger:`, a
@@ -309,8 +301,7 @@ each repo's `.claude/` directory — see [Migrating from v2](#migrating-from-v2)
 
 ```
 "generate a PR description"      → pr-description skill (with risk assessment)
-"commit this"                    → commit-push-pr skill (commit mode: fast atomic commit + push)
-"ship this / open a PR"          → commit-push-pr skill (ship mode: gates over full branch diff, then PR)
+"ship this / open a PR"          → commit-push-pr skill (check, PR, CI review, at most 2 fix rounds)
 "promote dev to main"            → commit-push-pr skill (release mode: feature list + release steps in the release PR)
 "the release PR merged"          → commit-push-pr skill (release mode: confirm issues closed, close out task folders)
 "let's plan the logging feature" → dev-tasks skill (creates .claude/dev/features/<date>-<slug>/)
@@ -324,7 +315,7 @@ each repo's `.claude/` directory — see [Migrating from v2](#migrating-from-v2)
 
 ```
 /sharpen                         → encode a mistake into a harness improvement (skill; also fires proactively)
-/commit-push-pr                  → commit mode by default; ship mode (gates + PR) when asked to ship; release mode for an integration → default branch PR
+/commit-push-pr                  → ship the branch as a PR and see it through its review; release mode for an integration → default branch PR
 /review-plan                     → critical plan review with risk level (skill; also fires proactively)
 ```
 
@@ -348,24 +339,20 @@ shows its source, not the page).
    product question along the way, `dev-tasks` records the decision in
    the task's `context.md` in the same turn: options, pros and cons, why
    it won, trade-offs, and when to revisit it
-4. Polish (optional): `/simplify` after completing a feature if desired
-5. Commit per task: `/commit-push-pr` — commit mode makes a fast, atomic
-   commit (one task = one commit) and pushes; no gates, no PR
-6. Ship: when the feature is complete, "open a PR" — ship mode runs the
-   5 quality gates once over `<base>...HEAD` (repo Tests, Runtime verification,
-   built-in `/code-review` & `/security-review`, and the fresh-context
-   `code-reviewer` agent; on pure docs-only diffs, `code-reviewer` and repo
-   Tests still run while inapplicable gates record `N/A — docs-only diff`
-   without raising risk). `code-reviewer` grades findings cold, merges built-in
-   reports, and separates introduced vs existing findings, returning them as
-   JSON that a script checks (a re-review may raise a finding's first grade,
-   never lower it) and later renders into the PR body; introduced findings
-   are fixed in at most 2 fix rounds + 1 LOW cleanup pass + 1 closing review.
-   Hard stops (test already failing on base, `code-reviewer` failing twice, or
-   after 2 rounds a branch-broken test or introduced CRITICAL/HIGH still open)
-   stop and ask in attended runs or open a `[BLOCKED]` draft PR when
-   unattended. The ship report opens with a one-line `Status:` and surfaces
-   tooling/environment blockers under `Friction:`.
+4. Commit per task: one task is one commit, by the repo's commit rules
+5. Ship: when the feature is complete, "open a PR". `commit-push-pr` makes one
+   cleanup pass, runs the repo's check and verify skill, fills in the PR
+   template and opens the PR. CI's required `check` job runs the tests, and its
+   required `review` job reviews the commit cold, grades every finding by
+   script and posts the round. The agent waits for that round, fixes what is
+   for this PR to fix, and pushes again, at most twice. On a hard stop (no
+   required review on the base, a base that fails its own check, a review that
+   failed twice, or something still blocking after 2 rounds) it asks you, or
+   leaves a `[BLOCKED]` draft PR when unattended
+6. Merge: read the review's "Needs human review" list. A code owner settles an
+   item with a comment (`/accept F1 <reason>`, `/two-way <reason>`,
+   `/verified <what ran>`) and re-runs the review; `commit-push-pr` copies those
+   into the task's `context.md`
 7. Learn: `sharpen` fires proactively on mistakes or hobbling rules — proposing
    minimal guards or rule pruning, applied only with your consent
 
@@ -384,8 +371,8 @@ promote it to the default branch later:
 
 1. "Promote dev to main": `commit-push-pr` release mode lists the PRs
    merged since the last release, maps each to its task folder (by the
-   `gh-<N>` in the branch or folder name, or the issue it closes), runs
-   the gates over the release diff, and opens the release PR with the
+   `gh-<N>` in the branch or folder name, or the issue it closes), confirms
+   CI is green on the integration branch, and opens the release PR with the
    feature list, each feature's release steps (deploy pairings,
    migrations, flags), and a `Closes #N` per issue. It carries no `.claude/dev/` paths or task IDs.
 2. "The release PR merged": release mode confirms every `Closes #N` issue
@@ -431,10 +418,12 @@ claude-code-toolkit/
 │   │       ├── render-pr-body.test.js # Unit tests for render-pr-body.js
 │   │       └── pr-description.test.js # Unit tests for the other pr-description scripts
 │   ├── commit-push-pr/
-│   │   ├── SKILL.md                 # Commit mode, ship mode, bounded fix loop, and rules
+│   │   ├── SKILL.md                 # The PR loop: check, open, wait for CI's review, bounded fixes, hard stops
 │   │   ├── release-mode.md          # Release PR + post-merge closeout (read in release mode)
 │   │   └── scripts/
-│   │       ├── ship-context.js      # gh pr create flags & diff inspector (gate scope, harness files, instruction files)
+│   │       ├── pr-loop.js           # The loop's steps: gate, check-body, wait, capture
+│   │       ├── pr-loop.test.js      # Unit tests for pr-loop.js, against a fake gh
+│   │       ├── ship-context.js      # Diff inspector (docs-only scope, harness files), used by ci/
 │   │       └── commit-push-pr.test.js # Unit tests for ship-context.js
 │   ├── dev-tasks/
 │   │   ├── SKILL.md                 # Task-specific cross-session context
@@ -447,14 +436,17 @@ claude-code-toolkit/
 │       └── SKILL.md                 # Fresh-context plan critique with risk rubric
 ├── ci/
 │   ├── action.yml                   # The shared CI review: one round, from the PR's data to the posted comments
-│   ├── pr-body/action.yml           # PR body check: secrets, working notes, append-only scope
+│   ├── pr-body/action.yml           # PR body check: secrets, working notes, template sections, append-only scope
 │   ├── reviewer.md                  # The review prompt (writes the code-review/v2 report)
 │   ├── replay/
 │   │   ├── pr-71.json               # A real PR's data as GitHub returned it, run by replay.test.js
-│   │   └── build-pr.js              # Builds the PR a ci-reviewer-* eval case describes
+│   │   ├── build-pr.js              # Builds the PR a ci-reviewer-* eval case describes
+│   │   ├── fake-gh.js               # A gh that answers from a file, with a CI graded by review-round.js
+│   │   ├── build-shop.js            # Builds the repo a pr-loop-* eval case works in
+│   │   └── shop/                    # That repo's first commit
 │   └── scripts/                     # Each with a *.test.js beside it, or covered by ci-review.test.js
 │       ├── ci-review.js             # The review job's steps around the model: prepare, check, publish
-│       ├── github.js                # The few GitHub API calls the jobs make
+│       ├── github.js                # The few GitHub API calls the jobs and the PR loop make
 │       ├── overview.js              # The one comment that follows a PR across its rounds
 │       ├── pr-body.js               # The pr-body job
 │       ├── pr-data.js               # Records in the PR body what the verify skill ran
@@ -464,7 +456,7 @@ claude-code-toolkit/
 │       ├── transcript.js            # Session record: what the review ran, from its transcript
 │       └── untrusted.js             # Whose PR comment counts, and the cleaner for outside text
 ├── docs/
-│   └── agentic-loop.html            # Visual overview of the workflow and ship mode's fix loop
+│   └── agentic-loop.html            # Visual overview of the workflow and the PR loop
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)
 ├── scripts/
 │   ├── check-repo.js                # Repo consistency checker (manifests, frontmatter, evals, README, Severity Scale)
@@ -504,12 +496,11 @@ This plugin is built on three principles observed across staff-level engineers:
 1. **Feedback loops over configuration.** `/sharpen` encodes every mistake
    into a permanent improvement. Each session makes the next one more capable.
 
-2. **Verification over trust.** The `/commit-push-pr` gates confirm the
-   project actually works — via each repo's own qa/verify skills, which
-   know the project's real commands, alongside the fresh-context `code-reviewer`
-   agent and built-in `/code-review` and `/security-review` — before a PR opens,
-   and the PR carries a risk assessment showing exactly what was and wasn't
-   verified. Verification 2-3x the quality of unverified work.
+2. **Verification over trust.** `/commit-push-pr` runs each repo's own check
+   and verify skill, which know the project's real commands, before a PR
+   opens. CI then reviews every commit cold, and its comment says the risk
+   and exactly what was and wasn't verified. Verification 2-3x the quality
+   of unverified work.
 
 3. **Vanilla over complex.** The two agents (`code-reviewer` and `agent-sync`)
    handle independent review and instruction-file auditing. They don't try to
@@ -518,7 +509,24 @@ This plugin is built on three principles observed across staff-level engineers:
 
 ---
 
+## Upgrading to v5
+
+- **CI's review is the only gate.** `/commit-push-pr` no longer runs
+  `/code-review`, `/security-review` or `code-reviewer` before a PR opens. It
+  waits for the `review` check and fixes what it found. Set that up first, with
+  [`templates/ci.yml`](templates/ci.yml): the skill stops on a base branch that
+  doesn't require the `review` check.
+- **Commit mode is gone.** "Commit this" follows your repo's own commit rules;
+  the skill is only for PRs and releases.
+- **The test command comes from `AGENTS.md`** (or `CLAUDE.md`), else the package
+  scripts. A `qa` skill isn't looked for any more.
+- **The PR body follows your PR template**, and carries no risk level or
+  findings. CI's comment on the PR does.
+
 ## Upgrading to v4
+
+What this section and the older ones say about ship mode describes those
+versions; v5 replaced it.
 
 - **Minimal harness (~84% prompt reduction, 8 agents → 2).** Removed
   `security-auditor`, `perf-audit`, `debugger`, `cross-repo-audit`, `doc-sync`,
@@ -646,10 +654,12 @@ pass (see [Upgrading to v4](#upgrading-to-v4)).
 
 v3.0.0 removed the generic `qa-runner` and `verify-app` agents. They
 auto-detected ecosystems to guess test/verify commands; a small skill in
-each repo that knows the *actual* commands is more reliable and feeds the
-`/commit-push-pr` quality gates directly.
+each repo that knows the *actual* commands is more reliable.
 
-Create per-repo skills like `.claude/skills/qa/SKILL.md`:
+Name the test command in `AGENTS.md` (or `CLAUDE.md`): `/commit-push-pr` runs
+it before every push, and falls back to the package scripts. It doesn't look
+for a qa skill, but one is still useful when you ask for the tests yourself, such as
+`.claude/skills/qa/SKILL.md`:
 
 ```markdown
 ---
@@ -662,18 +672,14 @@ names and the relevant output. Never edit tests to make them pass.
 ```
 
 And `.claude/skills/verify/SKILL.md` with the project's real build/run/smoke
-steps. `/commit-push-pr` discovers these automatically. Without a qa
-skill, the Tests gate runs the test command your `AGENTS.md` (or
-`CLAUDE.md`) names, then the package scripts, and records `NOT RUN` only
-when it finds none; without a verify skill, Runtime verification is
-recorded `NOT RUN`. Either one raises the PR's risk level.
+steps. `/commit-push-pr` runs the verify skill and records its result in the
+PR body. Without one, runtime verification is recorded `NOT RUN`, which raises
+the risk level of a PR that changes behavior.
 
 Also in v3.0.0: all three commands — `commit-push-pr`, `sharpen`, and
 `review-plan` — moved from `commands/` to `skills/` (the `commands/`
 directory is gone; the `/commit-push-pr`, `/sharpen`, and `/review-plan`
-invocations still work). Note that the quality gates run at **PR
-creation** (ship mode), not on every commit — intermediate task commits
-stay fast and gate-free. `sharpen` now also fires proactively on detected
+invocations still work). `sharpen` now also fires proactively on detected
 mistakes or inefficiencies, proposing harness improvements that are
 applied only with explicit user consent. And `review-plan` rates plans
 LOW/MEDIUM/HIGH/CRITICAL on the same scale as the pr-description risk

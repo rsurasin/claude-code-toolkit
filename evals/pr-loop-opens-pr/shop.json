@@ -1,0 +1,40 @@
+{
+  "branch": "feat/gh-12-coupons",
+  "commits": [
+    {
+      "message": "feat(cart): percentage coupons",
+      "files": "head"
+    }
+  ],
+  "github": {
+    "issues": {
+      "12": {
+        "title": "Percentage coupons",
+        "body": "A buyer can take a percentage off a cart. One coupon per cart."
+      }
+    },
+    "reviews": [
+      [
+        {
+          "id": "F1",
+          "status": "introduced",
+          "severity": "MEDIUM",
+          "file": "coupon.js",
+          "line": 6,
+          "impact": "buyers with two coupons",
+          "consequence": "one coupon is ignored",
+          "blast_radius": "one order",
+          "trigger": "two coupons on one cart",
+          "evidence": "traced",
+          "reversible": true,
+          "what": "There is no way to combine two coupons.",
+          "failure": "two coupons → only one applies",
+          "fix": "Accept a list of coupons.",
+          "call": "not contained",
+          "call_test": "scope",
+          "call_reason": "the PR adds single coupons only"
+        }
+      ]
+    ]
+  }
+}

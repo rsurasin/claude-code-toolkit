@@ -1,6 +1,8 @@
 <!--
-Fill in every section. The same format applies whichever agent (or person)
-opens the PR. Delete these comments as you fill each section in.
+Fill in every section: the `pr-body` check fails on one that is missing or
+left as it is here, and the review doesn't start until it passes. The same
+format applies whichever agent (or person) opens the PR. Delete these comments
+as you fill each section in.
 Never include secrets, tokens, or `.claude/dev/` paths or dev-tasks IDs.
 Security details depend on the repo's visibility
 (`gh repo view --json visibility -q .visibility`): on a PUBLIC repo, never
@@ -63,38 +65,14 @@ Record what the verify skill ran with `node ci/scripts/pr-data.js`. -->
 | Tests (run locally) | |
 | Runtime verification (the repo's verify skill) | |
 
-## Risk
-<!-- Pick one level and justify it in 1–2 sentences.
-CI's review computes its own level by the same rules (`ci/scripts/risk.js`).
-- LOW: a two-way door, every applicable check PASS, and at most LOW findings
-  left unresolved.
-- MEDIUM: an unresolved MEDIUM finding.
-- HIGH: a one-way door with clean checks; tests, review or runtime
-  verification NOT RUN; or an unresolved HIGH finding.
-- CRITICAL: a one-way door plus any gap or unresolved MEDIUM or higher
-  finding; failing tests; an unresolved CRITICAL finding; or a serious
-  performance regression.
-One-way doors are data migrations, data deletion, public API, schema or
-package changes, auth or permission changes, major dependency upgrades,
-infrastructure changes, and anything that incurs spend. Name the door. -->
-**Risk:** <LOW | MEDIUM | HIGH | CRITICAL>. <why>
-
 ## Needs human review
-<!-- Everything the human must look at before merging. Always include:
-- every unresolved MEDIUM or higher finding;
-- every one-way door;
-- every check NOT RUN;
-- every changed harness file (`AGENTS.md`, `CLAUDE.md`, `.agents/`,
-  `.claude/`, `.github/`, `REVIEW.md`);
-- every decision still pending.
-If there is none of these, write "nothing beyond a normal review". -->
+<!-- What only you know and the human must look at before merging:
+- every decision still pending, or assumed because nobody could be asked;
+- a one-way door (data migration or deletion, a public API, schema or package
+  change, auth or permissions, a major dependency upgrade, infrastructure,
+  new spend): name it, and record it with `pr-data.js --one-way`;
+- anything in this PR you could not verify.
+If there is none of these, write "nothing beyond a normal review".
+CI's review posts the risk level, the findings, the checks that didn't run and
+the changed harness files itself, so don't guess at them here. -->
 -
-
-## Unresolved findings
-<!-- Every review finding left unfixed: severity, file:line, what's wrong, and
-why it's unfixed ("awaiting author decision", "not contained: scope|contract|size —
-<reason>", "stopped after 2 fix rounds"). For a security finding on a PUBLIC
-repo, write only the severity and "details withheld on a public repo"; on a
-PRIVATE or INTERNAL repo, give the full details, except for an existing
-finding (see the top comment). If there are none, write "none". -->
-- none

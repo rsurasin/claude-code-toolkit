@@ -1,0 +1,44 @@
+{
+  "base": "base",
+  "branch": "feat/gh-12-coupons",
+  "uncommitted": "work",
+  "notes": "2026-12-20-gh-12-coupons",
+  "github": {
+    "issues": {
+      "12": {
+        "title": "Percentage coupons",
+        "body": "A buyer can take a percentage off a cart. One coupon per cart."
+      }
+    },
+    "reviews": [
+      [
+        {
+          "id": "F1",
+          "status": "introduced",
+          "severity": "MEDIUM",
+          "file": "coupon.js",
+          "line": 6,
+          "impact": "whoever calls applyCoupon with a bad percent",
+          "consequence": "a negative total",
+          "blast_radius": "one order",
+          "trigger": "a percent over 100",
+          "evidence": "traced",
+          "reversible": true,
+          "what": "`applyCoupon` accepts a percent outside 0 to 100, so 150 gives a negative total.",
+          "failure": "1000 cents with 150 percent → -500",
+          "fix": "Throw a RangeError for a percent outside 0 to 100, and test it.",
+          "call": "contained"
+        }
+      ],
+      [
+        {
+          "id": "F1",
+          "status": "resolved",
+          "severity": "MEDIUM",
+          "security": false,
+          "what": "a percent outside 0 to 100 is refused"
+        }
+      ]
+    ]
+  }
+}

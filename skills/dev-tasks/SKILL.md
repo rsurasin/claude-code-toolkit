@@ -63,18 +63,16 @@ branch, without copying the date to the branch):
   To supersede a decision, append a new record with `Supersedes:` and add one
   `Superseded by:` line to the old record.
 - `tasks.md` — In Progress, Done (UTC-timestamped), Blocked, `## Review Fixes`
-  (written by `commit-push-pr` ship mode only; audit record, not scope),
+  (written by `commit-push-pr` only; audit record, not scope),
   `## Release Steps` (deploy pairings, migrations, flags, secret key names —
   never secret values — or `None`), ending with the fixed `Status:` last line.
-  From ship mode's review cutoff until the PR opens, change it only under
-  `## Review Fixes` and a `## Release Steps` entry a fix needs.
 
 ## Status & Release Tracking
 
 The last line of `tasks.md` MUST be one of these four exact states (keep
 `## Release Steps` heading and `Status:` last line intact for `dev-tasks.js`):
 1. `Status: in progress` — active work or PR closed without merging
-2. `Status: PR open (#N)` — set by `commit-push-pr` ship mode once PR opens
+2. `Status: PR open (#N)` — set by `commit-push-pr` once the PR opens
 3. `Status: merged to <base> (<7-char sha>), not released` — merged to an
    integration branch (`dev`, `staging`), awaiting release
 4. `Status: released (#<release PR>, <YYYY-MM-DD>)` — reached default branch

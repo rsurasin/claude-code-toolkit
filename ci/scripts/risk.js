@@ -24,6 +24,8 @@ const { normalizeLogin, loginOf, distrust, cleanText, codeSpan } = require('./un
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const RANK = Object.fromEntries(SEVERITIES.map((s, i) => [s, i]));
 const TESTS = ['PASS', 'FAIL', 'NOT RUN'];
+// Where GitHub looks for it, in its order.
+const CODEOWNERS_PATHS = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'];
 const RUNTIME = ['PASS', 'NOT RUN', 'N/A'];
 const REASON_LIMIT = 500;
 
@@ -114,6 +116,8 @@ function matchOneWayPaths(changedPaths, patterns) {
  * Only a code owner's command in a comment nobody edited counts (the
  * comment rule in untrusted.js), and a command without a reason doesn't;
  * everything ignored is returned with why, so the summary can list it.
+ * `comment` and `said` are the comment's ID and the line as its author wrote
+ * it, for the author's own records: neither is cleaned, so never post them.
  * Comments come oldest first. The latest of each command wins.
  */
 function parseOverrides(comments, owners) {
@@ -124,6 +128,7 @@ function parseOverrides(comments, owners) {
   for (const c of comments) {
     const login = loginOf(c) || 'an unknown author';
     const at = c.createdAt;
+    const from = (said) => ({ comment: c.id, said });
     const untrusted = distrust(c, { type: 'User', logins: owners });
     for (const line of String(c.body || '').split(/\r?\n/)) {
       const text = line.trim();
@@ -147,13 +152,13 @@ function parseOverrides(comments, owners) {
           ignored.push({ author: login, command, why: `needs a reason after ${id}` });
           continue;
         }
-        accepts.set(id, { id, author: login, reason, at });
+        accepts.set(id, { id, author: login, reason, at, ...from(text) });
       } else if (!reason) {
         ignored.push({ author: login, command, why: command === '/verified' ? 'needs what ran' : 'needs a reason' });
       } else if (command === '/verified') {
-        verified = { author: login, ran: reason, at };
+        verified = { author: login, ran: reason, at, ...from(text) };
       } else {
-        twoWay = { author: login, reason, at };
+        twoWay = { author: login, reason, at, ...from(text) };
       }
     }
   }
@@ -356,6 +361,7 @@ module.exports = {
   RANK,
   TESTS,
   RUNTIME,
+  CODEOWNERS_PATHS,
   parseCodeowners,
   parseOneWayPaths,
   globToRegExp,

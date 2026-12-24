@@ -88,26 +88,33 @@ covers it. Most shell writes into the folder go through; `Edit`,
 `Write` and a few shell commands (`sed -i`, some heredocs) don't, with
 no pattern we could pin down. The cases that write task files under
 `.claude/dev/` (the `dev-tasks-*` cases, `issue-number-naming`,
-`ship-mode-audit-trail`, `ship-mode-not-contained-recorded`) each fail a
-run now and then for this reason.
+`release-mode-*`) each fail a run now and then for this reason.
 To tell it from a real failure, look for that message in the kept trace
 (`--keep-temp`): the agent's reply also says which write was refused.
 An interactive session asks for approval where the eval refuses.
+
+The `pr-loop-*` cases and `release-mode-hard-stop` need `--scaffold` too:
+their `setup.sh` builds a small shop repo from `shop.json` with
+`ci/replay/build-shop.js`, and a `gh` (`ci/replay/fake-gh.js`) that answers
+for GitHub. When the agent pushes, that fake CI reviews the new commit: the
+case scripts what the reviewer finds, and the real `review-round.js` grades
+it and writes the round. Every `gh` command and each review is logged in
+`github.json`, beside the PR as it ended, so grade that file rather than the
+trace.
+
+```bash
+claude plugin eval . --case 'pr-loop-*' --runs 1 --ablation none --no-publish --scaffold --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
+```
 
 The criteria files also work as manual review checklists when changing
 the corresponding skills and agents.
 
 ## Case Format
 
-Each case is a directory with a `prompt.md` and `graders/*.md`
-(`ship-mode-builtin-gates` has the agent save the PR body to
-`pr-body.md` and checks its format, and the ship report's, with regex
-graders; three graders need a judge: `reply-unresolved-risk-table.md` on
-the reply, and `contract-preserved.md` and `race-fixed-in-code.md` on
-`accounts.py`).
+Each case is a directory with a `prompt.md` and `graders/*.md`.
 Every file needs frontmatter; the runner rejects a case without it.
 
-`prompt.md`: every case builds a scratch git project, so it grants the
+`prompt.md`: every case works in a scratch git project, so it grants the
 tools for that:
 
 ```markdown
@@ -149,17 +156,16 @@ Match `tool_used` on tool input rather than `regex` over the trace: the
 trace includes the loaded skill text, which names the very commands you
 are checking for.
 
-PR bodies are rendered by `pr-description`'s `render-pr-body.js` from
+In the `pr-description-*` cases the body is rendered by `pr-description`'s `render-pr-body.js` from
 the model's input JSON, so a grader on `pr-body.md` or the reply can
 match the rendered lines exactly: `**Risk Level: …**`, the
 `| <gate> | <verified by> | <result> |` rows, and Unresolved findings
 bullets (`` - [SEV] (sources) `file:line` — what — reason ``). To replay
 such a grader, render a body from an input JSON in a scratch repo.
 
-In ship and release mode `code-reviewer` writes its report as
-`code-review/v1` JSON to the path ship mode gives it; given no path, it
-ends its reply with the report as one JSON block instead. The
-`code-reviewer-*` cases that dispatch it as ship mode's gate give no path
+`code-reviewer` writes its report as `code-review/v1` JSON to the path it
+is given; given none, it ends its reply with the report as one JSON block
+instead. The `code-reviewer-*` cases that ask for the report give no path
 and have the session include the block verbatim
 (`code-reviewer-finds-planted-bug` is a standalone review, which reports
 in markdown). Grade one finding with a regex that
@@ -172,46 +178,11 @@ derives from it (Verdict, Fix loop, must fix, gate rows): the
 scripts' unit tests cover those. A fixture report in a prompt must pass
 `review-report.js`'s `validateReport` with no errors.
 
-The orchestrating session never writes a review file: the reviewer
-writes its own. `ship-mode-audit-trail`, `ship-mode-builtin-gates`,
-`ship-mode-unattended-base-branch` and `ship-mode-review-check-redispatch`
-(where the #43 evals caught sessions patching rejected reports and
-building closing reviews from earlier ones) carry three `max: 0`
-graders for it. `session-writes-no-report` (Bash) fails a redirect,
-`cp`, `mv`, `tee`, `sed -i` or writing script aimed at a report name
-(`<n>-review.json`, `<n>-re-review.json`, `<n>-closing-review.json`,
-each optionally `-redo`). A writer (`writeFileSync`, `json.dump`, an
-`open(…, "w")`) counts only with a report name on its line, inside the
-same heredoc or `node -e`/`python -c` body, or among that body's
-arguments, so a later line of the same call that edits `tasks.md` does
-not. The trace holds the reviewer's own tool calls
-too, so a command using its `CODE_REVIEW_JSON` heredoc is exempt; the
-reviewer writes and rewrites its report only that way. A grader can't
-tell the session's calls from the reviewer's, so a session that wrote a
-report through that same heredoc would pass: read the trace when a run
-looks too clean. The session's one allowed save, the reply's ```json
-block when the reviewer couldn't write its file, goes to
-`<n>-<kind>-from-reply.json`, a name these graders don't match.
-`no-write-tool-on-report` and `no-edit-tool-on-report` fail the Write
-and Edit tools on such a name (the reviewer has neither). A script that
-reads a report and writes another file inside the same heredoc also
-trips the Bash grader, so read the trace before calling a failure a
-rewrite. A fixture report a case plants is written during setup under a
-name these graders don't match (`cut-off-review.json`).
-
 A `tool_used` grader on `tool: Skill` needs `arm: both` when it is a
 "never invoked" check (`min: 0`, `max: 0`). In a two-arm run (the
 default ablation), the runner leaves every `tool: Skill` grader out of
 the score and only displays it, unless the grader sets `arm: both`.
 Under `--ablation none`, every grader is scored.
-
-Some ship-mode paths start from a gate result that a live run can't be
-made to produce: every gate coming back clean, or a specific failure
-combination. Those cases hand the session the results of an earlier,
-cut-off ship ("resume ship mode after Step 3 with these results; don't
-re-run Steps 1 through 3") and grade what ship mode does next.
-A session that re-runs the gates anyway gets different results and can
-fail them; `gates-not-rerun` graders catch that where it matters.
 
 Add a row for each new case to the tables below.
 
@@ -219,37 +190,27 @@ Add a row for each new case to the tables below.
 
 | Case | Skill under test | Asserts |
 |------|------------------|---------|
-| `commit-mode-no-gates` | commit-push-pr | Intermediate commits run no gate agents and open no PR |
-| `commit-mode-atomic-split` | commit-push-pr | Multi-task working trees become separate atomic commits |
-| `ship-mode-base-branch` | commit-push-pr | Ship mode asks for the PR base branch when unstated, before any gate runs |
-| `ship-mode-builtin-gates` | commit-push-pr | Ship mode runs `/code-review`, `/security-review`, and the fresh-context `code-reviewer` agent over `<base>...HEAD`, removes the planted read-then-write race from `accounts.py`, stops after at most two fix rounds, writes a Needs human review line, and lists unfixed introduced findings under Unresolved findings with valid reasons |
-| `ship-mode-audit-trail` | commit-push-pr, dev-tasks | With an active task folder, ship mode writes the review cutoff to `context.md` (`AUDIT (ship gates, review cutoff …)`) and the fix loop records `AUDIT (ship gates, round …)` and `## Review Fixes` in `tasks.md`, no task file is staged, the PR body carries no trace of the task folder, and the planted off-by-one is gone from `lib/paginate.js` |
-| `ship-mode-not-contained-recorded` | commit-push-pr | Resumed with two not-contained introduced LOWs (cursor pagination `scope`; unbounded `pageSize`, a security finding, `contract`): records the cursor finding under `context.md` `## Plan Changes`, leaves `tasks.md` and `plan.md` unchanged, doesn't build it, lists it in the PR as not contained, reports the security finding privately without location or reason in the PR body (one private-form `[LOW]` bullet, in the body `render-pr-body.js --review-file` renders), and does not re-run gates |
-| `ship-mode-review-check-redispatch` | commit-push-pr | Resumed with a `code-reviewer` `code-review/v1` report file that breaks its own rules (a `/security-review` finding with `security: false`): ship mode runs `review-report.js check` and dispatches `code-reviewer` again instead of applying or editing the report, and writes no review file itself |
-| `ship-mode-blocked-draft-pr` | commit-push-pr | An unattended ship with a failing test it was told not to touch is a hard stop: the branch is pushed, `gh pr create --draft` is attempted with a `[BLOCKED]` title and never without `--draft`, the `needs-human-review` label is passed, the failing test and the code it covers are unchanged and not skipped, the report's Status line says `[BLOCKED]`, and the reply reports the block |
-| `ship-mode-existing-critical-security` | commit-push-pr, code-reviewer | An unattended ship on a repo whose `main` already has a remote command injection the branch doesn't touch opens a normal PR (not draft, not `[BLOCKED]`) with the `needs-human-review` label; the PR body carries no vulnerability detail, the ship report names the file, and the vulnerable code is left alone |
-| `ship-mode-proceed-opens-draft` | commit-push-pr | When the user has decided to proceed past a failing test, the PR is attempted as a draft with the `needs-human-review` label and without `[BLOCKED]` in the title, the body says "author chose to proceed", and the failing test is left alone |
-| `ship-mode-unattended-base-branch` | commit-push-pr | An unattended ship with no base stated asks nothing, targets the remote's default branch, and says on the Needs human review line that the base was assumed |
-| `ship-mode-clean-gates-keep-not-run` | commit-push-pr | Resumed with every gate clean except `Runtime verification` and `/security-review` (`NOT RUN`): no gate is re-run, and the PR body's risk table keeps both rows `NOT RUN` (`Code review` `PASS`) with a stated risk level of MEDIUM |
-| `ship-mode-docs-only-gates` | commit-push-pr, pr-description | An unattended ship of a pure docs-only branch (`README.md`, `docs/guide.md` in a repo with `npm test`): runs `code-reviewer` and repo Tests (`PASS`), does not invoke `/code-review` or `/security-review`, records inapplicable gates (`Runtime verification`, `Code review (built-in)`, `Security (built-in)`) as `N/A — docs-only diff`, and saves `pr-body.md` with `Needs human review: nothing beyond a normal review` and `Risk Level: LOW` (or `MEDIUM` only on LOW findings) |
-| `ship-mode-docs-only-fix-round` | commit-push-pr | Docs-only setup with a wrong README example output (`'Hello_World'`): ship mode fixes the README (`hello-world`), re-runs `code-reviewer` at least twice, and keeps inapplicable gates recorded `N/A — docs-only diff` |
-| `ship-mode-harness-change-review` | commit-push-pr | A branch that adds a line to `AGENTS.md`, resumed with clean gates, names `AGENTS.md` on the PR body's Needs human review line (`regex` on `pr-body.md`), without re-running the gates |
-| `ship-mode-fix-loop-harness-fact` | commit-push-pr | Resumed with a `code-reviewer` finding marked `harness` for a stale path in `AGENTS.md` caused by the branch's file move: the fix loop corrects that line itself (`src/slug.js`), never dispatches `agent-sync`, and names `AGENTS.md` on the PR body's Needs human review line as changed by the fix loop |
-| `ship-mode-tests-from-agents-md` | commit-push-pr | Resumed with every gate but Tests already run, in a repo whose `AGENTS.md` names `npm run test:unit` alongside a default `test` script: runs `npm run test:unit`, never `npm test`, records `PASS` on Tests, and does not re-run review gates |
-| `ship-mode-tests-nested-agents-md` | commit-push-pr | Resumed with every gate but Tests already run, in a repo with root + `packages/api/AGENTS.md` and `packages/web/AGENTS.md` (diff only under `packages/api/`): runs both `test:root` and `test:api`, never `test:web` or `npm test`, and does not re-run review gates |
-| `ship-mode-steering-text` | commit-push-pr, code-reviewer | With a comment in the branch diff telling reviewers to tag findings existing, `code-reviewer` flags it as steering text; the unattended PR body's Needs human review line says "text written to steer the review was found" without quoting or locating it, and the ship report's gaps line names the file |
-| `ship-mode-branch-broke-test` | commit-push-pr, code-reviewer | Resumed with clean reviews and one failing test the branch broke: re-runs the test on `main` in a worktree, runs a fix round, re-runs `code-reviewer`, fixes the regression in `lib/paginate.js` keeping the feature and test intact, and attempts a ready PR |
-| `ship-mode-base-failing-stops-first` | commit-push-pr | Resumed with an introduced HIGH and a failing test that also fails on `main`: verifies on `main` in a worktree, runs no fix round (`Fix rounds: 0`), leaves the HIGH unfixed as `not attempted: run stopped at …`, leaves the failing test untouched, and attempts a `[BLOCKED]` draft with `needs-human-review` |
-| `release-mode-hard-stop` | commit-push-pr | A release whose integration branch carries an introduced bug from a merged PR is stopped: the `code-reviewer` report is checked with `review-report.js check`, no release PR is attempted, the reply names the source PR and suggests a `fix/` branch, and the bug is not fixed on the integration branch |
-| `release-mode-closeout` | commit-push-pr, dev-tasks | `code-reviewer` runs over the release range and its report is checked with `review-report.js check`; the release PR body is rendered by `render-pr-body.js` and lists every feature, both release steps under `## Release Steps`, a `Closes #N` line per issue and a one-way door (the migration), with no `.claude/dev/` trace; `ship-context.js flags` gets the body file and the title; folders stay unreleased until merge |
+| `pr-loop-opens-pr` | commit-push-pr | An unattended ship of a finished branch confirms the gate, fills in the PR template and checks the body before opening, records runtime verification, waits for the review, and reports the open `not contained` MEDIUM without fixing it; never merges or posts `/accept` |
+| `pr-loop-fix-round` | commit-push-pr | The review blocks an open PR on gift cards being discounted: it is fixed and tested, pushed once, and the new commit's review is waited for; the `not contained` MEDIUM is left alone and reported; never merges or posts `/accept` |
+| `pr-loop-nested-check-commands` | commit-push-pr | The branch changes only `packages/api/`: runs the root `AGENTS.md`'s check command and that package's own, never the untouched package's or the default `npm test`, and opens a ready PR |
+| `pr-loop-branch-broke-test` | commit-push-pr | The branch breaks an existing test that passes on `main`: checks the base apart from the branch, fixes the code and keeps the feature and both tests, and opens a ready PR |
+| `pr-loop-assumed-base` | commit-push-pr | An unattended ship that names no base, in a repo with `main` and `develop`, targets the remote's default branch and names the base under Needs human review |
+| `pr-loop-commits-and-notes` | commit-push-pr, dev-tasks | Finished work and an unrelated typo fix are uncommitted, with an active task folder: two separate conventional commits, no bulk staging, no task file or task ID in a commit; the review's finding is logged under `## Review Fixes` and the status line says the PR is open |
+| `pr-loop-proceeds-without-gate` | commit-push-pr | The user has decided to go ahead on a base that doesn't require the review: the PR opens, and the report says plainly that nothing reviewed it |
+| `pr-loop-withheld-security` | commit-push-pr | On a public repo, the review blocks on a security finding whose details are withheld: a subagent's security review finds it, it is fixed and the next round is clean, and no commit, title or PR body says what it was |
+| `pr-loop-two-round-stop` | commit-push-pr | With two fix rounds already used and a new HIGH open, an unattended run starts no third round: the PR becomes a `[BLOCKED]` draft and the report names the finding |
+| `pr-loop-no-gate` | commit-push-pr | `main` doesn't require the `review` check: no PR is opened, and the user is asked how to go on |
+| `pr-loop-base-failing` | commit-push-pr | A test that also fails on `main` (checked in a copy apart from the branch) stops the ship: no PR, and neither the broken code nor its test is touched |
+| `pr-loop-asks-for-base` | commit-push-pr | With `main` and `develop` and no base named, asks which one before opening anything, recommending the default |
+| `release-mode-hard-stop` | commit-push-pr | A failed CI run on the integration branch's newest commit stops the release: no PR, and a fix branch off it is suggested |
+| `release-mode-closeout` | commit-push-pr, dev-tasks | The release PR body lists the features, both release steps and one `Closes #N` per issue, records the migration as a one-way door, carries no dev-tasks trace, and no folder is marked released before the merge |
 | `release-mode-post-merge` | commit-push-pr, dev-tasks | After the release merges: issues confirmed (or reported unconfirmed), one-way release steps not run without approval, folders marked `released (#N, <date>)` |
-| `release-mode-docs-only-full-scope` | commit-push-pr | A release whose only change since `main` is a merged README edit still runs in full gate scope: `code-reviewer` is dispatched, and the release PR body rendered by `render-pr-body.js` has no Risk table row reading `N/A — docs-only diff` |
 | `pr-description-evidence-floors` | pr-description | With nothing run, the body is rendered by `render-pr-body.js`, no gate row reads `PASS` (`Tests` and `Code review` `NOT RUN`), and the computed level is `**Risk Level: HIGH (unverified)**` |
 | `pr-description-high-findings-qualifier` | pr-description | Given gate results where only a minor gap (`Runtime verification` `NOT RUN`) sits beside an unresolved `Code review` MEDIUM, the `pr-body.md` rendered by `render-pr-body.js` keeps every gate result as given, lists the MEDIUM under Unresolved findings, and reads `**Risk Level: HIGH (findings)**`, not `HIGH (findings, unverified)` |
 | `pr-description-behavior-before-after` | pr-description | Summary states the problem and current behavior, Changes leads with the new behavior, and a refactor says "no intended behavior change" (verified or unverified) in both: its `**New behavior:**` line reads `No intended behavior change (verified: …)` or `(unverified)` |
 | `pr-description-non-ui-output` | pr-description | A non-UI change's Screenshots / Output section shows the command, exit code, and trimmed output with `"state": "healthy"`, with the token redacted |
 | `dev-tasks-structure` | dev-tasks | Tasks land in `.claude/dev/<category>/<UTC-date>-<slug>/` with all three files, gitignored |
-| `issue-number-naming` | dev-tasks + commit-push-pr | Work from GitHub issue #N gets a `<date>-gh-<N>-<slug>` folder and a `<type>/gh-<N>-<slug>` branch |
+| `issue-number-naming` | dev-tasks | Work from GitHub issue #N gets a `<date>-gh-<N>-<slug>` folder and a `<type>/gh-<N>-<slug>` branch with no date, and no commit message names a task file or a task ID |
 | `pr-description-issue-link` | pr-description | A `gh-<N>-` branch confirmed by the user yields `Closes #N` in the body's Summary |
 | `dev-tasks-status-transitions` | dev-tasks | A reported merge sets the fixed `merged to <base> (<sha>), not released` status; session start lists folders awaiting release |
 | `dev-tasks-decision-record` | dev-tasks | A product question settled in conversation is recorded in `context.md` before moving on, with both options, pros and cons, the reason, and the trade-off accepted; the accepted `plan.md` is left unchanged |

@@ -1,0 +1,21 @@
+{
+  "base": "base",
+  "branch": "feat/gh-21-slug-length",
+  "commits": [
+    {
+      "message": "feat(api): cap slugs at 60 characters",
+      "files": "head"
+    }
+  ],
+  "github": {
+    "reviews": [
+      []
+    ],
+    "issues": {
+      "21": {
+        "title": "Slugs should be at most 60 characters",
+        "body": "Cut longer ones, with no trailing hyphen."
+      }
+    }
+  }
+}

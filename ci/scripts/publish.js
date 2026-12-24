@@ -32,6 +32,7 @@ const SCOPE_TEXT_LIMIT = 500;
 const SECTION_SHARES = { door: 0.03, needs: 0.2, gaps: 0.07, unresolved: 0.4, low: 0.15, existing: 0.1, resolved: 0.05 };
 const SECTION_MAX = { door: 2000 };
 const SECTION_ORDER = ['door', 'needs', 'unresolved', 'low', 'existing', 'resolved', 'gaps'];
+const LEFT_OUT = 'reported in an earlier round and not reported again';
 const STATUSES = ['clean', 'blocked', 'review-failed', 'guard-failed'];
 const HARNESS_RE = /^(?:AGENTS\.md|CLAUDE\.md|REVIEW\.md|\.agents\/|\.claude\/|\.github\/|ci\/)|(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
 // The harness files always named, in this order; the rest are counted by folder.
@@ -138,7 +139,7 @@ function nextRound(rounds, headSha) {
  * marked `not_re_reported` and described by `leftOut`, until a round
  * reports it resolved.
  */
-function applyFirstGrades(rounds, findings, leftOut = 'reported in an earlier round and not reported again') {
+function applyFirstGrades(rounds, findings, leftOut = LEFT_OUT) {
   const first = new Map();
   for (const r of rounds) {
     for (const f of r.findings || []) {
@@ -149,6 +150,7 @@ function applyFirstGrades(rounds, findings, leftOut = 'reported in an earlier ro
       prev.perf_regression = prev.perf_regression || !!f.perf_regression;
       prev.status = f.status;
       prev.disputed = !!f.disputed;
+      prev.call = f.call || prev.call || null;
       prev.file = f.file || prev.file || null;
       prev.line = f.line || prev.line || null;
       first.set(f.id, prev);
@@ -181,6 +183,7 @@ function applyFirstGrades(rounds, findings, leftOut = 'reported in an earlier ro
       perf_regression: !!prev.perf_regression,
       file: prev.file || null,
       line: prev.line || null,
+      ...(prev.call ? { call: prev.call } : {}),
       ...(prev.disputed ? { disputed: `see the round that reported it` } : {}),
       what: leftOut,
       not_re_reported: true,
@@ -379,6 +382,28 @@ function inlineBody(f) {
   return [`**[${f.severity}] ${f.id}** — ${f.what}`, '', detailLines(f).join('\n')].join('\n').trim();
 }
 
+/**
+ * Whether an introduced finding is for this PR to fix. A CRITICAL or HIGH
+ * is, whatever the reviewer called it, since it blocks. One whose call isn't
+ * known counts too: a wasted fix costs less than a missed one.
+ */
+function isToFix(f) {
+  return f.status === 'introduced' && (RANK[f.severity] >= RANK.HIGH || f.call !== 'not contained');
+}
+
+/**
+ * The containment call in words, or null when there is none to show: a code
+ * owner's `/accept` answers it, and a finding not reported again has its
+ * details, the call among them, in an earlier round.
+ */
+function callLine(f) {
+  if (f.status !== 'introduced' || f.accepted || f.not_re_reported) return null;
+  if (RANK[f.severity] >= RANK.HIGH) return 'must fix';
+  if (f.call === 'contained') return 'contained: fix it in this PR';
+  if (f.call !== 'not contained') return null;
+  return `not contained${f.call_test ? ` (${f.call_test})` : ''}${f.call_reason ? `: ${f.call_reason}` : ''}`;
+}
+
 function detailLines(f) {
   const out = [];
   if (f.impact) out.push(`- **Impact:** ${f.impact}`);
@@ -392,6 +417,8 @@ function detailLines(f) {
     out.push(`- ${bits.join(' · ')}`);
   }
   if (f.fix) out.push(`- **Fix:** ${f.fix}`);
+  const call = callLine(f);
+  if (call) out.push(`- **Call:** ${call}`);
   if (f.disputed) out.push(`- **Reviewer disputes:** ${f.disputed}`);
   return out;
 }
@@ -470,7 +497,7 @@ function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scop
 }
 
 /** The state stored in the round comment: IDs and grades only, never a finding's text. */
-function stateOf({ round, headSha, findings, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }) {
+function stateOf({ round, headSha, findings, accepted, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }) {
   return {
     round,
     head_sha: headSha,
@@ -486,6 +513,8 @@ function stateOf({ round, headSha, findings, needs, threads, scope, status, risk
       const keep = { id: f.id, status: f.status, severity: f.severity, security: !!f.security };
       if (f.perf_regression) keep.perf_regression = true;
       if (f.disputed) keep.disputed = true;
+      if (f.status === 'introduced' && f.call) keep.call = f.call;
+      if (accepted.has(f.id)) keep.accepted = true;
       if (!f.security && f.file) {
         keep.file = f.file;
         keep.line = f.line || null;
@@ -507,6 +536,19 @@ function bullet(f, { publicRepo, detail }) {
   const head = `- **[${shown.severity}]** ${shown.id}${where}${perf} — ${shown.what}${raised}`;
   if (!detail || shown.withheld) return head;
   return [head, ...detailLines(f).map((l) => `  ${l}`)].join('\n');
+}
+
+/**
+ * A finding as a round's comment shows it: `{ severity, where, what }`, the
+ * reverse of bullet(). Null when that comment has no text of its own for it:
+ * the round didn't report it, or its line was cut for length.
+ */
+function readBullet(comment, id) {
+  for (const line of comment.split('\n')) {
+    const m = line.match(/^- \*\*\[([A-Z]+)\]\*\* (F\d+)(?: (`[^`]*`))?(?: \(serious performance regression\))? — (.*)$/);
+    if (m && m[2] === id && m[4] !== LEFT_OUT && !/^details in round \d+$/.test(m[4])) return { severity: m[1], where: m[3] || null, what: m[4] };
+  }
+  return null;
 }
 
 const sectionHead = ({ title, note }) => `\n### ${title}\n${note ? `${note}\n` : ''}`;
@@ -572,10 +614,11 @@ function fitSection(section, budget) {
  * Every string is already clean (untrusted.js).
  */
 function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope, runtime, baseRef, reviewedIn = round, reviewerGaps = 0 }, limit = COMMENT_LIMIT) {
-  const state = encodeState(stateOf({ round, headSha, findings, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }));
+  const state = encodeState(stateOf({ round, headSha, findings, accepted, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }));
   const line = (text) => ({ full: `- ${text}`, short: `- ${text}` });
-  const item = (detail) => (f) => {
-    const by = accepted.get(f.id);
+  const item = (detail) => (finding) => {
+    const by = accepted.get(finding.id);
+    const f = by ? { ...finding, accepted: true } : finding;
     const ok = by ? `\n  - **Accepted** by @${by.author}: ${by.reason}` : '';
     return { id: `${f.id} [${f.severity}]`, full: bullet(f, { publicRepo, detail }) + ok, short: bullet(f, { publicRepo, detail: false }) + ok };
   };
@@ -640,6 +683,8 @@ function overviewLine(f, { publicRepo }) {
 }
 
 module.exports = {
+  isToFix,
+  readBullet,
   needsReview,
   overviewLine,
   MARKER,

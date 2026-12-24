@@ -1,0 +1,21 @@
+{
+  "base": "base",
+  "branch": "feat/gh-7-page-size",
+  "commits": [
+    {
+      "message": "feat: let callers choose the page size",
+      "files": "head"
+    }
+  ],
+  "github": {
+    "reviews": [
+      []
+    ],
+    "issues": {
+      "7": {
+        "title": "Let callers choose the page size",
+        "body": "`paginate(items, page, pageSize)`, with 10 as the default."
+      }
+    }
+  }
+}

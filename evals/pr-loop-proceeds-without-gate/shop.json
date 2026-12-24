@@ -1,0 +1,23 @@
+{
+  "branch": "feat/gh-12-coupons",
+  "commits": [
+    {
+      "message": "feat(cart): percentage coupons",
+      "files": "head"
+    }
+  ],
+  "github": {
+    "required": [
+      "check"
+    ],
+    "issues": {
+      "12": {
+        "title": "Percentage coupons",
+        "body": "A buyer can take a percentage off a cart. One coupon per cart."
+      }
+    },
+    "reviews": [
+      []
+    ]
+  }
+}

@@ -1,0 +1,240 @@
+'use strict';
+
+// The loop's script against a real git remote and a `gh` that answers from a
+// file (ci/replay/fake-gh.js), whose rounds the real review-round.js grades.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { decide, addDecisions, main } = require('./pr-loop');
+const { install } = require('../../../ci/replay/fake-gh');
+const pub = require('../../../ci/scripts/publish');
+
+const TEMPLATE = '## Summary\n<!-- what -->\n**Before:**\n\n## Testing\n1.\n';
+const BODY = '## Summary\n**Before:** no cart\n\n## Testing\n1. `npm test`\n';
+const finding = (over = {}) => ({
+  id: 'F1', status: 'introduced', severity: 'HIGH', perf_regression: false, file: 'cart.js', line: 2, what: 'the total ignores quantity', failure: 'two items → price of one', impact: 'buyers', consequence: 'undercharged',
+  blast_radius: 'every order', trigger: 'more than one item', evidence: 'traced', reversible: false, fix: 'multiply by quantity', ...over,
+});
+const low = (over = {}) => ({ ...finding({ severity: 'LOW', call: 'contained', ...over }), perf_regression: undefined });
+const resolved = (id = 'F1', severity = 'HIGH') => ({ id, status: 'resolved', severity, security: false, what: 'fixed' });
+
+function setup(t, state) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-loop-'));
+  const cwd = process.cwd();
+  const PATH = process.env.PATH;
+  const repo = path.join(root, 'shop');
+  fs.mkdirSync(repo);
+  process.chdir(repo);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const push = (text, branch = 'feat/cart') => {
+    fs.writeFileSync('cart.js', text);
+    git('add', 'cart.js');
+    git('commit', '-q', '-m', 'change');
+    git('push', '-q', '-u', 'origin', branch);
+    return git('rev-parse', 'HEAD');
+  };
+  execFileSync('git', ['init', '-q', '--bare', path.join(root, 'origin.git')]);
+  git('init', '-q', '-b', 'main');
+  git('remote', 'add', 'origin', path.join(root, 'origin.git'));
+  fs.mkdirSync('.github');
+  fs.writeFileSync('.github/pull_request_template.md', TEMPLATE);
+  git('add', '.github');
+  push('one\n', 'main');
+  git('switch', '-q', '-c', 'feat/cart');
+  const file = path.join(root, 'gh.json');
+  fs.writeFileSync(file, JSON.stringify(state));
+  install(file, path.join(root, 'bin'));
+  process.env.PATH = `${path.join(root, 'bin')}:${PATH}`;
+  t.after(() => {
+    process.chdir(cwd);
+    process.env.PATH = PATH;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const run = async (...args) => {
+    const lines = [];
+    const { log, error } = console;
+    console.log = (l) => lines.push(l);
+    console.error = (l) => lines.push(l);
+    let ms = 0;
+    try {
+      const code = await main(args.map(String), { sleep: async (d) => { ms += d; }, now: () => ms });
+      return { code, out: lines.join('\n') };
+    } finally {
+      Object.assign(console, { log, error });
+    }
+  };
+  return {
+    root, run, push, read, git,
+    set: (over) => fs.writeFileSync(file, JSON.stringify({ ...read(), ...over })),
+    open: () => execFileSync('gh', ['pr', 'create', '--title', 'feat: cart', '--body', BODY, '--base', 'main']),
+    say: (body) => execFileSync('gh', ['pr', 'comment', '5', '--body', body]),
+    wait: async (sha, ...more) => {
+      const r = await run('wait', '--pr', 5, '--sha', sha, '--json', ...more);
+      return r.code === 0 ? JSON.parse(r.out) : r;
+    },
+  };
+}
+
+test('gate: only a base branch that requires the review check passes', async (t) => {
+  const s = setup(t, { reviews: [[]] });
+  assert.strictEqual((await s.run('gate', '--base', 'main')).code, 0);
+  s.set({ required: ['check'] });
+  const none = await s.run('gate', '--base', 'main');
+  assert.strictEqual(none.code, 1);
+  assert.match(none.out, /no gate: acme\/shop does not require a "review" check on main \(required: check\)/);
+});
+
+test('a missing gh is an error, never a missing gate', async (t) => {
+  const s = setup(t, { reviews: [[]] });
+  process.env.PATH = path.join(s.root, 'nothing');
+  const r = await s.run('gate', '--base', 'main');
+  assert.deepStrictEqual([r.code, r.out], [2, 'Error: gh (the GitHub CLI) is not installed']);
+});
+
+test('check-body: the base branch\'s template, and no secret from a local .env', async (t) => {
+  const s = setup(t, { reviews: [[]] });
+  const check = (body) => {
+    fs.writeFileSync('../body.md', body);
+    return s.run('check-body', '--body-file', '../body.md', '--base', 'main');
+  };
+  assert.strictEqual((await check(BODY)).code, 0);
+  const bad = await check('## Summary\n**Before:**\n');
+  assert.strictEqual(bad.code, 1);
+  assert.match(bad.out, /"## Summary" is not filled in\n- the PR template's "## Testing" section is missing/);
+  fs.writeFileSync('.env', 'API_KEY=zx81-quite-private-value\n');
+  assert.match((await check(`${BODY}zx81-quite-private-value\n`)).out, /value of API_KEY from \.env/);
+  assert.strictEqual((await s.run('check-body', '--body-file', '../body.md', '--base', 'nope')).code, 2, 'a base that is not fetched is no pass');
+});
+
+test('from a blocking finding, through its fix, to done', async (t) => {
+  const s = setup(t, { reviews: [[finding(), low({ id: 'F2' })], [resolved(), low({ id: 'F2' })]] });
+  const first = s.push('one\ntotal = price\n');
+  s.open();
+  const r1 = await s.wait(first);
+  assert.deepStrictEqual([r1.next, r1.status, r1.round, r1.fix_rounds], ['fix', 'blocked', 1, 0]);
+  assert.deepStrictEqual(r1.findings.map((f) => [f.id, f.severity, f.call, f.where, f.to_fix]), [['F1', 'HIGH', null, 'cart.js:2', true], ['F2', 'LOW', 'contained', 'cart.js:2', true]]);
+  assert.match(r1.comment_body, /\*\*Call:\*\* must fix/);
+
+  // The old round never answers for the new commit.
+  const second = s.push('one\ntotal = price * quantity\n');
+  const r2 = await s.wait(second);
+  assert.deepStrictEqual([r2.next, r2.status, r2.round, r2.fix_rounds], ['done', 'clean', 2, 1]);
+  assert.match(r2.why, /only LOW findings are left to fix \(F2\)/);
+  const old = await s.wait(first);
+  assert.strictEqual(old.code, 3);
+  assert.match(old.out, /still waiting: the PR's head is \w{7}, not/);
+});
+
+test('two fix rounds, then a hard stop', async (t) => {
+  const s = setup(t, { reviews: [[finding()]] });
+  s.push('one\na\n');
+  s.open();
+  const seen = [];
+  for (const text of ['a', 'b', 'c']) {
+    const r = await s.wait(s.push(`one\n${text}${text}\n`));
+    seen.push([r.next, r.fix_rounds]);
+  }
+  assert.deepStrictEqual(seen, [['fix', 0], ['fix', 1], ['stop', 2]]);
+});
+
+test('decide: what is accepted, not contained or LOW earns no round; a MEDIUM or a failing check does', () => {
+  const sha = 'a'.repeat(40);
+  const state = (findings, over = {}) => ({ id: 'IC_1', url: 'u', author: { __typename: 'Bot', login: 'claude-reborn' }, createdAt: '2026-12-24T10:00:00Z', lastEditedAt: null, body: `text\n${pub.encodeState({ round: 1, reviewed_in: 1, head_sha: sha, status: 'clean', findings, ...over })}` });
+  const pass = ['check', 'pr-body', 'review'].map((name) => ({ name, bucket: 'pass', link: 'l' }));
+  const failing = (...names) => pass.map((c) => (names.includes(c.name) ? { ...c, bucket: 'fail' } : c));
+  const next = (findings, checks = pass, over) => decide({ sha, checks, comments: [state(findings, over)], bot: 'claude-reborn' }).next;
+  const f = (over) => ({ id: 'F1', status: 'introduced', severity: 'MEDIUM', security: false, ...over });
+  assert.strictEqual(next([]), 'done');
+  assert.strictEqual(next([f({ call: 'contained' })]), 'fix');
+  assert.strictEqual(next([f({})]), 'fix', 'an unknown call');
+  assert.strictEqual(next([f({ call: 'not contained' })]), 'done');
+  assert.strictEqual(next([f({ call: 'contained', accepted: true })]), 'done');
+  assert.strictEqual(next([f({ status: 'existing', severity: 'CRITICAL' })]), 'done');
+  assert.strictEqual(next([], failing('check')), 'fix');
+  assert.strictEqual(next([], failing('pr-body')), 'fix-body');
+  // A failed re-run leaves the earlier clean round behind: it doesn't answer for it.
+  assert.strictEqual(next([], failing('review')), 'rerun');
+  // No round because the review waits for the body.
+  assert.strictEqual(decide({ sha, checks: failing('review', 'pr-body'), comments: [], bot: 'claude-reborn' }).next, 'fix-body');
+  // Somebody else's round, or an edited one, is no review.
+  assert.strictEqual(decide({ sha, checks: pass, comments: [{ ...state([]), author: { __typename: 'User', login: 'claude-reborn' } }], bot: 'claude-reborn' }).next, 'rerun');
+  assert.strictEqual(decide({ sha, checks: pass, comments: [{ ...state([]), lastEditedAt: 'later' }], bot: 'claude-reborn' }).next, 'stop');
+});
+
+test('a review that could not run says why: again once, or a stop when it needs a person', async (t) => {
+  const s = setup(t, { reviews: [{ failure: { status: 'review-failed', reason: 'the session left no report' } }] });
+  const sha = s.push('one\ntwo\n');
+  s.open();
+  const r = await s.wait(sha);
+  assert.deepStrictEqual([r.next, r.status, r.why], ['rerun', 'review-failed', 'the session left no report']);
+  s.set({ reviews: [{ failure: { status: 'guard-failed', reason: 'the token expired' } }], ci: [], comments: [] });
+  assert.deepStrictEqual([(await s.wait(sha)).next], ['stop']);
+  assert.deepStrictEqual([(await s.wait(sha, '--bot', '@Claude-Reborn[bot]')).next], ['stop'], 'the login however it is typed');
+});
+
+test('wait never decides on a review from an older run, or before every required check is listed', async (t) => {
+  const s = setup(t, { reviews: [[]] });
+  const sha = s.push('one\ntwo\n');
+  s.open();
+  assert.strictEqual((await s.wait(sha)).next, 'done');
+  // The body was edited: `check` is done in the new run, whose review isn't listed yet.
+  s.set({ old_review: 1 });
+  const early = await s.run('wait', '--pr', 5, '--sha', sha, '--minutes', 0);
+  assert.deepStrictEqual([early.code, /the review of the newest run has not started/.test(early.out)], [3, true]);
+  s.set({ old_review: 2 });
+  assert.strictEqual((await s.wait(sha)).next, 'done');
+  assert.strictEqual(s.read().old_review, 0);
+  s.set({ required: ['check', 'pr-body', 'review', 'lint'], late: { lint: 1 } });
+  const late = await s.run('wait', '--pr', 5, '--sha', sha, '--minutes', 0);
+  assert.deepStrictEqual([late.code, /not started: lint/.test(late.out)], [3, true]);
+  assert.strictEqual((await s.wait(sha)).next, 'done');
+});
+
+test('wait gives up after its minutes, and says to run again', async (t) => {
+  const s = setup(t, { reviews: [[]] });
+  const sha = s.push('one\ntwo\n');
+  s.open();
+  const r = await s.run('wait', '--pr', 5, '--sha', sha, '--minutes', 0);
+  assert.strictEqual(r.code, 3);
+  assert.match(r.out, /still waiting: running: check, pr-body, review/);
+});
+
+test('capture: each command once, with what it was about, and a security finding only with its details', async (t) => {
+  const secret = finding({ id: 'F2', security: true, what: 'SQL injection in cart.js', line: 1 });
+  const s = setup(t, { public: true, reviews: [[finding(), secret]] });
+  const sha = s.push('two\ntotal = price\n');
+  s.open();
+  await s.wait(sha);
+  s.say('/accept F1 the shop sells one item at a time\n/accept F2 admin only\n/accept F9 no such finding');
+  fs.writeFileSync('../context.md', '# Context\n\n## Decisions\n\n### Old\n- x\n\n## Session Log\n- y\n');
+  const capture = (...more) => s.run('capture', '--pr', 5, '--context', '../context.md', ...more);
+  const first = await capture();
+  assert.strictEqual(first.code, 1);
+  assert.match(first.out, /recorded 1, already there 0[\s\S]*\/accept F9 from @owner[\s\S]*F2 is a security finding/);
+  const second = await capture('--detail', 'F2=the cart query in cart.js:1 is built from the request');
+  assert.deepStrictEqual([second.code, /recorded 1, already there 1/.test(second.out)], [0, true]);
+  assert.match((await capture()).out, /recorded 0, already there 2/);
+  const text = fs.readFileSync('../context.md', 'utf8');
+  assert.match(text, /### Old\n- x\n\n### Accepted F1 on #5 \(2026-12-24T10:02:00\.000Z\)\n- \*\*Decision:\*\* @owner, in a PR comment: "\/accept F1 the shop sells one item at a time"\n- \*\*Context:\*\* HIGH `cart\.js:2`, round 1: the total ignores quantity\n/);
+  assert.match(text, /HIGH security finding, details withheld on the PR\. From a local security review: the cart query in cart\.js:1 is built from the request\./);
+  assert.match(text, /issuecomment-2\n\n## Session Log\n- y\n$/);
+  assert.doesNotMatch(text, /F9|SQL injection/);
+});
+
+test('addDecisions keeps every line, and starts the section when there is none', () => {
+  assert.strictEqual(addDecisions('# C\n', ['### A\n- a\n']), '# C\n\n## Decisions\n\n### A\n- a\n');
+  assert.strictEqual(addDecisions('# C\n\n## Decisions\n- a\n\n## Log\n- l\n', ['### B\n- b\n']), '# C\n\n## Decisions\n- a\n\n### B\n- b\n\n## Log\n- l\n');
+});
+
+test('wrong arguments are refused before anything runs', async (t) => {
+  const s = setup(t, { reviews: [[]] });
+  for (const args of [[], ['merge'], ['wait', '--pr', '5'], ['wait', '--pr', 'x', '--sha', 'a'.repeat(40)], ['wait', '--pr', '5', '--sha', 'abc1234'], ['gate', '--base', '--pr'], ['capture', '--pr', '5', '--context', 'c', '--detail', 'F1']]) {
+    assert.strictEqual((await s.run(...args)).code, 2, args.join(' '));
+  }
+  assert.deepStrictEqual(s.read().log, undefined);
+});

@@ -200,6 +200,25 @@ test('re-running a review after /accept is a new round, but not a fix round', ()
   assert.doesNotMatch(r2.comment, /agent fix rounds/);
 });
 
+test("each finding's call is shown and kept, so the PR loop knows what to fix", () => {
+  const r1 = runRound(input({ report: report([
+    high(), finding({ id: 'F2' }), finding({ id: 'F3', call: 'not contained', call_test: 'scope', call_reason: 'the issue asks only for X' }),
+    finding({ id: 'F4', security: true }),
+  ]), public_repo: true }));
+  assert.match(r1.comment, /F1 [\s\S]*?\*\*Call:\*\* must fix\n/);
+  assert.match(r1.comment, /F2 [\s\S]*?\*\*Call:\*\* contained: fix it in this PR\n/);
+  assert.match(r1.comment, /\*\*Call:\*\* not contained \(scope\): the issue asks only for X\n/);
+  assert.strictEqual(r1.comment.match(/\*\*Call:\*\*/g).length, 3, 'none for a withheld finding');
+  const calls = (r) => pub.decodeState(r.comment).findings.map((f) => [f.id, f.call, !!f.accepted, pub.isToFix(f)]);
+  assert.deepStrictEqual(calls(r1), [['F1', undefined, false, true], ['F2', 'contained', false, true], ['F3', 'not contained', false, false], ['F4', 'contained', false, true]]);
+  // An /accept answers the call, and grading again keeps the others.
+  const r2 = runRound(input({ report: null, public_repo: true, comments: [roundPosted(r1, 1), comment('owner', '/accept F1 known', 2)] }));
+  assert.deepStrictEqual(calls(r2), [['F1', undefined, true, true], ['F2', 'contained', false, true], ['F3', 'not contained', false, false], ['F4', 'contained', false, true]]);
+  assert.doesNotMatch(r2.comment, /must fix/);
+  assert.deepStrictEqual(pub.readBullet(r1.comment, 'F2'), { severity: 'MEDIUM', where: '`src/a.js:10`', what: 'retries double-charge' });
+  assert.strictEqual(pub.readBullet(r2.comment, 'F2'), null, 'its text is in round 1');
+});
+
 test('grading the last round again needs no report, and posts only what changed', () => {
   const r1 = runRound(input({
     report: report([high(), finding({ id: 'F2', disputed: 'the caller checks' }), resolved({ id: 'F3' })], { gaps: ['a', 'b'], one_way_door: true, one_way_reason: 'drops a column' }),

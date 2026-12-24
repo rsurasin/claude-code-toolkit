@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * The GitHub calls the review job makes: plain fetch, no dependency. Reads
+ * The GitHub calls the CI jobs and the PR loop (commit-push-pr's pr-loop.js)
+ * make: plain fetch, no dependency. Reads
  * are retried once on a server error; writes never are, since a write that
  * timed out may have gone through.
  */
@@ -69,6 +70,27 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
         files.push(...got.map(({ filename, previous_filename, patch }) => ({ filename, previous_filename, patch })));
         if (got.length < 100) return files;
       }
+    },
+    /** The first of `paths` that exists on `ref`, as text, or null. */
+    async file(paths, ref) {
+      for (const p of paths) {
+        try {
+          const { content } = await rest('GET', `/contents/${p}?ref=${encodeURIComponent(ref)}`);
+          return Buffer.from(content, 'base64').toString('utf8');
+        } catch (err) {
+          if (err.status !== 404) throw err;
+        }
+      }
+      return null;
+    },
+    /** The names of the checks a branch requires, from its rulesets and its classic protection. */
+    async requiredChecks(branch) {
+      const at = encodeURIComponent(branch);
+      const rules = await rest('GET', `/rules/branches/${at}?per_page=100`);
+      const { protection } = await rest('GET', `/branches/${at}`);
+      const classic = (protection && protection.required_status_checks && protection.required_status_checks.contexts) || [];
+      const ruled = rules.filter((r) => r.type === 'required_status_checks').flatMap((r) => r.parameters.required_status_checks.map((c) => c.context));
+      return new Set([...ruled, ...classic]);
     },
     comment: (pr, body) => rest('POST', `/issues/${pr}/comments`, { body }),
     updateComment: (id, body) => graphql(UPDATE, { id, body }),
