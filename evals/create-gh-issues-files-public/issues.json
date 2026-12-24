@@ -1,0 +1,38 @@
+{
+  "repos": {
+    "acme/shop": {
+      "next": 21,
+      "labels": [
+        "bug",
+        "enhancement",
+        "documentation",
+        "priority: high",
+        "priority: medium",
+        "priority: low"
+      ],
+      "issues": [
+        {
+          "number": 9,
+          "title": "The cart total is NaN for some carts",
+          "labels": [
+            "bug",
+            "priority: high"
+          ],
+          "body": "The total of my cart says NaN.\n"
+        }
+      ]
+    },
+    "acme/shop-api": {
+      "next": 31,
+      "labels": [
+        "bug",
+        "enhancement",
+        "documentation",
+        "priority: high",
+        "priority: medium",
+        "priority: low"
+      ],
+      "issues": []
+    }
+  }
+}

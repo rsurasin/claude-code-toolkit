@@ -15,6 +15,7 @@
  *   log      every issue and label command, double quotes as single ones, so a
  *            grader can read a line up to the next quote
  *   filed    the issues created, with their text as last edited
+ *   comments on an issue are kept in its own `comments`
  */
 
 const { spawnSync } = require('node:child_process');
@@ -80,6 +81,11 @@ function run(s, [group, verb, ...rest]) {
       if (flags.title) issue.title = flags.title;
       if (body !== undefined) issue.body = body;
       issue.labels = [...(issue.labels || []), ...added];
+      return link(issue.number);
+    }
+    case 'issue comment': {
+      const issue = find();
+      issue.comments = [...(issue.comments || []), { body: text() || '' }];
       return link(issue.number);
     }
     default: return '';
