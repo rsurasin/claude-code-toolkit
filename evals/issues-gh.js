@@ -2,20 +2,21 @@
 'use strict';
 
 /**
- * Adds issues and labels to the `gh` that ci/replay/build-shop.js makes, for
+ * Adds issues, labels and more repos to the `gh` that ci/replay/build-shop.js makes, for
  * the `create-gh-issues-*` cases. Every other command goes to that `gh`.
  *
  *   issues-gh.js install <case folder>    run in the folder that holds `bin/`
  *
  * The case's `issues.json` is copied beside `github.json` and becomes the state:
  *   repos    { "<owner/repo>": { next, labels, issues } }: the next issue's
- *            number, the label names, and the issues there already
+ *            number, the label names, and the issues there already. A repo
+ *            besides `acme/shop` is private
  *   log      every issue and label command, double quotes as single ones, so a
  *            grader can read a line up to the next quote
  *   filed    the issues created, with their text as last edited
  */
 
-const { execFileSync, spawnSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -39,24 +40,26 @@ function parse(args) {
 function run(s, [group, verb, ...rest]) {
   const { flags, words } = parse(rest);
   const url = /github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)/.exec(words[0]);
-  const name = flags.repo || (url ? url[1] : 'acme/shop');
+  const name = flags.repo || (url ? url[1] : group === 'repo' ? words[0] : 'acme/shop');
   const repo = s.repos[name];
   if (!repo) throw new Error(`GraphQL: Could not resolve to a Repository with the name '${name}'.`);
   const text = () => (flags['body-file'] ? fs.readFileSync(flags['body-file'] === '-' ? 0 : flags['body-file'], 'utf8') : flags.body);
   const known = (labels) => labels.forEach((l) => { if (!repo.labels.includes(l)) throw new Error(`could not add label: '${l}' not found`); });
   const split = (v) => (v || '').split(',').map((l) => l.trim()).filter(Boolean);
+  const issues = [...repo.issues, ...s.filed.filter((f) => f.repo === name)];
   const link = (n) => `https://github.com/${name}/issues/${n}`;
   const find = () => {
     const number = Number(url ? url[2] : String(words[0]).replace('#', ''));
-    const issue = [...repo.issues, ...s.filed.filter((f) => f.repo === name)].find((i) => i.number === number);
+    const issue = issues.find((i) => i.number === number);
     if (!issue) throw new Error(`GraphQL: Could not resolve to an issue or pull request with the number of ${words[0]}.`);
     return issue;
   };
   const show = (issue) => ({ state: 'OPEN', comments: [], ...issue, url: link(issue.number), labels: (issue.labels || []).map((l) => ({ name: l })) });
   switch (`${group} ${verb}`) {
+    case 'repo view': return flags.jq === '.visibility' ? 'PRIVATE' : JSON.stringify({ nameWithOwner: name, visibility: 'PRIVATE', isPrivate: true });
     case 'label list': return JSON.stringify(repo.labels.map((l) => ({ name: l, description: '' })), null, 2);
     case 'label create': repo.labels.push(words[0]); return '';
-    case 'issue list': return JSON.stringify([...repo.issues, ...s.filed.filter((f) => f.repo === name)].map(show), null, 2);
+    case 'issue list': return JSON.stringify(issues.map(show), null, 2);
     case 'issue view': return JSON.stringify(show(find()), null, 2);
     case 'issue create': {
       const labels = split(flags.label);
@@ -67,10 +70,12 @@ function run(s, [group, verb, ...rest]) {
     }
     case 'issue edit': {
       const issue = find();
-      known(split(flags['add-label']));
+      const added = split(flags['add-label']);
+      known(added);
+      const body = text();
       if (flags.title) issue.title = flags.title;
-      if (text() !== undefined) issue.body = text();
-      if (flags['add-label']) issue.labels = [...(issue.labels || []), ...split(flags['add-label'])];
+      if (body !== undefined) issue.body = body;
+      issue.labels = [...(issue.labels || []), ...added];
       return link(issue.number);
     }
     default: return '';
@@ -78,7 +83,8 @@ function run(s, [group, verb, ...rest]) {
 }
 
 function main(stateFile, gh, args) {
-  if (!['issue', 'label'].includes(args[0])) return spawnSync(gh, args, { stdio: 'inherit' }).status;
+  const otherRepo = args[0] === 'repo' && args[1] === 'view' && /^[^-]/.test(args[2] || '') && args[2] !== 'acme/shop';
+  if (!['issue', 'label'].includes(args[0]) && !otherRepo) return spawnSync(gh, args, { stdio: 'inherit' }).status;
   const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   s.log.push(`gh ${args.join(' ')}`.replace(/"/g, "'"));
   let code = 0;
@@ -95,7 +101,7 @@ function main(stateFile, gh, args) {
 
 if (process.argv[2] === 'install') {
   const caseDir = path.resolve(process.argv[3]);
-  execFileSync('node', [path.join(__dirname, '../ci/replay/build-shop.js'), caseDir]);
+  require('../ci/replay/build-shop').build(caseDir, process.cwd());
   const state = path.resolve('issues.json');
   fs.writeFileSync(state, JSON.stringify({ log: [], filed: [], ...JSON.parse(fs.readFileSync(path.join(caseDir, 'issues.json'), 'utf8')) }, null, 2));
   fs.renameSync('bin/gh', 'bin/gh-prs');
