@@ -374,10 +374,12 @@ promote it to the default branch later:
    `gh-<N>` in the branch or folder name, or the issue it closes), confirms
    CI is green on the integration branch, and opens the release PR with the
    feature list, each feature's release steps (deploy pairings,
-   migrations, flags), and a `Closes #N` per issue. It carries no `.claude/dev/` paths or task IDs.
+   migrations, flags; only those of the phases in this release), and a
+   `Closes #N` per issue. It carries no `.claude/dev/` paths or task IDs.
 2. "The release PR merged": release mode confirms every `Closes #N` issue
    closed, does the release steps you approve or hands them off, and marks
-   each task folder `released (<release PR #N>, <date>)`.
+   each task folder `released (<release PR #N>, <date>)`. A folder whose plan
+   has phases left stays `in progress` until its last phase is released.
 
 In repos without an integration branch, a feature PR merged straight into
 the default branch is its own release: the same post-merge closeout runs

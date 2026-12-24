@@ -466,11 +466,11 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
   <div class="two">
     <div>
       <h3>"Promote dev to main"</h3>
-      <p class="caption">Lists the PRs merged since the last release, maps each to its task folder, confirms CI is green on the integration branch, and opens the release PR with the feature list, each feature's release steps and a <code>Closes #N</code> per issue. CI reviews it like any other PR, but there are no fix rounds: what it finds goes into a fix PR to the integration branch.</p>
+      <p class="caption">Lists the PRs merged since the last release, maps each to its task folder, confirms CI is green on the integration branch, and opens the release PR with the feature list, each feature's release steps (only those of the phases in this release) and a <code>Closes #N</code> per issue. CI reviews it like any other PR, but there are no fix rounds: what it finds goes into a fix PR to the integration branch.</p>
     </div>
     <div>
       <h3>"The release PR merged"</h3>
-      <p class="caption">Confirms every issue closed, runs each release step only with the user's approval for that step, and marks the task folders <code>released</code>.</p>
+      <p class="caption">Confirms every issue closed, runs each release step only with the user's approval for that step, and marks the task folders <code>released</code>. A folder whose plan has phases left stays <code>in progress</code> until its last phase is released.</p>
     </div>
   </div>
 </section>
