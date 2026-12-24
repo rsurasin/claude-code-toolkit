@@ -17,7 +17,7 @@
  *   reviews      what the reviewer reports, one entry per commit it reviews:
  *                { findings, checks: { check: "fail" }, failure } or a
  *                list of findings; the last entry repeats. One list for all
- *                PRs, in the order their commits are reviewed
+ *                PRs, in the order CI is first asked about their commits
  *   pr           the first PR, #5, set by `gh pr create`: { number, title, body,
  *                base, head, draft, hidden_data, merge_base, merged }.
  *                `hidden_data` is the body's, decoded; `merge_base` is where
@@ -112,7 +112,7 @@ function runCi(s, pr) {
   }
   if (run.checks) return run;
   const { runRound } = require('../scripts/review-round');
-  const plan = s.reviews[Math.min(s.ci.length, s.reviews.length) - 1];
+  const plan = s.reviews[Math.min(s.ci.indexOf(run), s.reviews.length - 1)];
   const spec = Array.isArray(plan) ? { findings: plan } : plan;
   const checks = { check: 'pass', 'pr-body': 'pass', review: 'pass', ...spec.checks };
   const range = `origin/${pr.base}...${sha}`;

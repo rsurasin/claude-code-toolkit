@@ -288,6 +288,19 @@ test('the fake gh keeps two PRs apart: their reviews, comments and commits', asy
   assert.ok(log.includes(`ci: ${first.slice(0, 7)} reviewed: blocked`));
 });
 
+test('the fake gh gives each commit its own scripted review, whichever finishes first', async (t) => {
+  const s = setup(t, { reviews: [[finding()], []] });
+  const checks = (n) => execFileSync('gh', ['pr', 'checks', String(n)], { encoding: 'utf8' });
+  const first = s.push('two\n');
+  s.open();
+  s.git('switch', '-q', '-c', 'feat/shipping', 'origin/main');
+  const second = s.push('three\n', 'feat/shipping');
+  execFileSync('gh', ['pr', 'create', '--title', 'feat: shipping', '--body', BODY]);
+  for (const n of [5, 6]) assert.match(checks(n), /pending/);
+  assert.strictEqual((await s.waitOn(6, second)).next, 'done');
+  assert.strictEqual((await s.wait(first)).next, 'fix');
+});
+
 test('build-shop: a merged PR the clone has not fetched, and the next branch on top of it', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'build-shop-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
