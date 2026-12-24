@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 'use strict';
 
 /**
@@ -6,8 +5,6 @@
  * posts: the one entry point to risk.js and publish.js. The workflow gathers
  * the input as one JSON object, runs this, and posts the result; no network
  * here.
- *
- *   review-round.js --input <file> --out <file>
  *
  * The input is checked once, whole: a key that is missing, unknown or the
  * wrong shape stops the round, so a lookup that failed never reads as
@@ -29,16 +26,9 @@
  * With `report: null` it grades the last round again, for an edited PR body
  * or a code owner's command: no model call, and nothing to post when the
  * result is the same (`unchanged`).
- *
- * Exit codes: 0 when the status is `clean`, 1 for any other status and for a
- * stale run, 2 when the input is wrong (nothing is written then). A
- * workflow that ignores the result still doesn't pass a blocked PR.
  */
 
-const fs = require('node:fs');
-const path = require('node:path');
-
-const { FINDING_TEXT, validateReport, checkExistingOnChangedLines, repoRootOf } = require('./review-report');
+const { FINDING_TEXT, validateReport, checkExistingOnChangedLines } = require('./review-report');
 const risk = require('./risk');
 const pub = require('./publish');
 const { cleanText } = require('./untrusted');
@@ -279,44 +269,4 @@ function runRound(input, { repoRoot } = {}) {
   };
 }
 
-function main(argv) {
-  const arg = (name) => {
-    const i = argv.indexOf(name);
-    return i >= 0 ? argv[i + 1] : undefined;
-  };
-  const file = arg('--input');
-  const out = arg('--out');
-  if (!file || !out) {
-    console.error('Usage: review-round.js --input <file> --out <file>');
-    return 2;
-  }
-  let result;
-  try {
-    let repoRoot;
-    try {
-      repoRoot = repoRootOf(process.cwd());
-    } catch {
-      // not in a checkout: the report's paths must be repo-relative already
-    }
-    const text = fs.readFileSync(file, 'utf8');
-    let input;
-    try {
-      input = JSON.parse(text);
-    } catch {
-      // Node's own message quotes the text, and a public repo's job log is public.
-      throw new Error(`${file} is not valid JSON`);
-    }
-    result = runRound(input, { repoRoot });
-    fs.writeFileSync(path.resolve(out), `${JSON.stringify(result, null, 2)}\n`);
-  } catch (err) {
-    console.error(err.message);
-    return 2;
-  }
-  // Only what the PR shows anyway: a public repo's job log is public.
-  console.log(result.stale ? 'stale: the PR has a newer head commit, so nothing is posted' : `${result.status}${result.round ? ` · round ${result.round} · risk ${result.risk.label}` : ''}${result.unchanged ? ' · unchanged since the last round, so nothing is posted' : ''}`);
-  return result.status === 'clean' ? 0 : 1;
-}
-
-if (require.main === module) process.exitCode = main(process.argv.slice(2));
-
-module.exports = { INPUT, FAILURE_KEYS, inputErrors, runRound, main };
+module.exports = { INPUT, FAILURE_KEYS, inputErrors, runRound };

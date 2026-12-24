@@ -255,15 +255,6 @@ function parseChangedLines(diffOutput) {
   return changed;
 }
 
-/** The repo root of `dir` (default: the working directory). */
-function repoRootOf(dir) {
-  return execFileSync('git', ['rev-parse', '--show-toplevel'], {
-    cwd: dir || process.cwd(),
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
-}
-
 /** Changed lines of `<base>...<head>` in the repo at `repoRoot`. */
 function getChangedLines(repoRoot, base, head = 'HEAD') {
   const out = execFileSync(
@@ -335,4 +326,4 @@ function checkReport(obj, { repoRoot, base, head = 'HEAD' }) {
   ];
 }
 
-module.exports = { FINDING_TEXT, validateReport, parseChangedLines, checkExistingOnChangedLines, checkFixCommits, checkReport, repoRootOf };
+module.exports = { FINDING_TEXT, validateReport, parseChangedLines, checkExistingOnChangedLines, checkFixCommits, checkReport };
