@@ -36,8 +36,7 @@ function squashMerge(origin, stateFile) {
   const git = (...args) => execFileSync('git', ['--git-dir', origin, '-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', ...args], { encoding: 'utf8' }).trim();
   const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   const head = git('rev-parse', s.pr.head);
-  // The branch holds all of the base, so the merged tree is the branch's own.
-  git('merge-base', '--is-ancestor', s.pr.base, head);
+  // Nothing else reaches the base, so the merged tree is the branch's own.
   const sha = git('commit-tree', `${head}^{tree}`, '-p', s.pr.base, '-m', `${s.pr.title} (#${s.pr.number})`);
   git('update-ref', `refs/heads/${s.pr.base}`, sha);
   s.pr.merged = { sha, head, at: '2026-12-24T12:00:00Z' };

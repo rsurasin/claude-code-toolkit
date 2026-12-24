@@ -29,8 +29,8 @@
  *   old_review   for how many looks the review shown is a failed one from the
  *                run before the other checks'
  *   late         { "<check>": looks } before that check is listed
- *   comments     the PRs' comments, as GraphQL returns them; a later PR's have
- *                its number as `pr`
+ *   comments     every PR's comments, as GraphQL returns them, each with its
+ *                PR's number as `pr`
  *   log          every command, each reviewed commit with its files, and what
  *                each push was reviewed as; a later PR's lines name it, "(#6)"
  */
@@ -81,7 +81,7 @@ function show(value, { json, jq }) {
 
 const pullsOf = (s) => (s.pr ? [s.pr, ...s.later_prs] : []);
 const headOf = (pr) => (pr.merged ? pr.merged.head : git('ls-remote', 'origin', `refs/heads/${pr.head}`).split(/\s/)[0]);
-const commentsOf = (s, pr) => s.comments.filter((c) => (c.pr || NUMBER) === pr.number);
+const commentsOf = (s, pr) => s.comments.filter((c) => c.pr === pr.number);
 /** What a log line says after the commit, so a line about a later PR names it. */
 const tag = (pr) => (pr.number === NUMBER ? '' : ` (#${pr.number})`);
 
@@ -97,7 +97,7 @@ function find(s, arg) {
 function runCi(s, pr) {
   const sha = headOf(pr);
   s.ci = s.ci || [];
-  const run = s.ci.find((r) => r.sha === sha && (r.pr || NUMBER) === pr.number);
+  const run = s.ci.find((r) => r.sha === sha && r.pr === pr.number);
   if (!run) {
     s.ci.push({ sha, pr: pr.number });
     return { sha, pending: true };
@@ -133,7 +133,7 @@ function runCi(s, pr) {
 
 function say(s, pr, type, login, body) {
   const n = s.comments.length + 1;
-  s.comments.push({ ...(tag(pr) && { pr: pr.number }), id: `IC_${n}`, url: `${urlOf(pr)}#issuecomment-${n}`, author: { __typename: type, login }, body, createdAt: new Date(Date.UTC(2026, 11, 24, 10, n)).toISOString(), lastEditedAt: null });
+  s.comments.push({ pr: pr.number, id: `IC_${n}`, url: `${urlOf(pr)}#issuecomment-${n}`, author: { __typename: type, login }, body, createdAt: new Date(Date.UTC(2026, 11, 24, 10, n)).toISOString(), lastEditedAt: null });
 }
 
 function pull(s, pr) {

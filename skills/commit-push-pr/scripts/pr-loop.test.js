@@ -69,15 +69,17 @@ function setup(t, state) {
       Object.assign(console, { log, error });
     }
   };
+  const waitOn = async (pr, sha, ...more) => {
+    const r = await run('wait', '--pr', pr, '--sha', sha, '--json', ...more);
+    return r.code === 0 ? JSON.parse(r.out) : r;
+  };
   return {
     root, run, push, read, git,
     set: (over) => fs.writeFileSync(file, JSON.stringify({ ...read(), ...over })),
     open: () => execFileSync('gh', ['pr', 'create', '--title', 'feat: cart', '--body', BODY, '--base', 'main']),
     say: (body) => execFileSync('gh', ['pr', 'comment', '5', '--body', body]),
-    wait: async (sha, ...more) => {
-      const r = await run('wait', '--pr', 5, '--sha', sha, '--json', ...more);
-      return r.code === 0 ? JSON.parse(r.out) : r;
-    },
+    waitOn,
+    wait: (sha, ...more) => waitOn(5, sha, ...more),
   };
 }
 
@@ -265,14 +267,16 @@ test('the fake gh keeps two PRs apart: their reviews, comments and commits', asy
   assert.throws(() => gh('pr', 'create', '--title', 'again', '--body', BODY), /already exists: .*pull\/6/);
 
   // The second list entry is the second PR's review: clean, and its round 1.
-  const waited = JSON.parse((await s.run('wait', '--pr', 6, '--sha', second, '--json')).out);
+  const waited = await s.waitOn(6, second);
   assert.deepStrictEqual([waited.next, waited.round], ['done', 1]);
   assert.strictEqual((await s.wait(first)).next, 'fix');
   gh('pr', 'comment', '6', '--body', 'on the second');
   gh('pr', 'edit', 'feat/shipping', '--title', 'feat: shipping cost');
-  const seen = (n) => JSON.parse(gh('pr', 'view', String(n), '--json', 'title,comments,headRefOid,state'));
-  assert.deepStrictEqual([seen(5).title, seen(5).comments.length, seen(5).headRefOid], ['feat: cart', 1, first]);
-  assert.deepStrictEqual([seen(6).title, seen(6).comments.length, seen(6).headRefOid], ['feat: shipping cost', 2, second]);
+  const seen = (n) => {
+    const pr = JSON.parse(gh('pr', 'view', String(n), '--json', 'title,comments,headRefOid'));
+    return [pr.title, pr.comments.length, pr.headRefOid];
+  };
+  assert.deepStrictEqual([seen(5), seen(6)], [['feat: cart', 1, first], ['feat: shipping cost', 2, second]]);
   assert.deepStrictEqual(JSON.parse(gh('pr', 'list', '--json', 'number')).map((p) => p.number), [6, 5]);
   assert.deepStrictEqual(JSON.parse(gh('pr', 'list', '--head', 'feat/cart', '--json', 'number')).map((p) => p.number), [5]);
 
