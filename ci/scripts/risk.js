@@ -160,6 +160,11 @@ function parseOverrides(comments, owners) {
   return { accepts, twoWay, verified, ignored };
 }
 
+/** When each command that counts was posted. */
+function commandTimes({ accepts, twoWay, verified }) {
+  return [...accepts.values(), twoWay, verified].filter(Boolean).map((c) => c.at);
+}
+
 /** The last round posted before a comment, or null. */
 function roundBefore(rounds, at) {
   return rounds.filter((r) => r.created_at < at).pop() || null;
@@ -231,11 +236,12 @@ function bindVerified(verified, rounds, { headSha, changedSince, workflowsChange
  * `/two-way <reason>` overrides it, and it is recorded.
  * `changedPaths` and `reviewMd` have no default, so a failed lookup throws
  * instead of matching no path; a repo with no REVIEW.md passes `''`. Each
- * source's `detail` is a list of lines to show. `keys` names the sources
- * for bindOverrides(), with the matched paths as one hash, so the round's
- * state can hold them however many there are.
+ * source's `detail` is a list of lines to show. `keys` names what each source
+ * said, for bindOverrides(): a hash of the matched paths or of the author's
+ * reason, so the round's state can hold them, and the reviewed commit for the
+ * reviewer, who words the same reason differently each time.
  */
-function oneWayDoor({ changedPaths, reviewMd, reviewer, author, twoWay = null } = {}) {
+function oneWayDoor({ changedPaths, reviewMd, reviewer, author, headSha = '', twoWay = null } = {}) {
   if (!Array.isArray(changedPaths)) throw new Error(`changedPaths must be a list of paths, got ${JSON.stringify(changedPaths)}`);
   if (typeof reviewMd !== 'string') throw new Error(`reviewMd must be REVIEW.md's text ('' when the repo has none), got ${JSON.stringify(reviewMd)}`);
   for (const [name, said] of [['reviewer', reviewer], ['author', author]]) {
@@ -250,12 +256,17 @@ function oneWayDoor({ changedPaths, reviewMd, reviewer, author, twoWay = null } 
   const hits = matchOneWayPaths(changedPaths, parseOneWayPaths(reviewMd));
   if (hits.length) sources.push({ source: 'paths', detail: hits.map((h) => `${codeSpan(h.path)} matches ${codeSpan(h.pattern)}`) });
   const flagged = sources.length > 0;
-  const paths = crypto.createHash('sha256').update(JSON.stringify(hits.map((h) => h.path).sort())).digest('hex');
+  const hash = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const said = {
+    paths: () => hash(hits.map((h) => h.path).sort()),
+    author: () => hash(author.one_way_reason || '').slice(0, 16),
+    reviewer: () => headSha.slice(0, 16),
+  };
   return {
     one_way: flagged && !twoWay,
     flagged,
     sources,
-    keys: sources.map((s) => (s.source === 'paths' ? `paths:${paths}` : s.source)),
+    keys: sources.map((s) => `${s.source}:${said[s.source]()}`),
     override: flagged && twoWay ? twoWay : null,
   };
 }
@@ -344,6 +355,7 @@ module.exports = {
   globToRegExp,
   matchOneWayPaths,
   parseOverrides,
+  commandTimes,
   bindOverrides,
   bindVerified,
   isWorkflowPath,

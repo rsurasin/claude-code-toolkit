@@ -222,6 +222,12 @@ test('grading the last round again needs no report, and posts only what changed'
   const typo = runRound(input({ report: null, comments: [roundPosted(r1, 1), comment('owner', '/accept F1 known', 2), roundPosted(r2, 3), comment('owner', '/accept F9 x', 4)] }));
   assert.match(typo.comment, /details are in round 1's comment/);
   assert.match(typo.comment, /ignored \/accept F9/);
+  // A command that leaves the grade as it was still gets its round: until
+  // then, no re-run would ask for a fresh review.
+  const low = runRound(input({ report: report([finding({ severity: 'LOW' })]) }));
+  const fine = runRound(input({ report: null, comments: [roundPosted(low, 1), comment('owner', '/accept F1 fine', 2)] }));
+  assert.deepStrictEqual([fine.unchanged, fine.status, fine.round], [false, 'clean', 2]);
+  assert.match(fine.comment, /Accepted\*\* by @owner: fine/);
   // A scope entry is news too; another commit has nothing to grade again.
   assert.strictEqual(again([], { pr_body: `${PR_BODY}\n\n## Scope changes\n- 2026-12-24 Y\n` }).unchanged, false);
   assert.strictEqual(again([], { head_sha: SHA[2] }).status, 'review-failed');
@@ -281,6 +287,20 @@ test('a /two-way covers the one-way door its author saw', () => {
   const called = next({ changed_files: migration(1), report: report([], { one_way_door: true, one_way_reason: 'drops a column' }) });
   assert.strictEqual(called.one_way_door, true);
   assert.strictEqual(runRound(input({ changed_files: migration(1), comments: [twoWay] })).one_way_door, true, 'before any round');
+
+  // The reviewer's call holds for the commit it was made on; the author's, for its reason.
+  const said = (why) => report([], { one_way_door: true, one_way_reason: why });
+  const claim = (why) => `x ${authorData({ ...RAN, one_way_door: true, one_way_reason: why })}`;
+  for (const [name, first, later] of [
+    ['reviewer', { report: said('renames a flag') }, { report: said('drops the users table') }],
+    ['author', { pr_body: claim('renames a flag') }, { pr_body: claim('drops the users table') }],
+  ]) {
+    const seen = [roundPosted(runRound(input(first)), 1), twoWay];
+    assert.strictEqual(runRound(input({ ...first, comments: seen })).one_way_door, false, name);
+    const changed = runRound(input({ ...later, head_sha: SHA[2], comments: seen }));
+    assert.strictEqual(changed.one_way_door, true, name);
+    assert.match(changed.comment, new RegExp(`changed after this was posted \\(${name}\\)`));
+  }
 });
 
 test('text from the author, commenters and the reviewer stays text', () => {

@@ -158,7 +158,7 @@ function lastReport(last) {
   return {
     findings: [],
     gaps: n ? [`${n} noted by the reviewer in round ${last.reviewed_in}`] : [],
-    one_way_door: (last.door || []).includes('reviewer'),
+    one_way_door: (last.door || []).some((k) => k.startsWith('reviewer')),
     one_way_reason: `the reviewer's call in round ${last.reviewed_in}`,
   };
 }
@@ -189,6 +189,7 @@ function runRound(input, { repoRoot } = {}) {
   if (report && !regrade) {
     const ranges = new Map([...added].map(([file, lines]) => [file, [...lines].map((n) => [n, n])]));
     reportErrors.push(...checkExistingOnChangedLines(report, ranges));
+    reportErrors.push(...report.findings.filter((f) => f.evidence === 'reproduced').map((f) => `${f.id}: "evidence" can't be reproduced, since this review runs no code: use traced or inferred`));
     reportErrors.push(...pub.reusedIds(rounds, report.findings).map((id) => `${id} was resolved in an earlier round: a new finding takes the next unused ID`));
   }
   if (reportErrors.length) {
@@ -210,7 +211,7 @@ function runRound(input, { repoRoot } = {}) {
   const scope = round === 1 ? null : pub.scopeChanges(rounds[0].scope, input.pr_body, issue);
   const author = pub.readAuthorData(input.pr_body);
   // Only a code owner takes a one-way door back, not an edit to the PR body.
-  if (author.data.one_way_door !== true && rounds.some((r) => (r.door || []).includes('author'))) {
+  if (author.data.one_way_door !== true && rounds.some((r) => (r.door || []).some((k) => k.startsWith('author')))) {
     author.data = { ...author.data, one_way_door: true, one_way_reason: 'claimed in an earlier round, and no longer in the PR body' };
   }
   // A file moved out of a one-way-door path changed that path too.
@@ -224,7 +225,7 @@ function runRound(input, { repoRoot } = {}) {
     ? [`${report.gaps.length} noted by the reviewer, withheld with a security finding`]
     : report.gaps.map((g) => cleanText(g, GAP_LIMIT));
 
-  const door = { changedPaths, reviewMd: input.review_md, reviewer, author: author.data };
+  const door = { changedPaths, reviewMd: input.review_md, reviewer, author: author.data, headSha: input.head_sha };
   const { accepts: accepted, twoWay, ignored } = risk.bindOverrides(overrides, rounds, { findings, doorKeys: risk.oneWayDoor(door).keys });
   const oneWay = risk.oneWayDoor({ ...door, twoWay });
   const workflowsChanged = changedPaths.some(risk.isWorkflowPath);
@@ -247,7 +248,10 @@ function runRound(input, { repoRoot } = {}) {
   const needs = pub.needsHumanReview({
     findings, accepted, oneWay, gaps: mustSee, changedPaths, scope, ignored: [...overrides.ignored, ...ignored, ...confirmed.ignored, ...markers], fixRounds, publicRepo,
   });
-  const unchanged = regrade && last.status === status && last.risk === graded.label && last.needs_sha256 === pub.sha256(JSON.stringify(needs));
+  // A command newer than the last round gets one that shows it, whatever the
+  // grade: until then, no re-run would ask for a fresh review.
+  const answered = !risk.commandTimes(overrides).some((at) => last && at > last.created_at);
+  const unchanged = regrade && answered && last.status === status && last.risk === graded.label && last.needs_sha256 === pub.sha256(JSON.stringify(needs));
   const summary = pub.renderSummary({
     round, headSha: input.head_sha, status, risk: graded, oneWay, findings, needs, accepted, publicRepo, threads, scope: snapshot, runtime,
     baseRef: input.base_ref, reviewedIn: regrade ? last.reviewed_in : round, reviewerGaps: regrade ? last.reviewer_gaps : report.gaps.length,

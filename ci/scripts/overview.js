@@ -30,7 +30,8 @@ function strike(body, id, round) {
 function dropRecords(body, room) {
   let out = body;
   while (out.length > room) {
-    const next = out.replace(/<details><summary>What the session ran<\/summary>[\s\S]*?<\/details>/, RECORD_CUT);
+    // Up to the fence's own end: what the session ran can hold a </details>.
+    const next = out.replace(/<details><summary>What the session ran<\/summary>\n\n(`{3,})text\n[\s\S]*?\n\1\n\n<\/details>/, RECORD_CUT);
     if (next === out) break;
     out = next;
   }

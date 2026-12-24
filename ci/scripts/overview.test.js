@@ -39,6 +39,11 @@ test('a full comment drops the oldest session records first, then starts a new o
   assert.ok(cut.body.length <= 1700);
   assert.strictEqual(cut.body.match(/Session record cut to make room/g).length, 1);
   assert.match(cut.body, /## Round 1/);
+  // The whole record goes, whatever its text holds.
+  const html = renderOverview({ ...base, record: RECORD(1).replace('text\n', 'text\nGrep  </details>\n'), previous: null, result: result(1) }).body;
+  assert.match(html, /Grep {2}<\/details>/);
+  const gone = renderOverview({ ...next, previous: html }, 1700).body;
+  assert.strictEqual(gone.match(/<\/details>/g).length, 1);
   const moved = renderOverview(next, 600);
   assert.strictEqual(moved.create, true);
   assert.ok(moved.body.length <= 600);
