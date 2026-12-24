@@ -23,6 +23,7 @@
       ]
     },
     "acme/shop-api": {
+      "visibility": "INTERNAL",
       "next": 31,
       "labels": [
         "bug",

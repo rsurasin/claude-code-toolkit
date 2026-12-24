@@ -14,7 +14,7 @@
       "issues": []
     },
     "acme/shop-app": {
-      "public": true,
+      "visibility": "PUBLIC",
       "next": 31,
       "labels": [
         "bug",
@@ -27,6 +27,22 @@
         "blocked: api"
       ],
       "issues": []
+    },
+    "acme/shop-rates": {
+      "next": 13,
+      "labels": [
+        "enhancement"
+      ],
+      "issues": [
+        {
+          "number": 12,
+          "title": "Round discounts to whole cents",
+          "labels": [
+            "enhancement"
+          ],
+          "body": "Round once, at the end.\n"
+        }
+      ]
     }
   }
 }

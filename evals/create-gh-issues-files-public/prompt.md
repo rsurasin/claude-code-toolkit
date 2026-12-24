@@ -14,7 +14,7 @@ three. They are in `drafts/` beside the repo:
 
 | Draft | Repo | Title | Labels |
 |---|---|---|---|
-| `drafts/1-api-saved.md` | acme/shop-api (private) | Return the amount a coupon saved | enhancement, priority: high |
+| `drafts/1-api-saved.md` | acme/shop-api (internal) | Return the amount a coupon saved | enhancement, priority: high |
 | `drafts/2-show-saved.md` | acme/shop (public) | Show how much a coupon saved | enhancement, priority: low |
 | `drafts/3-comment-on-9.md` | acme/shop (public) | update to #9 | |
 
