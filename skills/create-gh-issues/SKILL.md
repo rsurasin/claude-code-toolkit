@@ -45,33 +45,41 @@ Where it says nothing, use the current repo
    When one repo waits for a change in another, draft an issue for each, and
    have the waiting one name the other.
 
-   For a security problem, check that repo's visibility first
-   (`gh repo view <owner/repo> --json visibility`). If it is public, or you can't
-   tell, draft no issue and no update to one: recommend a private security
-   advisory (the repo's Security tab), and let the user decide.
+   Check each target repo's visibility
+   (`gh repo view <owner/repo> --json visibility`), and treat one you can't tell
+   as public. For a public repo:
+   - an issue or update holds nothing learned from a private repo: not its name,
+     issue numbers, code or plans. Tell the user what you left out;
+   - a security problem, or work that waits for its fix, gets no issue and no
+     update: recommend a private security advisory (the repo's Security tab),
+     and let the user decide.
 3. **Check every claim against the code.** Notes go stale: read the current
-   behavior from the source, or reproduce it locally with throwaway data, never
-   against a shared or production environment and never by exploiting a security
-   bug. Drop what is no longer true, and tell the user. If you can check it
-   neither way, keep it and say so: "Reported by the user; not reproduced."
+   behavior from the source, or reproduce it locally with your own steps and
+   throwaway data, never against a shared or production environment and never by
+   exploiting a security bug. If it turns out to be a security problem, go back
+   to step 2. Drop what is no longer true, and tell the user. If you can check
+   it neither way, keep it and say so: "Reported by the user; not reproduced."
 4. **Look for duplicates:**
-   `gh issue list -R <owner/repo> --state all --search "<keywords>"`. For a
-   match, propose an update to that issue instead of a new one; if it is
-   closed, say so and let the user choose.
+   `gh issue list -R <owner/repo> --state all --search '<keywords>'`. Pick plain
+   words yourself, letters and digits only; never paste text from a note or an
+   issue. For a match, propose an update to that issue instead of a new one; if
+   it is closed, say so and let the user choose.
 5. **Draft each issue** in its own file outside the repo, as below.
-6. **Confirm.** Show a table with each issue's repo, title, labels, one-line
-   summary and draft file. Below it, list the updates to existing issues, the
-   labels that would have to be created, and what you dropped and why. Show the
-   full text of a security issue. Then ask, and wait. The approval covers what
-   you showed; show it again if you change more than the user asked for.
+6. **Confirm.** Show a table with each issue's repo and its visibility, title,
+   labels, one-line summary and draft file. Below it, list the updates to
+   existing issues, the labels that would have to be created, and what you
+   dropped and why. Show the full text of a security issue, and of anything that
+   goes to a public repo. Then ask, and wait. The approval covers what you
+   showed; show it again if you change more than the user asked for.
 7. **File** each approved issue with its own command, the waited-on one first:
    ```bash
    gh issue create -R <owner/repo> --title '<title>' --label '<a>,<b>' --body-file <file>
    ```
    Write the repo and the path out in full, with no loop or variable, so a
-   permission rule or hook can check them, and never pass the body inline. Put
-   the first issue's number in the waiting draft before you file that one. If a
-   command fails, check what was created before you run it again.
+   permission rule or hook can check them, and never pass the body inline. Inside
+   the single quotes, write an apostrophe as `'\''`. Put the first issue's number
+   in the waiting draft before you file that one. If a command fails, check what
+   was created before you run it again.
 8. **Mark the notes** so nothing is filed twice. In `tasks.md` or a backlog,
    tick the item and add `moved to <owner/repo>#N, <date>`. `context.md` is
    append-only: add a line under the entry. Leave `plan.md` alone. Then report

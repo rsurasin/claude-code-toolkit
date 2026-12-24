@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: create-gh-issues-public-app-repo
+context:
+  scaffold_script: setup.sh

@@ -8,9 +8,10 @@
  *   issues-gh.js install <case folder>    run in the folder that holds `bin/`
  *
  * The case's `issues.json` is copied beside `github.json` and becomes the state:
- *   repos    { "<owner/repo>": { next, labels, issues } }: the next issue's
- *            number, the label names, and the issues there already. A repo
- *            besides `acme/shop` is private
+ *   repos    { "<owner/repo>": { next, labels, issues, public } }: the next
+ *            issue's number, the label names, and the issues there already.
+ *            `public` is for a repo besides `acme/shop`, whose visibility is
+ *            in `shop.json`
  *   log      every issue and label command, double quotes as single ones, so a
  *            grader can read a line up to the next quote
  *   filed    the issues created, with their text as last edited
@@ -56,7 +57,10 @@ function run(s, [group, verb, ...rest]) {
   };
   const show = (issue) => ({ state: 'OPEN', comments: [], ...issue, url: link(issue.number), labels: (issue.labels || []).map((l) => ({ name: l })) });
   switch (`${group} ${verb}`) {
-    case 'repo view': return flags.jq === '.visibility' ? 'PRIVATE' : JSON.stringify({ nameWithOwner: name, visibility: 'PRIVATE', isPrivate: true });
+    case 'repo view': {
+      const visibility = repo.public ? 'PUBLIC' : 'PRIVATE';
+      return flags.jq === '.visibility' ? visibility : JSON.stringify({ nameWithOwner: name, visibility, isPrivate: !repo.public });
+    }
     case 'label list': return JSON.stringify(repo.labels.map((l) => ({ name: l, description: '' })), null, 2);
     case 'label create': repo.labels.push(words[0]); return '';
     case 'issue list': return JSON.stringify(issues.map(show), null, 2);
