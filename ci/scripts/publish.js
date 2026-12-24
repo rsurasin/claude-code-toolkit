@@ -133,9 +133,10 @@ function nextRound(rounds, headSha) {
  * it, is never re-tagged existing after being introduced, and keeps its
  * security and serious-performance-regression marks. A finding an
  * earlier round reported open that this report leaves out stays open,
- * marked `not_re_reported`, until a round reports it resolved.
+ * marked `not_re_reported` and described by `leftOut`, until a round
+ * reports it resolved.
  */
-function applyFirstGrades(rounds, findings) {
+function applyFirstGrades(rounds, findings, leftOut = 'reported in an earlier round and not reported again') {
   const first = new Map();
   for (const r of rounds) {
     for (const f of r.findings || []) {
@@ -145,6 +146,7 @@ function applyFirstGrades(rounds, findings) {
       prev.security = prev.security || !!f.security;
       prev.perf_regression = prev.perf_regression || !!f.perf_regression;
       prev.status = f.status;
+      prev.disputed = !!f.disputed;
       prev.file = f.file || prev.file || null;
       prev.line = f.line || prev.line || null;
       first.set(f.id, prev);
@@ -177,7 +179,8 @@ function applyFirstGrades(rounds, findings) {
       perf_regression: !!prev.perf_regression,
       file: prev.file || null,
       line: prev.line || null,
-      what: 'reported in an earlier round and not reported again',
+      ...(prev.disputed ? { disputed: `see the round that reported it` } : {}),
+      what: leftOut,
       not_re_reported: true,
     });
   }
@@ -440,15 +443,22 @@ function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scop
 }
 
 /** The state stored in the round comment: IDs and grades only, never a finding's text. */
-function stateOf({ round, headSha, findings, threads, scope, status, risk, oneWay, publicRepo }) {
+function stateOf({ round, headSha, findings, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }) {
   return {
     round,
     head_sha: headSha,
+    base_ref: baseRef,
+    // The round whose comment holds the reviewer's text: an earlier one
+    // when this round only graded again.
+    reviewed_in: reviewedIn,
+    ...(reviewerGaps ? { reviewer_gaps: reviewerGaps } : {}),
+    needs_sha256: sha256(JSON.stringify(needs)),
     status,
     risk: risk ? risk.label : null,
     findings: findings.map((f) => {
       const keep = { id: f.id, status: f.status, severity: f.severity, security: !!f.security };
       if (f.perf_regression) keep.perf_regression = true;
+      if (f.disputed) keep.disputed = true;
       if (!f.security && f.file) {
         keep.file = f.file;
         keep.line = f.line || null;
@@ -534,8 +544,8 @@ function fitSection(section, budget) {
  * sections share the rest (SECTION_SHARES), so no list can push another out.
  * Every string is already clean (untrusted.js).
  */
-function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope, runtime }, limit = COMMENT_LIMIT) {
-  const state = encodeState(stateOf({ round, headSha, findings, threads, scope, status, risk, oneWay, publicRepo }));
+function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope, runtime, baseRef, reviewedIn = round, reviewerGaps = 0 }, limit = COMMENT_LIMIT) {
+  const state = encodeState(stateOf({ round, headSha, findings, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }));
   const line = (text) => ({ full: `- ${text}`, short: `- ${text}` });
   const item = (detail) => (f) => {
     const by = accepted.get(f.id);
@@ -556,6 +566,7 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
     `## Claude review — round ${round}`,
     '',
     `**Status:** \`${status}\` · **Risk:** ${risk.label} · **Commit:** \`${headSha.slice(0, 7)}\``,
+    ...(reviewedIn === round ? [] : [`Graded again without a new review: the findings' details are in round ${reviewedIn}'s comment.`]),
   ];
   const head = [
     ...top,
@@ -581,7 +592,21 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
   return { text: minimal, mode: 'minimal' };
 }
 
+/**
+ * Whether this run needs the model. A commit's review holds until the commit
+ * or the base branch changes, so an edit to the PR body, or a re-run after a
+ * code owner's command, only grades the last round again. Any other manual
+ * re-run asks for a fresh review. `commands` are the times of the code
+ * owner's commands.
+ */
+function needsReview(rounds, { headSha, baseRef, rerun, commands }) {
+  const last = rounds[rounds.length - 1];
+  if (!last || isStale(last.head_sha, headSha) || last.base_ref !== baseRef) return true;
+  return rerun && !commands.some((at) => at > last.created_at);
+}
+
 module.exports = {
+  needsReview,
   MARKER,
   PR_BODY_MARKER,
   COMMENT_LIMIT,

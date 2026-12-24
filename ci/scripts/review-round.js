@@ -26,6 +26,10 @@
  * again could make the run stale after its threads are open, and the next
  * round would open them a second time.
  *
+ * With `report: null` it grades the last round again, for an edited PR body
+ * or a code owner's command: no model call, and nothing to post when the
+ * result is the same (`unchanged`).
+ *
  * Exit codes: 0 when the status is `clean`, 1 for any other status and for a
  * stale run, 2 when the input is wrong (nothing is written then). A
  * workflow that ignores the result still doesn't pass a blocked PR.
@@ -64,6 +68,7 @@ const INPUT = {
   head_sha: [isSha, 'the full SHA of the commit this run reviewed'],
   pr_head_sha: [isSha, "the full SHA of the PR's head commit now"],
   failure: [(v) => v === null || (isObject(v) && FAILURES.includes(v.status) && isName(v.reason)), `null, or { status, reason } with status ${FAILURES.join(' or ')} when the review didn't run`],
+  base_ref: [isName, "the PR's base branch"],
   bot_login: [isName, "the review App's login"],
   public_repo: [isBool, "true or false (the repo's visibility)"],
   docs_only: [isBool, "true or false (ship-context.js diff-info's gate_scope is docs-only)"],
@@ -78,7 +83,7 @@ const INPUT = {
   changed_files_total: [isCount, "the PR's changed_files count"],
   comments: [listOf(isComment), "the PR's comments from GraphQL as { id, author: { __typename, login } | null, body, createdAt, lastEditedAt }"],
   comments_total: [isCount, "the PR's comment count (GraphQL totalCount)"],
-  report: [isObject, "the reviewer's report"],
+  report: [(v) => v === null || isObject(v), "the reviewer's report, or null to grade the last round again (publish.js needsReview)"],
   new_threads: [(v) => isObject(v) && Object.values(v).every(isName), 'the threads this round\'s inline comments opened, { finding ID: thread ID } ({} before they are posted)'],
 };
 // All a run that never reviewed can know.
@@ -144,6 +149,20 @@ function runtimeOf({ author, docsOnly, onlyWorkflows, workflowsChanged, verified
   return { result: claims.length ? 'PASS' : 'N/A', claims, why: '' };
 }
 
+/**
+ * The last round as a report, to grade again without the model. Its findings
+ * stay open through applyFirstGrades, and its text is in its own comment.
+ */
+function lastReport(last) {
+  const n = last.reviewer_gaps || 0;
+  return {
+    findings: [],
+    gaps: n ? [`${n} noted by the reviewer in round ${last.reviewed_in}`] : [],
+    one_way_door: (last.door || []).includes('reviewer'),
+    one_way_reason: `the reviewer's call in round ${last.reviewed_in}`,
+  };
+}
+
 function runRound(input, { repoRoot } = {}) {
   const wrong = inputErrors(input);
   if (wrong.length) throw new Error(`the review round's input is wrong:\n${wrong.map((e) => `- ${e}`).join('\n')}`);
@@ -159,10 +178,15 @@ function runRound(input, { repoRoot } = {}) {
   if (rounds.length && !rounds[0].scope) stateErrors.push('round 1 has no scope snapshot');
   if (stateErrors.length) return failedRound(input, 'review-failed', stateErrors, stateErrors);
 
-  const { report, errors: reportErrors } = validateReport(input.report, { repoRoot });
-  if (input.report.schema !== SCHEMA_V2) reportErrors.unshift(`"schema" must be "${SCHEMA_V2}"`);
+  const last = rounds[rounds.length - 1];
+  const regrade = input.report === null;
+  if (regrade && (!last || pub.isStale(last.head_sha, input.head_sha))) {
+    return failedRound(input, 'review-failed', ['there is no review of this commit to grade again']);
+  }
+  const { report, errors: reportErrors } = regrade ? { report: lastReport(last), errors: [] } : validateReport(input.report, { repoRoot });
+  if (!regrade && input.report.schema !== SCHEMA_V2) reportErrors.unshift(`"schema" must be "${SCHEMA_V2}"`);
   const added = pub.diffLines(input.changed_files, { addedOnly: true });
-  if (report) {
+  if (report && !regrade) {
     const ranges = new Map([...added].map(([file, lines]) => [file, [...lines].map((n) => [n, n])]));
     reportErrors.push(...checkExistingOnChangedLines(report, ranges));
     reportErrors.push(...pub.reusedIds(rounds, report.findings).map((id) => `${id} was resolved in an earlier round: a new finding takes the next unused ID`));
@@ -179,7 +203,7 @@ function runRound(input, { repoRoot } = {}) {
     ...Object.fromEntries(REPORT_TEXT.filter((k) => typeof f[k] === 'string').map((k) => [k, cleanText(f[k])])),
   }));
   // Worst first, so a section that runs out of room drops the least.
-  const findings = pub.applyFirstGrades(rounds, reported).sort((a, b) => risk.RANK[b.severity] - risk.RANK[a.severity]);
+  const findings = pub.applyFirstGrades(rounds, reported, regrade ? `details in round ${last.reviewed_in}` : undefined).sort((a, b) => risk.RANK[b.severity] - risk.RANK[a.severity]);
 
   const overrides = risk.parseOverrides(comments, risk.parseCodeowners(input.codeowners));
   const snapshot = round === 1 ? pub.snapshotScope({ body: input.pr_body, issue }) : null;
@@ -196,7 +220,7 @@ function runRound(input, { repoRoot } = {}) {
   // details are withheld, so it is withheld along with them.
   const withheld = findings.some((f) => pub.isWithheld(f, { publicRepo }));
   const reviewer = withheld && report.one_way_door ? { ...report, one_way_reason: 'reason withheld with a security finding' } : report;
-  const reviewerGaps = withheld && report.gaps.length
+  const reviewerGaps = withheld && report.gaps.length && !regrade
     ? [`${report.gaps.length} noted by the reviewer, withheld with a security finding`]
     : report.gaps.map((g) => cleanText(g, GAP_LIMIT));
 
@@ -223,20 +247,23 @@ function runRound(input, { repoRoot } = {}) {
   const needs = pub.needsHumanReview({
     findings, accepted, oneWay, gaps: mustSee, changedPaths, scope, ignored: [...overrides.ignored, ...ignored, ...confirmed.ignored, ...markers], fixRounds, publicRepo,
   });
+  const unchanged = regrade && last.status === status && last.risk === graded.label && last.needs_sha256 === pub.sha256(JSON.stringify(needs));
   const summary = pub.renderSummary({
     round, headSha: input.head_sha, status, risk: graded, oneWay, findings, needs, accepted, publicRepo, threads, scope: snapshot, runtime,
+    baseRef: input.base_ref, reviewedIn: regrade ? last.reviewed_in : round, reviewerGaps: regrade ? last.reviewer_gaps : report.gaps.length,
     gaps: [...mustSee, ...reviewerGaps],
   });
   return {
     stale: false,
+    unchanged,
     status,
     round,
     kind,
     fix_rounds: fixRounds,
     risk: { level: graded.level, label: graded.label, reasons: graded.reasons },
     one_way_door: oneWay.one_way,
-    comment: summary.text,
-    inline: pub.planInline(findings, pub.diffLines(input.changed_files), threads, { publicRepo }).inline,
+    comment: unchanged ? null : summary.text,
+    inline: regrade ? [] : pub.planInline(findings, pub.diffLines(input.changed_files), threads, { publicRepo }).inline,
     resolve_threads: pub.threadsToResolve(threads, findings),
     errors: [],
   };
@@ -276,7 +303,7 @@ function main(argv) {
     return 2;
   }
   // Only what the PR shows anyway: a public repo's job log is public.
-  console.log(result.stale ? 'stale: the PR has a newer head commit, so nothing is posted' : `${result.status}${result.round ? ` · round ${result.round} · risk ${result.risk.label}` : ''}`);
+  console.log(result.stale ? 'stale: the PR has a newer head commit, so nothing is posted' : `${result.status}${result.round ? ` · round ${result.round} · risk ${result.risk.label}` : ''}${result.unchanged ? ' · unchanged since the last round, so nothing is posted' : ''}`);
   return result.status === 'clean' ? 0 : 1;
 }
 

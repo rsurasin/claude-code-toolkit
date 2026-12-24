@@ -51,6 +51,7 @@ function input(over = {}) {
     head_sha: SHA[1],
     pr_head_sha: over.head_sha || SHA[1],
     failure: null,
+    base_ref: 'main',
     bot_login: 'claude-reborn[bot]',
     public_repo: false,
     docs_only: false,
@@ -195,6 +196,46 @@ test('re-running a review after /accept is a new round, but not a fix round', ()
   const r2 = runRound(input({ report: report([high()], { kind: 're-review' }), comments: [roundPosted(r1, 1), comment('owner', '/accept F1 fine', 2)] }));
   assert.deepStrictEqual([r2.round, r2.fix_rounds, r2.status], [2, 0, 'clean']);
   assert.doesNotMatch(r2.comment, /agent fix rounds/);
+});
+
+test('grading the last round again needs no report, and posts only what changed', () => {
+  const r1 = runRound(input({
+    report: report([high(), finding({ id: 'F2', disputed: 'the caller checks' }), resolved({ id: 'F3' })], { gaps: ['a', 'b'], one_way_door: true, one_way_reason: 'drops a column' }),
+    new_threads: { F1: 'PRRT_1' },
+  }));
+  const again = (comments, over) => runRound(input({ report: null, comments: [roundPosted(r1, 1), ...comments], ...over }));
+  // An edit that changes nothing it is graded on.
+  const same = again([], { pr_body: `${PR_BODY}\n` });
+  assert.deepStrictEqual([same.unchanged, same.status, same.comment, same.inline, same.resolve_threads], [true, 'blocked', null, [], []]);
+  // An /accept changes the result: a new round, still open findings, no new thread, no fix round.
+  const r2 = again([comment('owner', '/accept F1 known', 2)]);
+  assert.deepStrictEqual([r2.unchanged, r2.status, r2.round, r2.fix_rounds, r2.inline], [false, 'clean', 2, 0, []]);
+  assert.match(r2.comment, /Graded again without a new review: the findings' details are in round 1's comment\./);
+  assert.match(r2.comment, /\*\*\[HIGH\]\*\* F1 `src\/a\.js:10` — details in round 1\n {2}- \*\*Accepted\*\* by @owner: known/);
+  assert.match(r2.comment, /- F2: the reviewer disputes its first grade/);
+  assert.match(r2.comment, /- reviewer: the reviewer's call in round 1/);
+  assert.match(r2.comment, /- 2 noted by the reviewer in round 1/);
+  assert.deepStrictEqual(pub.decodeState(r2.comment).threads, { F1: 'PRRT_1' });
+  // A third time, it still points at the round with the text; a mistyped command is said out loud.
+  const typo = runRound(input({ report: null, comments: [roundPosted(r1, 1), comment('owner', '/accept F1 known', 2), roundPosted(r2, 3), comment('owner', '/accept F9 x', 4)] }));
+  assert.match(typo.comment, /details are in round 1's comment/);
+  assert.match(typo.comment, /ignored \/accept F9/);
+  // A scope entry is news too; another commit has nothing to grade again.
+  assert.strictEqual(again([], { pr_body: `${PR_BODY}\n\n## Scope changes\n- 2026-12-24 Y\n` }).unchanged, false);
+  assert.strictEqual(again([], { head_sha: SHA[2] }).status, 'review-failed');
+  assert.strictEqual(runRound(input({ report: null })).status, 'review-failed');
+});
+
+test('needsReview: once per commit and base branch, unless someone re-runs it without a new command', () => {
+  const rounds = [{ head_sha: SHA[1], base_ref: 'main', created_at: '2026-12-24T10:01:00Z' }];
+  const needs = (over) => pub.needsReview(over.rounds || rounds, { headSha: SHA[1], baseRef: 'main', rerun: false, commands: [], ...over });
+  assert.strictEqual(needs({}), false, 'an edited PR body');
+  assert.strictEqual(needs({ rounds: [] }), true, 'no round yet');
+  assert.strictEqual(needs({ headSha: SHA[2] }), true, 'a push');
+  assert.strictEqual(needs({ baseRef: 'dev' }), true, 'retargeted');
+  assert.strictEqual(needs({ rerun: true }), true, 'a manual re-run');
+  assert.strictEqual(needs({ rerun: true, commands: ['2026-12-24T10:02:00Z'] }), false, 'a re-run after /accept');
+  assert.strictEqual(needs({ rerun: true, commands: ['2026-12-24T10:00:00Z'] }), true, 'that round already counted the command');
 });
 
 test('comments count in the order they were posted, however they were fetched', () => {
