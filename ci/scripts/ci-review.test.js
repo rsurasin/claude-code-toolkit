@@ -314,7 +314,7 @@ test('a report of the wrong shape goes back to the reviewer, and a failed sessio
   const s = await harness(t);
   s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
   await s.step('prepare');
-  for (const text of ['null', '{"findings":{}}', '{"gaps":5}']) {
+  for (const text of ['null', '[]', '"x"', '5', '{"findings":{}}', '{"gaps":5}']) {
     fs.writeFileSync(path.join(s.dir, 'report.json'), text);
     assert.deepStrictEqual(await s.step('check'), { code: 0, out: { valid: 'false' } }, text);
   }

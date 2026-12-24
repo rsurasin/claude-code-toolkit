@@ -32,7 +32,7 @@ const { normalizeLogin } = require('./untrusted');
 const { findOverview, renderOverview } = require('./overview');
 const { summarize, render } = require('./transcript');
 const { parseRawDiff, findMdAsCodeConfigs, isDocsOnlyDiff } = require('./docs-only');
-const { checkReport } = require('./review-report');
+const { checkReport, validateReport } = require('./review-report');
 const { scanForSecrets } = require('./secrets');
 
 const LABEL = 'needs-human-review';
@@ -246,6 +246,7 @@ function reportErrors(dir, input) {
     return [`there is no valid JSON at ${reportPath(dir)}`];
   }
   const repoRoot = process.cwd();
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return validateReport(report).errors;
   // Both at once, as there is one retry; what both find is said once.
   const errors = new Set([
     ...checkReport(report, { repoRoot, base: `origin/${input.base_ref}`, head: input.head_sha }),
