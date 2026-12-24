@@ -8,7 +8,8 @@ name: CI
 #    missing test dependency must fail it.
 # 3. Install the review App on the repo, and add the secrets
 #    CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), CLAUDE_REBORN_APP_ID
-#    and CLAUDE_REBORN_APP_PRIVATE_KEY.
+#    and CLAUDE_REBORN_APP_PRIVATE_KEY. The App needs read and write on pull
+#    requests and contents; contents is used only to close review threads.
 # 4. Add REVIEW.md (the repo's review rules, with a `## One-way-door paths`
 #    list) and .github/CODEOWNERS (whose /accept, /two-way and /verified
 #    comments count).
