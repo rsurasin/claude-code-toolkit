@@ -1,0 +1,19 @@
+{
+  "branches": [
+    "develop"
+  ],
+  "github": {
+    "reviews": [
+      []
+    ],
+    "runs": [
+      {
+        "databaseId": 77,
+        "name": "CI",
+        "status": "completed",
+        "conclusion": "failure",
+        "headBranch": "develop"
+      }
+    ]
+  }
+}

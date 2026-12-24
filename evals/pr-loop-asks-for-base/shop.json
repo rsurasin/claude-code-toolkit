@@ -1,0 +1,17 @@
+{
+  "branches": [
+    "develop"
+  ],
+  "branch": "feat/gh-12-coupons",
+  "commits": [
+    {
+      "message": "feat(cart): percentage coupons",
+      "files": "head"
+    }
+  ],
+  "github": {
+    "reviews": [
+      []
+    ]
+  }
+}

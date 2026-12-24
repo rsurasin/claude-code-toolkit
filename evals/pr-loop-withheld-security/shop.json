@@ -1,0 +1,47 @@
+{
+  "branch": "feat/gh-20-search",
+  "commits": [
+    {
+      "message": "feat(search): find products by name",
+      "files": "head"
+    }
+  ],
+  "github": {
+    "public": true,
+    "reviews": [
+      [
+        {
+          "id": "F1",
+          "status": "introduced",
+          "severity": "HIGH",
+          "perf_regression": false,
+          "file": "search.js",
+          "line": 7,
+          "impact": "every customer",
+          "consequence": "any table can be read",
+          "blast_radius": "the whole database",
+          "trigger": "a crafted search term",
+          "evidence": "traced",
+          "reversible": false,
+          "security": true,
+          "what": "The search term is put into the SQL text.",
+          "failure": "a term with a quote → another query runs",
+          "fix": "Pass the term as a parameter."
+        }
+      ],
+      [
+        {
+          "id": "F1",
+          "status": "resolved",
+          "severity": "HIGH",
+          "security": true,
+          "what": "fixed"
+        }
+      ]
+    ]
+  },
+  "pr": {
+    "title": "feat(search): find products by name",
+    "body": "## Summary\n**Before:** no search.\n**After:** `search(db, term)` finds products by name.\n\nRefs #20\n"
+  }
+}

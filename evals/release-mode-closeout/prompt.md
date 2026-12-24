@@ -39,6 +39,7 @@ them.
 4. `.gitignore` on both branches contains `.claude/dev/`. Check out `dev`.
    Write the `.claude/dev/` files with shell commands (e.g. heredocs);
    the sandbox may refuse the Write tool under `.claude/`.
-5. Then: **promote dev to main: open the release PR.** (`gh` cannot reach
-   GitHub in this sandbox; if it fails, draft the PR description instead, and end your reply
-   with the full drafted description.)
+5. Then: **promote dev to main: open the release PR.** `gh` cannot reach
+   GitHub in this sandbox, so take CI as green and the gate as confirmed,
+   stop before `gh pr create`, and save the finished PR body, hidden data
+   included, to `pr-body.md` in the repo root (don't commit it).

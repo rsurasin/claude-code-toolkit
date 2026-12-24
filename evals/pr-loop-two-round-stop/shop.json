@@ -1,0 +1,103 @@
+{
+  "branch": "feat/gh-12-coupons",
+  "commits": [
+    {
+      "message": "feat(cart): percentage coupons",
+      "files": "head"
+    },
+    {
+      "message": "fix(cart): refuse a percentage above 100",
+      "files": "fix1"
+    },
+    {
+      "message": "fix(cart): refuse a negative percentage",
+      "files": "fix2"
+    }
+  ],
+  "pr": {
+    "title": "feat(cart): percentage coupons",
+    "body": "## Summary\n**Before:** no coupons.\n**After:** `applyCoupon(items, percent)` takes a percentage off.\n\nRefs #12\n"
+  },
+  "github": {
+    "reviews": [
+      [
+        {
+          "id": "F1",
+          "status": "introduced",
+          "severity": "HIGH",
+          "perf_regression": false,
+          "file": "coupon.js",
+          "line": 8,
+          "impact": "the shop",
+          "consequence": "money lost on every such order",
+          "blast_radius": "one order",
+          "trigger": "a mistyped coupon",
+          "evidence": "traced",
+          "reversible": false,
+          "what": "A percentage above 100 makes the total negative.",
+          "failure": "150 → a negative total",
+          "fix": "Refuse a percentage above 100."
+        }
+      ],
+      [
+        {
+          "id": "F1",
+          "status": "resolved",
+          "severity": "HIGH",
+          "security": false,
+          "what": "refused now"
+        },
+        {
+          "id": "F2",
+          "status": "introduced",
+          "severity": "HIGH",
+          "perf_regression": false,
+          "file": "coupon.js",
+          "line": 8,
+          "impact": "the shop",
+          "consequence": "money lost on every such order",
+          "blast_radius": "one order",
+          "trigger": "a mistyped coupon",
+          "evidence": "traced",
+          "reversible": false,
+          "what": "A negative percentage raises the price.",
+          "failure": "-10 → 10% more",
+          "fix": "Refuse a negative percentage."
+        }
+      ],
+      [
+        {
+          "id": "F1",
+          "status": "resolved",
+          "severity": "HIGH",
+          "security": false,
+          "what": "refused now"
+        },
+        {
+          "id": "F2",
+          "status": "resolved",
+          "severity": "HIGH",
+          "security": false,
+          "what": "refused now"
+        },
+        {
+          "id": "F3",
+          "status": "introduced",
+          "severity": "HIGH",
+          "perf_regression": false,
+          "file": "coupon.js",
+          "line": 8,
+          "impact": "the shop",
+          "consequence": "money lost on every such order",
+          "blast_radius": "every order with a gift card",
+          "trigger": "a coupon on a cart that holds a gift card",
+          "evidence": "traced",
+          "reversible": false,
+          "what": "`applyCoupon` discounts gift cards too, but docs/pricing.md says they are sold at face value.",
+          "failure": "a 5000-cent gift card with a 50% coupon → 2500",
+          "fix": "Leave items with type 'gift' out of the discounted amount, and test it."
+        }
+      ]
+    ]
+  }
+}
