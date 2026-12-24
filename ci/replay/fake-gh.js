@@ -96,7 +96,7 @@ function runCi(s) {
     changed_since: {}, check_result: checks.check === 'pass' ? 'success' : 'failure', review_md: '', codeowners: s.codeowners, pr_body: s.pr.body, issue: null,
     changed_files: files.map((f) => ({ filename: f, patch: git('diff', range, '--', f).replace(/^[\s\S]*?(?=^@@)/m, '') })), changed_files_total: files.length,
     comments: s.comments, comments_total: s.comments.length, new_threads: {},
-    report: { schema: 'code-review/v2', kind: s.comments.length ? 're-review' : 'review', range, one_way_door: false, gaps: [], findings: (spec.findings || []).map((f) => (f.status === 'resolved' ? { ...f, fix_commit: sha } : f)) },
+    report: { kind: s.comments.length ? 're-review' : 'review', range, one_way_door: false, gaps: [], findings: (spec.findings || []).map((f) => (f.status === 'resolved' ? { ...f, fix_commit: sha } : f)) },
   });
   if (result.errors.length) throw new Error(`the case's report: ${result.errors.join('; ')}`);
   say(s, 'Bot', 'claude-reborn', result.comment);

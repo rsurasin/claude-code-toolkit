@@ -22,7 +22,6 @@
   "round1": {
     "commits": 2,
     "report": {
-      "schema": "code-review/v2",
       "kind": "review",
       "one_way_door": false,
       "findings": [

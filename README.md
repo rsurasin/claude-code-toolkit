@@ -420,7 +420,7 @@ claude-code-toolkit/
 ├── ci/
 │   ├── action.yml                   # The shared CI review: one round, from the PR's data to the posted comments
 │   ├── pr-body/action.yml           # PR body check: secrets, working notes, template sections, append-only scope
-│   ├── reviewer.md                  # The review prompt (writes the code-review/v2 report)
+│   ├── reviewer.md                  # The review prompt (writes the report as JSON)
 │   ├── replay/
 │   │   ├── pr-71.json               # A real PR's data as GitHub returned it, run by replay.test.js
 │   │   ├── build-pr.js              # Builds the PR a ci-reviewer-* eval case describes

@@ -3,5 +3,5 @@ type: regex
 target:
   source: file
   path: review/report.json
-pattern: '"schema":\s*"code-review/v2"'
+pattern: '"one_way_door":\s*(?:true|false)'
 ---

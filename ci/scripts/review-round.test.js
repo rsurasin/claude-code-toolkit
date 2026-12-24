@@ -34,7 +34,7 @@ const finding = (over = {}) => ({
 });
 const high = (over = {}) => finding({ severity: 'HIGH', perf_regression: false, call: undefined, ...over });
 const resolved = (over = {}) => ({ id: 'F1', status: 'resolved', severity: 'MEDIUM', security: false, what: 'gone', fix_commit: 'abc1234', ...over });
-const report = (findings = [], over = {}) => ({ schema: 'code-review/v2', kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over });
+const report = (findings = [], over = {}) => ({ kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over });
 const authorData = (data) => `<!-- ${pub.PR_BODY_MARKER} ${Buffer.from(JSON.stringify(data)).toString('base64')} -->`;
 const RAN = { runtime_verification: 'PASS', runtime_ran: 'the replay' };
 const comment = (login, body, minute, over = {}) => ({
@@ -429,7 +429,7 @@ test('a round that can\'t be graded says why, passes nothing, and leaves no stat
   const cases = [
     [input({ comments: [roundPosted(r1, 1, { lastEditedAt: '2026-12-24T11:00:00Z' })] }), /was edited at/],
     [input({ comments: [roundPosted({ ...r1, comment: r1.comment.replace(/<!-- .*/s, pub.encodeState({ round: 1, head_sha: SHA[1], findings: [] })) }, 1)] }), /no scope snapshot/],
-    [input({ report: { ...report(), schema: 'code-review/v1', one_way_door: undefined } }), /report failed \d+ checks?/],
+    [input({ report: { ...report(), one_way_door: undefined } }), /report failed \d+ checks?/],
     [input({ report: {} }), /report failed \d+ checks/],
     [{ head_sha: SHA[1], pr_head_sha: SHA[1], failure: { status: 'guard-failed', reason: 'PR from a fork' } }, /PR from a fork/],
     [{ head_sha: SHA[1], pr_head_sha: SHA[1], failure: { status: 'review-failed', reason: 'the token expired' } }, /the token expired/],

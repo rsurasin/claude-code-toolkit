@@ -182,7 +182,6 @@ name and write the whole report again.
 
 ```json
 {
-  "schema": "code-review/v2",
   "kind": "review",
   "range": "<range from run.json>",
   "merge_base": "1a2b3c4",

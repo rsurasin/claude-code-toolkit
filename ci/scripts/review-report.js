@@ -12,7 +12,6 @@ const { execFileSync } = require('node:child_process');
 
 const { RANK } = require('./risk');
 
-const SCHEMA = 'code-review/v2';
 const SEVERITIES = Object.keys(RANK).reverse();
 // Not "reproduced": the reviewer runs no code.
 const EVIDENCE = ['traced', 'inferred'];
@@ -24,7 +23,7 @@ const STYLE_CAP = 5;
 const ID_RE = /^F[1-9]\d*$/;
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
 
-const REPORT_KEYS = new Set(['schema', 'kind', 'range', 'merge_base', 'files_reviewed', 'one_way_door', 'one_way_reason', 'findings', 'gaps']);
+const REPORT_KEYS = new Set(['kind', 'range', 'merge_base', 'files_reviewed', 'one_way_door', 'one_way_reason', 'findings', 'gaps']);
 // What every open finding says, beside `what`.
 const OPEN_TEXT = ['impact', 'consequence', 'blast_radius', 'trigger', 'fix'];
 const TEXT = [...OPEN_TEXT, 'failure', 'call_reason', 'disputed'];
@@ -156,7 +155,6 @@ function readFinding(raw, repoRoot, fail) {
 function validateReport(obj, { repoRoot } = {}) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { report: null, errors: ['report must be a JSON object'] };
   const errors = [];
-  if (obj.schema !== SCHEMA) errors.push(`"schema" must be "${SCHEMA}"`);
   for (const key of Object.keys(obj)) if (!REPORT_KEYS.has(key)) errors.push(`unknown top-level field "${key}"`);
   const kind = obj.kind === undefined ? 'review' : obj.kind;
   if (!KINDS.includes(kind)) errors.push(`"kind" must be one of ${KINDS.join(', ')}, got ${shown(obj.kind)}`);
@@ -331,4 +329,4 @@ function checkReport(obj, { repoRoot, base, head = 'HEAD' }) {
   ];
 }
 
-module.exports = { SCHEMA, normalizeLocation, validateReport, parseChangedLines, checkExistingOnChangedLines, checkFixCommits, checkReport, repoRootOf };
+module.exports = { normalizeLocation, validateReport, parseChangedLines, checkExistingOnChangedLines, checkFixCommits, checkReport, repoRootOf };

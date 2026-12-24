@@ -30,7 +30,7 @@ function finding(over = {}) {
 }
 
 function report(findings = [], over = {}) {
-  return { schema: rr.SCHEMA, kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over };
+  return { kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over };
 }
 
 const high = (over) => finding({ severity: 'HIGH', call: undefined, perf_regression: false, ...over });

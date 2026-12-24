@@ -124,7 +124,7 @@ async function harness(t) {
     return s.pull.headRefOid;
   };
   s.event = (over = {}) => fs.writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({ pull_request: { number: 5, draft: false, head: { sha: s.pull.headRefOid, repo: { full_name: 'o/r' } }, ...over } }));
-  s.report = (findings, over = {}) => fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify({ schema: 'code-review/v2', kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over }));
+  s.report = (findings, over = {}) => fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify({ kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over }));
   /** The whole job, with `findings` as what the model wrote. */
   s.review = async (findings, over) => {
     const { out } = await step('prepare', over);
