@@ -1,0 +1,30 @@
+{
+  "repos": {
+    "acme/shop": {
+      "next": 21,
+      "labels": [
+        "bug",
+        "enhancement",
+        "documentation",
+        "priority: high",
+        "priority: medium",
+        "priority: low",
+        "needs-decision"
+      ],
+      "issues": []
+    },
+    "acme/shop-app": {
+      "next": 31,
+      "labels": [
+        "bug",
+        "enhancement",
+        "documentation",
+        "priority: high",
+        "priority: medium",
+        "priority: low",
+        "needs-decision"
+      ],
+      "issues": []
+    }
+  }
+}
