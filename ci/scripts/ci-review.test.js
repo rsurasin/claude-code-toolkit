@@ -295,7 +295,7 @@ test('a report of the wrong shape goes back to the reviewer, and a failed sessio
   }
   s.report([{ ...HIGH, evidence: 'reproduced' }]);
   assert.strictEqual((await s.step('check')).out.valid, 'false');
-  assert.match(fs.readFileSync(path.join(s.dir, 'errors.txt'), 'utf8'), /F1: "evidence" can't be reproduced/);
+  assert.match(fs.readFileSync(path.join(s.dir, 'errors.txt'), 'utf8'), /\(F1\): "evidence" must be one of traced, inferred/);
   // The session failed, so nothing ran the check: publish keeps the record.
   await s.step('prepare');
   fs.writeFileSync(s.env.EXECUTION_FILE, JSON.stringify([{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Read', input: { file_path: 'src/a.js' } }] } }]));

@@ -7,8 +7,8 @@
  *   prepare   decide whether this run needs the model, and write what the
  *             reviewer reads: it has no shell, so the diff, the base branch
  *             and the scope are files
- *   check     the reviewer's report against review-report.js and
- *             review-round.js, so one retry can fix it
+ *   check     the reviewer's report (review-report.js, review-round.js),
+ *             so one retry can fix it
  *   publish   grade the round (review-round.js) and post it
  *   close-threads   close the review threads of resolved findings
  *
@@ -19,7 +19,7 @@
  * that quotes one.
  */
 
-const { execFileSync, spawnSync } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -31,11 +31,11 @@ const { runRound } = require('./review-round');
 const { normalizeLogin } = require('./untrusted');
 const { findOverview, renderOverview } = require('./overview');
 const { summarize, render } = require('./transcript');
-const ship = require('../../skills/commit-push-pr/scripts/ship-context');
-const { scanForSecrets } = require('../../skills/pr-description/scripts/check-pr-body');
+const { parseRawDiff, findMdAsCodeConfigs, isDocsOnlyDiff } = require('./docs-only');
+const { checkReport } = require('./review-report');
+const { scanForSecrets } = require('./secrets');
 
 const LABEL = 'needs-human-review';
-const REPORT_CHECK = path.join(__dirname, '../../skills/pr-description/scripts/review-report.js');
 const TOKEN_HELP = 'If the Claude token expired, run `claude setup-token` and update the CLAUDE_CODE_OAUTH_TOKEN secret';
 
 /** A run that can't review and says why in the job log. */
@@ -93,12 +93,12 @@ async function linkedIssue(gh, pull) {
 
 /** The diff's shape: is it docs only, or docs and workflow files only? */
 function diffShape(range, headSha) {
-  const entries = ship.parseRawDiff(git(...DIFF, '--raw', '--no-renames', '-z', range));
-  const mdAsCode = ship.findMdAsCodeConfigs(process.cwd(), headSha).length > 0;
+  const entries = parseRawDiff(git(...DIFF, '--raw', '--no-renames', '-z', range));
+  const mdAsCode = findMdAsCodeConfigs(process.cwd(), headSha).length > 0;
   const rest = entries.filter((e) => !risk.isWorkflowPath(e.path));
   return {
-    docs_only: ship.isDocsOnlyDiff(entries, mdAsCode),
-    only_workflows: rest.length < entries.length && (!rest.length || ship.isDocsOnlyDiff(rest, mdAsCode)),
+    docs_only: isDocsOnlyDiff(entries, mdAsCode),
+    only_workflows: rest.length < entries.length && (!rest.length || isDocsOnlyDiff(rest, mdAsCode)),
   };
 }
 
@@ -245,13 +245,7 @@ function reportErrors(dir, input) {
   } catch {
     return [`there is no valid JSON at ${reportPath(dir)}`];
   }
-  const p = spawnSync(process.execPath, [REPORT_CHECK, 'check', '--review-file', reportPath(dir), '--base', `origin/${input.base_ref}`, '--head', input.head_sha, '--json'], { encoding: 'utf8' });
-  let errors;
-  try {
-    ({ errors } = JSON.parse(p.stdout));
-  } catch {
-    throw new Error('review-report.js could not check the report');
-  }
+  let errors = checkReport(report, { repoRoot: process.cwd(), base: `origin/${input.base_ref}`, head: input.head_sha });
   if (!errors.length) ({ errors } = runRound({ ...input, report, new_threads: {} }, { repoRoot: process.cwd() }));
   const secrets = scanForSecrets(textsOf(report).join('\n'), null);
   return [...errors, ...secrets.map((s) => `the report quotes what looks like a secret; name where it is, never its value (${s})`)];

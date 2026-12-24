@@ -8,7 +8,7 @@ matters here.
   gate that silently stops running, a weakened test, or a rule that stops
   reaching the agent. That is always HIGH.
 - **Severity:** CRITICAL, HIGH, MEDIUM, LOW, defined by consequence as in
-  `skills/pr-description/SKILL.md` → Severity Scale.
+  `ci/reviewer.md` → Severity and Tags.
 - **Evidence:** a claim about behavior needs a file and a line.
 - **Patterns:** if a bug is part of a pattern, say so, so every case gets
   fixed.
@@ -33,5 +33,5 @@ take back once it ships. The CI risk script reads the backticked patterns
 below (`ci/scripts/risk.js`).
 
 - `.claude-plugin/` (the published plugin and marketplace manifests)
-- `ci/` (the shared reviewer, risk and publish scripts every repo runs)
-- `skills/pr-description/scripts/review-report.js` (the review report schema)
+- `ci/` (the shared reviewer, its report format, and the risk and publish
+  scripts every repo runs)

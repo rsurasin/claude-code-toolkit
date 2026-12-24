@@ -8,26 +8,24 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 
 ## What's Inside
 
-### Agents (2) — auto-dispatched by Claude based on your request
+### Agents (1) — auto-dispatched by Claude based on your request
 
 | Agent | What It Does |
 |-------|--------------|
-| `code-reviewer` | Single-pass fresh-context independent review of a branch diff — bugs, removed behavior, caller impact, security (including installed scanners and planted agent instructions), performance regressions, docs/harness factual drift, and test coverage — grading severities on the Severity Scale, tagging `introduced`/`existing`, verifying optional built-in `/code-review` & `/security-review` reports, and deciding must-fix / contained / not-contained |
 | `agent-sync` | Audits every agent harness's instruction files (`AGENTS.md`, `.agents/rules/`, `CLAUDE.md`, `.claude/` rules, Gemini, Cursor, Copilot) for factual drift, contradictions, cross-harness setup issues (shadowed `AGENTS.md`, unlinked `.claude/rules`, rules missing `trigger:`), enforcement claims (branch protection, required CI jobs, CODEOWNERS) checked with read-only `gh api`, prose never/always rules a deny rule, hook, test, or CI check could enforce, and bloated/stale rules to prune (pointing to `/doctor prompt-audit`) |
 
 > Test running and app verification are intentionally **not** shipped as
 > generic agents — define a qa/verify skill in each repo's `.claude/`
 > directory instead. See [Migrating from v2](#migrating-from-v2).
 
-### Skills (5) — auto-loaded by Claude when context matches
+### Skills (4) — auto-loaded by Claude when context matches
 
 | Skill | What It Does |
 |-------|--------------|
-| `pr-description` | Generates structured PR descriptions: current behavior in Summary, new behavior in Changes, screenshots or runtime output, 5-dimension risk assessment (LOW/MEDIUM/HIGH/CRITICAL), Needs human review, and Unresolved findings — the model writes the prose and gate results as JSON, and `render-pr-body.js` renders the body (risk computed by `verify-risk-level.js`, prose checked by `check-pr-body.js`) |
 | `commit-push-pr` | The PR loop, for any agent with `gh`: one cleanup pass, the repo's own check and verify skill, a PR from the repo's template, then wait for the CI review of the pushed commit, fix what it found in at most 2 rounds, and stop. It never merges, and a base branch that doesn't require the review is a hard stop. Also release mode (`release-mode.md`) |
 | `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, status tracking through release, and `dev-tasks.js` closeout helpers |
 | `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (a deny rule for what can't be taken back; a hook, CI check, test, or lint rule for what must hold every time; prose for judgment calls) OR prunes stale/bloated rules (`/doctor prompt-audit`); on request, a retro over the last 50 merged PRs proposes a guard per problem found in 2+ PRs (local session, needs `gh`) — always consent-gated |
-| `review-plan` | Fresh-context staff engineer critique of a plan before execution, with a LOW/MEDIUM/HIGH/CRITICAL risk level on the `pr-description` scale |
+| `review-plan` | Fresh-context staff engineer critique of a plan before execution, with a LOW/MEDIUM/HIGH/CRITICAL risk level on the CI review's scale |
 
 ### Bundled (already in Claude Code — use alongside this plugin)
 
@@ -51,7 +49,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 
 ## Language & Framework Support
 
-The toolkit is language-agnostic: the reviewers read any stack, and
+The toolkit is language-agnostic: the CI review reads any stack, and
 `commit-push-pr` runs the repo's own check command.
 
 | Category | Supported |
@@ -290,7 +288,6 @@ for configuration details.
 ### Natural language — Claude routes automatically
 
 ```
-"review my changes"              → code-reviewer agent (add /code-review and /security-review for built-in passes)
 "update the agent instructions"  → agent-sync agent
 ```
 
@@ -300,7 +297,6 @@ each repo's `.claude/` directory — see [Migrating from v2](#migrating-from-v2)
 ### Skills activate automatically
 
 ```
-"generate a PR description"      → pr-description skill (with risk assessment)
 "ship this / open a PR"          → commit-push-pr skill (check, PR, CI review, at most 2 fix rounds)
 "promote dev to main"            → commit-push-pr skill (release mode: feature list + release steps in the release PR)
 "the release PR merged"          → commit-push-pr skill (release mode: confirm issues closed, close out task folders)
@@ -404,27 +400,14 @@ claude-code-toolkit/
 │   └── workflows/
 │       └── ci.yml                   # CI: check (consistency + unit tests), pr-body and review jobs
 ├── agents/
-│   ├── code-reviewer.md             # Single-pass fresh-context PR/branch review & grading
 │   └── agent-sync.md                # Cross-harness instruction file auditor & rule-pruning checker
 ├── skills/
-│   ├── pr-description/
-│   │   ├── SKILL.md                 # PR description generator w/ 5-row risk assessment
-│   │   └── scripts/
-│   │       ├── review-report.js     # code-reviewer JSON report (code-review/v1): check, derive, render
-│   │       ├── render-pr-body.js    # Renders the PR body from the input JSON and the reports
-│   │       ├── verify-risk-level.js # Deterministic Risk Level & qualifier calculator/verifier
-│   │       ├── check-pr-body.js     # Prose checks: .env*/secret scan, task-file trace, private locations
-│   │       ├── review-report.test.js # Unit tests for review-report.js
-│   │       ├── render-pr-body.test.js # Unit tests for render-pr-body.js
-│   │       └── pr-description.test.js # Unit tests for the other pr-description scripts
 │   ├── commit-push-pr/
 │   │   ├── SKILL.md                 # The PR loop: check, open, wait for CI's review, bounded fixes, hard stops
 │   │   ├── release-mode.md          # Release PR + post-merge closeout (read in release mode)
 │   │   └── scripts/
 │   │       ├── pr-loop.js           # The loop's steps: gate, check-body, wait, capture
-│   │       ├── pr-loop.test.js      # Unit tests for pr-loop.js, against a fake gh
-│   │       ├── ship-context.js      # Diff inspector (docs-only scope, harness files), used by ci/
-│   │       └── commit-push-pr.test.js # Unit tests for ship-context.js
+│   │       └── pr-loop.test.js      # Unit tests for pr-loop.js, against a fake gh
 │   ├── dev-tasks/
 │   │   ├── SKILL.md                 # Task-specific cross-session context
 │   │   └── scripts/
@@ -446,20 +429,23 @@ claude-code-toolkit/
 │   │   └── shop/                    # That repo's first commit
 │   └── scripts/                     # Each with a *.test.js beside it, or covered by ci-review.test.js
 │       ├── ci-review.js             # The review job's steps around the model: prepare, check, publish
+│       ├── docs-only.js             # Is a diff only docs? Then runtime verification isn't asked for
 │       ├── github.js                # The few GitHub API calls the jobs and the PR loop make
 │       ├── overview.js              # The one comment that follows a PR across its rounds
 │       ├── pr-body.js               # The pr-body job
 │       ├── pr-data.js               # Records in the PR body what the verify skill ran
 │       ├── publish.js               # Round comment + hidden state, scope log, threads, withheld security details
+│       ├── review-report.js         # The reviewer's report: its format, and its findings against the diff
 │       ├── review-round.js          # Grades a round: its input checked once, everything to post out
 │       ├── risk.js                  # Risk rubric, one-way-door call, code owners' /accept, /two-way, /verified
+│       ├── secrets.js               # Finds tokens, credentials and .env values in text about to be public
 │       ├── transcript.js            # Session record: what the review ran, from its transcript
 │       └── untrusted.js             # Whose PR comment counts, and the cleaner for outside text
 ├── docs/
 │   └── agentic-loop.html            # Visual overview of the workflow and the PR loop
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)
 ├── scripts/
-│   ├── check-repo.js                # Repo consistency checker (manifests, frontmatter, evals, README, Severity Scale)
+│   ├── check-repo.js                # Repo consistency checker (manifests, frontmatter, evals, README)
 │   ├── check-repo.test.js           # Unit tests for check-repo.js
 │   └── stop-hook.test.js            # Unit tests for .claude/hooks/on-stop.js
 ├── templates/
@@ -502,9 +488,9 @@ This plugin is built on three principles observed across staff-level engineers:
    and exactly what was and wasn't verified. Verification 2-3x the quality
    of unverified work.
 
-3. **Vanilla over complex.** The two agents (`code-reviewer` and `agent-sync`)
-   handle independent review and instruction-file auditing. They don't try to
-   control how Claude implements features — that's what `AGENTS.md` (or
+3. **Vanilla over complex.** CI reviews every PR with fresh eyes, and the one
+   agent, `agent-sync`, audits instruction files. Neither tries to control how
+   Claude implements features — that's what `AGENTS.md` (or
    `CLAUDE.md` in a Claude project) and the task's `plan.md` are for.
 
 ---
@@ -516,6 +502,9 @@ This plugin is built on three principles observed across staff-level engineers:
   waits for the `review` check and fixes what it found. Set that up first, with
   [`templates/ci.yml`](templates/ci.yml): the skill stops on a base branch that
   doesn't require the `review` check.
+- **`code-reviewer` and `pr-description` are gone.** For a review before you
+  open a PR, run Claude Code's `/code-review` and `/security-review`. A PR's
+  text follows the repo's PR template.
 - **Commit mode is gone.** "Commit this" follows your repo's own commit rules;
   the skill is only for PRs and releases.
 - **The test command comes from `AGENTS.md`** (or `CLAUDE.md`), else the package
@@ -682,7 +671,7 @@ directory is gone; the `/commit-push-pr`, `/sharpen`, and `/review-plan`
 invocations still work). `sharpen` now also fires proactively on detected
 mistakes or inefficiencies, proposing harness improvements that are
 applied only with explicit user consent. And `review-plan` rates plans
-LOW/MEDIUM/HIGH/CRITICAL on the same scale as the pr-description risk
+LOW/MEDIUM/HIGH/CRITICAL on the same scale as the PR risk
 assessment, running its critique in a fresh-context subagent.
 
 ---

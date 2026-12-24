@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "claude-code-toolkit",
-      "description": "Minimal development agents and skills with deterministic verification for code review, cross-harness instruction auditing, and PR workflow automation.",
+      "description": "Minimal development agents and skills with deterministic verification for CI-reviewed PRs, cross-harness instruction auditing, and plan review.",
       "source": "./",
       "version": "4.0.0",
       "category": "code-quality",

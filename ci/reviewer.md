@@ -91,8 +91,7 @@ Audit the diff directly, in one pass (no nested review subagents):
 
 ## Severity and Tags
 
-Every finding carries one severity, defined by consequence — synced verbatim
-with `skills/pr-description/SKILL.md`:
+Every finding carries one severity, defined by consequence:
 
 - **CRITICAL** — exploitable security vulnerability, data loss or
   corruption, or a change that breaks a core path for every user.

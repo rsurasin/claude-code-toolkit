@@ -17,8 +17,9 @@
 const fs = require('node:fs');
 const { client } = require('./github');
 const pub = require('./publish');
-const { checkProse } = require('../../skills/pr-description/scripts/check-pr-body');
+const { scanForSecrets } = require('./secrets');
 
+const NOTES_RE = /\.claude\/dev(?:\/|(?=$|[\s"'`),.:;!?\]}]))/;
 const TEMPLATE_PATHS = ['.github/pull_request_template.md', '.github/PULL_REQUEST_TEMPLATE.md'];
 
 /**
@@ -78,7 +79,11 @@ function sectionErrors(body, template) {
 function bodyErrors(body, { rounds, stateErrors = [], template = null, repoDir = null }) {
   // The hidden data is encoded, and the review shows it decoded.
   const { data, error } = pub.readAuthorData(body);
-  const errors = checkProse([body, data.runtime_ran, data.one_way_reason].filter((t) => typeof t === 'string').join('\n'), { repoDir });
+  const text = [body, data.runtime_ran, data.one_way_reason].filter((t) => typeof t === 'string').join('\n');
+  const errors = scanForSecrets(text, repoDir);
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (NOTES_RE.test(line)) errors.push(`Dev-tasks leak (line ${i + 1}): a PR description carries zero trace of .claude/dev/`);
+  });
   if (error) errors.push(error);
   // A scope that can't be read isn't an unchanged one.
   if (stateErrors.length) return [...errors, "the review rounds can't be read, so the body can't be compared with round 1's: see the review job"];

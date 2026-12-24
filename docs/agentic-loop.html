@@ -359,7 +359,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
 <section>
   <span class="eyebrow">Severity and risk · ci/</span>
   <h2>One scale, graded by script</h2>
-  <p class="prose">Severity is set by consequence, not by how small the fix is. The definitions are the same, word for word, wherever the toolkit reviews code (verified by <code>check-repo.js</code>).</p>
+  <p class="prose">Severity is set by consequence, not by how small the fix is. The definitions are in <code>ci/reviewer.md</code>.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Severity</th><th>Means</th><th>In the fix loop</th></tr></thead>
@@ -433,17 +433,15 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
   <h2>Components</h2>
   <div class="roster">
     <div>
-      <h3>Agents (2)</h3>
+      <h3>Agents (1)</h3>
       <dl>
-        <dt>code-reviewer</dt><dd>Local review on request, outside the PR loop (bugs, security + installed scanners, perf, docs/harness drift) with severities, tags, and containment calls</dd>
         <dt>agent-sync</dt><dd>Audits every harness's instruction files against code, setup invariants, and rule bloat</dd>
       </dl>
     </div>
     <div>
-      <h3>Skills (5)</h3>
+      <h3>Skills (4)</h3>
       <dl>
         <dt>commit-push-pr</dt><dd>The PR loop and release mode</dd>
-        <dt>pr-description</dt><dd>Behavior before and after, 5-row risk rubric, severity scale</dd>
         <dt>dev-tasks</dt><dd>Plan, context and tasks under <code>.claude/dev/</code>, never committed</dd>
         <dt>review-plan</dt><dd>Fresh-context critique of a plan before it runs</dd>
         <dt>sharpen</dt><dd>Bidirectional guard-adding and rule-pruning loop (consent-gated)</dd>

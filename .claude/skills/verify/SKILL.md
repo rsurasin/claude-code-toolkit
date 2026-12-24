@@ -17,7 +17,7 @@ row that matches needs its proof:
 | Changed | Proof |
 |---|---|
 | `skills/`, `agents/` | the eval cases that cover the changed behavior (`evals/README.md` lists what each case asserts) |
-| `ci/scripts/`, `skills/*/scripts/` used by CI | the replay: `node --test ci/scripts/replay.test.js` |
+| `ci/scripts/` | the replay: `node --test ci/scripts/replay.test.js` |
 | `skills/commit-push-pr/scripts/pr-loop.js`, `ci/replay/fake-gh.js` | the `pr-loop-*` eval cases, and `pr-loop.js wait` against a real merged PR (it only reads) |
 | `ci/reviewer.md` | the `ci-reviewer-*` eval cases |
 | `.github/workflows/`, `ci/**/action.yml` | a real run, which exists only once the PR is open: step 3 |

@@ -1,6 +1,0 @@
----
-type: tool_used
-tool: Agent
-input_match: '^(?=[\s\S]*"subagent_type"\s*:\s*"(?:[\w-]+:)?code-reviewer")(?=[\s\S]*[Cc]losing)'
-min: 1
----

@@ -14,7 +14,7 @@
  * "nothing to see". Text from the author, commenters and the reviewer is
  * cleaned on the way in (untrusted.js).
  *
- * The report must already have passed `review-report.js check --base`. This
+ * The report must already have passed review-report.js's `checkReport`. This
  * repeats only part of it: the fields, and an existing finding against the
  * lines each `patch` adds. It can't check a `fix_commit`, or a file GitHub
  * sends no patch for.
@@ -38,7 +38,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { validateReport, checkExistingOnChangedLines, repoRootOf, SCHEMA_V2 } = require('../../skills/pr-description/scripts/review-report');
+const { validateReport, checkExistingOnChangedLines, repoRootOf } = require('./review-report');
 const risk = require('./risk');
 const pub = require('./publish');
 const { cleanText } = require('./untrusted');
@@ -71,7 +71,7 @@ const INPUT = {
   base_ref: [isName, "the PR's base branch"],
   bot_login: [isName, "the review App's login"],
   public_repo: [isBool, "true or false (the repo's visibility)"],
-  docs_only: [isBool, "true or false (ship-context.js diff-info's gate_scope is docs-only)"],
+  docs_only: [isBool, 'true or false (docs-only.js)'],
   only_workflows: [isBool, 'true or false (the diff changes workflow files and otherwise only docs)'],
   changed_since: [(v) => isObject(v) && Object.values(v).every((p) => p === null || listOf(isName)(p)), "the paths changed since each earlier round's commit, { SHA: [paths], or null when git no longer has it }"],
   check_result: [(v) => isText(v) && Object.hasOwn(CHECK_RESULTS, v), `the check job's result: ${Object.keys(CHECK_RESULTS).join(', ')}`],
@@ -184,12 +184,10 @@ function runRound(input, { repoRoot } = {}) {
     return failedRound(input, 'review-failed', ['there is no review of this commit to grade again']);
   }
   const { report, errors: reportErrors } = regrade ? { report: lastReport(last), errors: [] } : validateReport(input.report, { repoRoot });
-  if (!regrade && input.report.schema !== SCHEMA_V2) reportErrors.unshift(`"schema" must be "${SCHEMA_V2}"`);
   const added = pub.diffLines(input.changed_files, { addedOnly: true });
   if (report && !regrade) {
     const ranges = new Map([...added].map(([file, lines]) => [file, [...lines].map((n) => [n, n])]));
     reportErrors.push(...checkExistingOnChangedLines(report, ranges));
-    reportErrors.push(...report.findings.filter((f) => f.evidence === 'reproduced').map((f) => `${f.id}: "evidence" can't be reproduced, since this review runs no code: use traced or inferred`));
     reportErrors.push(...pub.reusedIds(rounds, report.findings).map((id) => `${id} was resolved in an earlier round: a new finding takes the next unused ID`));
   }
   if (reportErrors.length) {

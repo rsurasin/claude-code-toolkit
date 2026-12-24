@@ -4,24 +4,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const SEVERITY_SCALE_TARGETS = [
-  {
-    file: 'skills/pr-description/SKILL.md',
-    headingRe: /^###\s+Severity Scale\s*$/,
-    stopRe: /^#{1,6}\s/,
-  },
-  {
-    file: 'agents/code-reviewer.md',
-    headingRe: /^##\s+Severity and Tags\s*$/,
-    stopRe: /^(?:#{1,6}\s|Every finding also has a `status`:)/,
-  },
-  {
-    file: 'ci/reviewer.md',
-    headingRe: /^##\s+Severity and Tags\s*$/,
-    stopRe: /^(?:#{1,6}\s|Every finding also has a `status`:)/,
-  },
-];
-
 const IGNORED_EVAL_DIRS = new Set(['results']);
 
 // Sections of evals/README.md whose tables list eval cases.
@@ -831,51 +813,6 @@ function parseFrontmatter(content) {
 }
 
 /**
- * Compute a simple line-by-line diff between two line arrays using LCS.
- */
-function diffLines(expectedLines, actualLines) {
-  const m = expectedLines.length;
-  const n = actualLines.length;
-  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      if (expectedLines[i] === actualLines[j]) {
-        dp[i][j] = dp[i + 1][j + 1] + 1;
-      } else {
-        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
-      }
-    }
-  }
-
-  const out = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (expectedLines[i] === actualLines[j]) {
-      out.push(`  ${expectedLines[i]}`);
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      out.push(`- ${expectedLines[i]}`);
-      i++;
-    } else {
-      out.push(`+ ${actualLines[j]}`);
-      j++;
-    }
-  }
-  while (i < m) {
-    out.push(`- ${expectedLines[i]}`);
-    i++;
-  }
-  while (j < n) {
-    out.push(`+ ${actualLines[j]}`);
-    j++;
-  }
-  return out;
-}
-
-/**
  * 1. Check .claude-plugin/plugin.json and .claude-plugin/marketplace.json.
  */
 function checkManifests(repoRoot) {
@@ -1472,109 +1409,7 @@ function checkReadmeRoster(repoRoot) {
 }
 
 /**
- * Extract the verbatim Severity Scale block (bullets + trailing rules paragraphs)
- * from a target markdown file.
- */
-function extractSeverityScaleBlock(content, headingRe, stopRe) {
-  const lines = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
-  let headingIdx = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (headingRe.test(lines[i])) {
-      headingIdx = i;
-      break;
-    }
-  }
-  if (headingIdx === -1) {
-    return { ok: false, error: 'section heading not found' };
-  }
-
-  // A heading-like line inside a fenced example (`# comment`) does not end
-  // the section.
-  let endIdx = lines.length;
-  let inFence = false;
-  for (let i = headingIdx + 1; i < lines.length; i++) {
-    if (/^\s*(?:```|~~~)/.test(lines[i])) {
-      inFence = !inFence;
-      continue;
-    }
-    if (!inFence && stopRe.test(lines[i])) {
-      endIdx = i;
-      break;
-    }
-  }
-
-  let startIdx = -1;
-  for (let i = headingIdx + 1; i < endIdx; i++) {
-    if (/^- /.test(lines[i])) {
-      startIdx = i;
-      break;
-    }
-  }
-  if (startIdx === -1) {
-    return { ok: false, error: 'no severity bullet list found under section heading' };
-  }
-
-  const blockLines = lines.slice(startIdx, endIdx);
-  while (blockLines.length > 0 && blockLines[blockLines.length - 1].trim() === '') {
-    blockLines.pop();
-  }
-
-  return {
-    ok: true,
-    startLine: startIdx + 1,
-    endLine: startIdx + blockLines.length,
-    lines: blockLines,
-    text: blockLines.join('\n'),
-  };
-}
-
-/**
- * 5. Check verbatim Severity Scale matches across pr-description, code-reviewer and the CI reviewer.
- */
-function checkSeverityScale(repoRoot) {
-  const errors = [];
-  const extracted = [];
-
-  for (const target of SEVERITY_SCALE_TARGETS) {
-    const fullPath = path.join(repoRoot, target.file);
-    if (!fs.existsSync(fullPath)) {
-      errors.push(`${target.file}: file not found`);
-      continue;
-    }
-    const content = fs.readFileSync(fullPath, 'utf8');
-    const res = extractSeverityScaleBlock(content, target.headingRe, target.stopRe);
-    if (!res.ok) {
-      errors.push(`${target.file}: Severity Scale extraction failed (${res.error})`);
-      continue;
-    }
-    extracted.push({ file: target.file, ...res });
-  }
-
-  if (extracted.length === SEVERITY_SCALE_TARGETS.length) {
-    const canonical = extracted[0];
-    for (let i = 1; i < extracted.length; i++) {
-      const other = extracted[i];
-      if (other.text !== canonical.text) {
-        const diff = diffLines(canonical.lines, other.lines).join('\n');
-        errors.push(
-          `Severity Scale mismatch between ${canonical.file}:${canonical.startLine}-${canonical.endLine} (-) and ${other.file}:${other.startLine}-${other.endLine} (+):\n${diff}`
-        );
-      }
-    }
-  }
-
-  return {
-    ok: errors.length === 0,
-    errors,
-    summary:
-      errors.length === 0
-        ? `exact match across ${SEVERITY_SCALE_TARGETS.length} files`
-        : null,
-  };
-}
-
-/**
- * Run all 5 repository consistency checks against repoRoot.
+ * Run all 4 repository consistency checks against repoRoot.
  */
 function checkRepo(repoRoot) {
   const checks = [
@@ -1582,7 +1417,6 @@ function checkRepo(repoRoot) {
     { name: 'components', ...checkComponentFrontmatter(repoRoot) },
     { name: 'evals', ...checkEvals(repoRoot) },
     { name: 'readme', ...checkReadmeRoster(repoRoot) },
-    { name: 'severity-scale', ...checkSeverityScale(repoRoot) },
   ];
 
   const errors = [];
@@ -1608,7 +1442,6 @@ Checks:
   2. components     YAML frontmatter (name, description) & name-path parity for agents & skills
   3. evals          prompt.md & graders/*.md frontmatter + evals/README.md table parity
   4. readme         README.md Agents/Skills tables, counts, and Directory Structure tree parity
-  5. severity-scale Verbatim Severity Scale block across pr-description, code-reviewer, ci/reviewer
 `);
 }
 
@@ -1668,15 +1501,12 @@ if (require.main === module) {
 }
 
 module.exports = {
-  SEVERITY_SCALE_TARGETS,
   IGNORED_EVAL_DIRS,
   parseFrontmatter,
-  diffLines,
   checkManifests,
   checkComponentFrontmatter,
   checkEvals,
   checkReadmeRoster,
-  checkSeverityScale,
   checkRepo,
   main,
 };
