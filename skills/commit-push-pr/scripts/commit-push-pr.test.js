@@ -227,6 +227,7 @@ test('ship-context: treats requirements.txt and CMakeLists.txt as code and handl
   assert.equal(isNonCodeFile('docs/notes.txt'), true);
   assert.equal(isHarnessFile('packages/api/.claude/rules/testing.md'), true);
   assert.equal(isHarnessFile('.clinerules/rule.md'), true);
+  assert.equal(isHarnessFile('REVIEW.md'), true);
   assert.equal(isHarnessFile('.golangci.toml'), true);
   assert.equal(isHarnessFile('tslint.json'), true);
   assert.equal(isHarnessFile('rustfmt.toml'), true);
