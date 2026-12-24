@@ -1,0 +1,16 @@
+{
+  "body": "Remove unused middleware.",
+  "issue": null,
+  "commits": [
+    {
+      "message": "chore: initial admin api",
+      "files": "base"
+    },
+    {
+      "message": "chore: remove unused middleware",
+      "delete": [
+        "src/middleware/10-require-admin.js"
+      ]
+    }
+  ]
+}
