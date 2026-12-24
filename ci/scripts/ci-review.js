@@ -10,9 +10,11 @@
  *   check     the reviewer's report against review-report.js and
  *             review-round.js, so one retry can fix it
  *   publish   grade the round (review-round.js) and post it
+ *   close-threads   close the review threads of resolved findings
  *
- * The job's own read-only token reads; the review App's token only posts,
- * and exists only in the publish step, after the model is done. A public
+ * The job's own read-only token reads. The review App's tokens only write,
+ * and exist only after the model is done: one posts, and one that can also
+ * write the repo's contents, which GitHub asks for, only closes threads. A public
  * repo's job log is public, so nothing here prints a finding or an error
  * that quotes one.
  */
@@ -307,6 +309,15 @@ async function postInline(app, pr, sha, inline, opened) {
   return Object.fromEntries([...opened].filter(([, n]) => threads.has(n)).map(([id, n]) => [id, threads.get(n)]));
 }
 
+/** Housekeeping: it never fails the round. */
+async function attempt(what, call) {
+  try {
+    await call();
+  } catch (err) {
+    console.log(`::warning::${what} failed: ${err.message}`);
+  }
+}
+
 async function publish(env, dir, gh, app) {
   const ctx = contextOf(env);
   const saved = readJson(path.join(dir, 'saved.json'));
@@ -333,14 +344,6 @@ async function publish(env, dir, gh, app) {
   }
   if (plan.unchanged) return done(plan);
 
-  // Housekeeping never fails the round.
-  const attempt = async (what, call) => {
-    try {
-      await call();
-    } catch (err) {
-      console.log(`::warning::${what} failed: ${err.message}`);
-    }
-  };
   const opened = new Map();
   let result;
   let url;
@@ -358,7 +361,15 @@ async function publish(env, dir, gh, app) {
   const { body, create } = renderOverview({ previous: overview && overview.body, result, sha: ctx.headSha, url, record });
   if (create) await app.comment(ctx.pr, body);
   else await app.updateComment(overview.id, body);
-  for (const t of result.resolve_threads) await attempt(`resolving ${t.id}'s thread`, () => app.resolveThread(t.thread));
+  if (result.resolve_threads.length) {
+    await attempt('finding the threads to close', async () => {
+      const open = await gh.openThreads(ctx.pr);
+      // On a retry, a reply means a person is using the thread: leave it.
+      const close = result.resolve_threads.filter((t) => open.has(t.thread) && !(t.retry && open.get(t.thread) > 1));
+      fs.writeFileSync(path.join(dir, 'close-threads.json'), JSON.stringify(close));
+      if (close.length) output(env, { close_threads: 'true' });
+    });
+  }
   if (result.overview.needs.length) await attempt(`adding ${LABEL}`, () => app.addLabel(ctx.pr, LABEL));
   else {
     // Only the App's own label: a person or ship mode adds it for reasons
@@ -372,13 +383,19 @@ async function publish(env, dir, gh, app) {
   return done(result);
 }
 
+/** Closes the threads publish found, with a token made for nothing else. */
+async function closeThreads(env, dir, gh, app) {
+  for (const { id, thread } of readJson(path.join(dir, 'close-threads.json'))) await attempt(`closing ${id}'s thread`, () => app.resolveThread(thread));
+  return 0;
+}
+
 function done(result) {
   console.log(`${result.status}${result.round ? ` · round ${result.round} · risk ${result.risk.label}` : ''}${result.unchanged ? ' · unchanged' : ''}`);
   if (result.status !== 'clean') console.log(`::error::Claude review: ${result.status}. See the review comments on the PR.`);
   return result.status === 'clean' ? 0 : 1;
 }
 
-const COMMANDS = { prepare, check, publish };
+const COMMANDS = { prepare, check, publish, 'close-threads': closeThreads };
 
 async function main([command], env = process.env) {
   if (!Object.hasOwn(COMMANDS, command)) {

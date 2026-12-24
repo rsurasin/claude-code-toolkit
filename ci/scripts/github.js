@@ -11,7 +11,7 @@ const COMMENTS = `query($owner:String!,$name:String!,$pr:Int!,$after:String){rep
 const PULL = `query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){isPrivate pullRequest(number:$pr){
   id body isDraft headRefOid baseRefName changedFiles closingIssuesReferences(first:1){nodes{number title body}}}}}`;
 const THREADS = `query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){
-  reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id comments(first:1){nodes{databaseId}}}}}}}`;
+  reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:1){totalCount nodes{databaseId}}}}}}}`;
 const LABELED = `query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
   timelineItems(last:100,itemTypes:[LABELED_EVENT]){nodes{... on LabeledEvent{actor{__typename login} label{name}}}}}}}`;
 const RESOLVE = 'mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}';
@@ -78,6 +78,11 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
     async threadsByComment(pr) {
       const { nodes } = await pages(THREADS, { pr }, (d) => d.repository.pullRequest.reviewThreads);
       return new Map(nodes.filter((t) => t.comments.nodes[0]).map((t) => [t.comments.nodes[0].databaseId, t.id]));
+    },
+    /** How many comments each open review thread has, by the thread's ID. */
+    async openThreads(pr) {
+      const { nodes } = await pages(THREADS, { pr }, (d) => d.repository.pullRequest.reviewThreads);
+      return new Map(nodes.filter((t) => !t.isResolved).map((t) => [t.id, t.comments.totalCount]));
     },
     resolveThread: (id) => graphql(RESOLVE, { id }),
     /** Who last put `label` on the PR (`{ __typename, login }`), or null. */

@@ -58,7 +58,7 @@ async function harness(t) {
       }
       const page = (nodes) => ({ totalCount: nodes.length, pageInfo: { hasNextPage: false }, nodes });
       const pr = body.query.includes('LABELED_EVENT') ? { timelineItems: { nodes: s.labeled } }
-        : body.query.includes('reviewThreads') ? { reviewThreads: page(s.inline.map((c) => ({ id: `PRRT_${c.id}`, comments: { nodes: [{ databaseId: c.id }] } }))) }
+        : body.query.includes('reviewThreads') ? { reviewThreads: page(s.inline.map((c) => ({ id: `PRRT_${c.id}`, isResolved: s.resolved.includes(`PRRT_${c.id}`), comments: { totalCount: 1 + (c.replies || 0), nodes: [{ databaseId: c.id }] } }))) }
         : body.query.includes('comments(') ? { comments: page(s.comments) } : s.pull;
       return { data: { repository: { isPrivate: true, pullRequest: pr } } };
     }
@@ -132,7 +132,9 @@ async function harness(t) {
       fs.writeFileSync(env.EXECUTION_FILE, JSON.stringify([{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Read', input: { file_path: 'src/a.js' } }] } }, { type: 'result' }]));
       await step('check', over);
     }
-    return { mode: out.mode, ...(await step('publish', over)) };
+    const posted = await step('publish', over);
+    if (posted.out.close_threads) assert.strictEqual((await step('close-threads', { APP_TOKEN: 'threads' })).code, 0);
+    return { mode: out.mode, ...posted };
   };
   return Object.assign(s, { step, dir, logs, env, git });
 }
@@ -194,6 +196,26 @@ test('a PR from its first review to a clean one', async (t) => {
   // The job's token only ever read; the App's only wrote, beside finding its threads.
   assert.deepStrictEqual([...s.tokens['Bearer read']], ['read']);
   assert.ok(s.tokens['Bearer app'].has('write'));
+  assert.deepStrictEqual([...s.tokens['Bearer threads']], ['write']);
+});
+
+test("a thread that couldn't be closed is retried next round, unless a person replied or it is closed", async (t) => {
+  const s = await harness(t);
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  await s.review([HIGH, { ...HIGH, id: 'F2' }]);
+  const fix = s.push({ 'src/a.js': 'one\nfixed\n' }, 'fix: x').slice(0, 7);
+  const gone = (id) => ({ id, status: 'resolved', severity: 'HIGH', security: false, what: 'gone', fix_commit: fix });
+  s.inline[1].replies = 1;
+  s.failNext = (body) => body.includes('resolveReviewThread');
+  const r2 = await s.review([gone('F1'), gone('F2')]);
+  assert.deepStrictEqual([r2.code, r2.out.close_threads, s.resolved], [0, 'true', ['PRRT_101']], "F1's close failed, and the round still passed");
+  assert.match(s.logs.join('\n'), /::warning::closing F1's thread failed/);
+  s.resolved.length = 0;
+  s.push({ 'src/a.js': 'one\nmore\n' }, 'feat: y');
+  await s.review([]);
+  assert.deepStrictEqual(s.resolved, ['PRRT_100'], 'someone opened F2 again after replying to it');
+  s.push({ 'src/a.js': 'one\nmost\n' }, 'feat: z');
+  assert.deepStrictEqual((await s.review([])).out, {}, 'nothing left to close, so no token is made');
 });
 
 test("a clean round takes off the App's own label, never one a person put on", async (t) => {

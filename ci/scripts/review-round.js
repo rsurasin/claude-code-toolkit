@@ -270,7 +270,7 @@ function runRound(input, { repoRoot } = {}) {
     one_way_door: oneWay.one_way,
     comment: unchanged ? null : summary.text,
     inline: regrade ? [] : pub.planInline(findings, pub.diffLines(input.changed_files), threads, { publicRepo }).inline,
-    resolve_threads: pub.threadsToResolve(threads, findings),
+    resolve_threads: pub.threadsToResolve(threads, findings, rounds),
     // What the overview comment says about this round (overview.js).
     overview: {
       findings: open.filter((f) => !known.has(f.id)).map((f) => ({ id: f.id, line: pub.overviewLine(f, { publicRepo }) })),

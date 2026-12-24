@@ -50,9 +50,11 @@ the ruleset on `main` is what blocks a direct or forced push there.
   a commit SHA). `action.yml` runs one round: `ci-review.js prepare` writes
   what the reviewer reads as files, the model follows `reviewer.md` with no
   shell and writes a `code-review/v2` report, `check` sends a bad report
-  back once, and `publish` grades and posts it. The App's token exists only
-  after the model is done. `pr-body/` is the PR body check. Zero-dependency
-  `scripts/*.js` with `node:test` suites:
+  back once, and `publish` grades and posts it. `close-threads` closes the
+  threads of resolved findings. The App's two tokens exist only after the
+  model is done: the one that posts can't write the repo's contents, and the
+  one that can, which GitHub requires, only closes threads. `pr-body/` is the
+  PR body check. Zero-dependency `scripts/*.js` with `node:test` suites:
   - `review-round.js` grades a round: all of GitHub's data in, everything to
     post out. It uses `risk.js` (the rubric, one-way doors, and the code
     owners' `/accept`, `/two-way` and `/verified` comments), `publish.js`

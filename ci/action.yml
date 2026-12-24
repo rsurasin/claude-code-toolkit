@@ -113,6 +113,7 @@ runs:
       run: node "$GITHUB_ACTION_PATH/scripts/ci-review.js" check
 
     # Only now, after the model is done, does a token that can write exist.
+    # The App makes one for this run, and it is revoked when the job ends.
     - name: Get the review App's token
       id: app
       if: always() && steps.prepare.outputs.mode != ''
@@ -125,6 +126,7 @@ runs:
         permission-contents: read
 
     - name: Grade and post the round
+      id: publish
       if: always() && steps.app.outcome == 'success'
       shell: bash
       env:
@@ -136,3 +138,27 @@ runs:
         # Set for a failed session too, whose record is posted all the same.
         EXECUTION_FILE: ${{ steps.retry.outputs.execution_file || steps.review.outputs.execution_file }}
       run: node "$GITHUB_ACTION_PATH/scripts/ci-review.js" publish
+
+    # Closing a review thread takes write access to the repo's contents, which
+    # could also push code. So the token that posts goes without it, and this
+    # one exists only when there is a thread to close. Neither step can fail
+    # the review.
+    - name: Get a token to close threads
+      id: threads
+      if: always() && steps.publish.outputs.close_threads == 'true'
+      continue-on-error: true
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        app-id: ${{ inputs.app_id }}
+        private-key: ${{ inputs.app_private_key }}
+        permission-pull-requests: write
+        permission-contents: write
+
+    - name: Close the threads of resolved findings
+      if: always() && steps.threads.outcome == 'success'
+      continue-on-error: true
+      shell: bash
+      env:
+        APP_TOKEN: ${{ steps.threads.outputs.token }}
+        REVIEW_DIR: ${{ runner.temp }}/review
+      run: node "$GITHUB_ACTION_PATH/scripts/ci-review.js" close-threads
