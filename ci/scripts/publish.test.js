@@ -210,6 +210,7 @@ test('readAuthorData reads the PR renderer\'s hidden data, and says when it can\
     [marker('{"one_way_door":"yes"}'), /"one_way_door" is not true or false/],
     [marker('{"runtime_ran":["x"]}'), /"runtime_ran" is not text/],
     [`<!-- ${pub.PR_BODY_MARKER} !!! -->`, /the marker is malformed/],
+    [`${marker('{}')}\n<!-- ${pub.PR_BODY_MARKER} also in scope: X -->`, /more than one marker/],
   ]) {
     const got = pub.readAuthorData(body);
     assert.deepStrictEqual(got.data, {});

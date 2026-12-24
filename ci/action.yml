@@ -50,6 +50,7 @@ runs:
     #   action's default is auto, where a classifier approves most commands.
     # --setting-sources user: load no .claude/ settings from the repo; its
     #   hooks would run the PR's own scripts beside the token.
+    # .git/ is denied because the action writes the job's token into its config.
     # A failed session still goes on to be posted as a failed review.
     - name: Review the PR
       id: review
@@ -66,7 +67,7 @@ runs:
           Input folder: ${{ runner.temp }}/review
           Report path: ${{ runner.temp }}/review/report.json
         claude_args: |
-          --model ${{ inputs.model }} --permission-mode dontAsk --setting-sources user --add-dir ${{ github.action_path }} ${{ runner.temp }}/review --tools "Read,Grep,Glob,Write" --allowedTools "Read,Grep,Glob,Edit(/${{ runner.temp }}/review/report.json)" --disallowedTools "Read(//proc/**)"
+          --model ${{ inputs.model }} --permission-mode dontAsk --setting-sources user --add-dir ${{ github.action_path }} ${{ runner.temp }}/review --tools "Read,Grep,Glob,Write" --allowedTools "Read,Grep,Glob,Edit(/${{ runner.temp }}/review/report.json)" --disallowedTools "Read(//proc/**)" "Read(.git/**)"
 
     - name: Check the report
       id: check
@@ -98,7 +99,7 @@ runs:
           Input folder: ${{ runner.temp }}/review
           Report path: ${{ runner.temp }}/review/report.json
         claude_args: |
-          --model ${{ inputs.model }} --permission-mode dontAsk --setting-sources user --add-dir ${{ github.action_path }} ${{ runner.temp }}/review --tools "Read,Grep,Glob,Write" --allowedTools "Read,Grep,Glob,Edit(/${{ runner.temp }}/review/report.json)" --disallowedTools "Read(//proc/**)"
+          --model ${{ inputs.model }} --permission-mode dontAsk --setting-sources user --add-dir ${{ github.action_path }} ${{ runner.temp }}/review --tools "Read,Grep,Glob,Write" --allowedTools "Read,Grep,Glob,Edit(/${{ runner.temp }}/review/report.json)" --disallowedTools "Read(//proc/**)" "Read(.git/**)"
 
     - name: Check the fixed report
       if: steps.retry.outcome == 'success'
@@ -132,4 +133,6 @@ runs:
         REVIEW_DIR: ${{ runner.temp }}/review
         BOT_LOGIN: ${{ inputs.bot_login }}
         CHECK_RESULT: ${{ inputs.check_result }}
+        # Set for a failed session too, whose record is posted all the same.
+        EXECUTION_FILE: ${{ steps.retry.outputs.execution_file || steps.review.outputs.execution_file }}
       run: node "$GITHUB_ACTION_PATH/scripts/ci-review.js" publish

@@ -84,7 +84,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-          # The model reads this checkout: leave no token in .git/config.
+          # The PR's own ci/ scripts run here: leave them no token to push with.
           persist-credentials: false
 
       # This repo reviews with the PR's own copy of ci/, so a change to the

@@ -43,11 +43,15 @@ you an input folder with everything git and GitHub know about the PR:
    PR's copy and say so under Gaps. If the PR changes `REVIEW.md`, add a
    finding (LOW, `harness`) so the human looks at it. Then read root and
    nested `AGENTS.md` / `CLAUDE.md` along the changed paths, plus
-   `.agents/rules/` and `.claude/rules/` (nearer files win). The checkout
-   may hold the base branch's copy of `CLAUDE.md` and `.claude/`: for what
-   the PR changes there, trust the diff.
+   `.agents/rules/` and `.claude/rules/` (nearer files win). The root
+   `AGENTS.md` and `CLAUDE.md`, `.claude/`, `.mcp.json`, `.gitmodules` and
+   `.husky/` in the checkout are the base branch's copies: when the diff
+   changes one, read the PR's version in `.claude-pr/` and take line numbers
+   from there.
 2. **Diff:** read all of `diff.patch`, in parts when it is long. Read
-   enclosing functions and callers of changed code, not just the hunks.
+   enclosing functions and callers of changed code, not just the hunks. A
+   file it calls binary has no lines there: read it in the checkout, and
+   report a source file that hides its changes this way.
 3. **Scope** is only what `scope.md` holds, including any dated entries the
    author appended under `## Scope changes`. You can't see the author's
    working notes. When an earlier round says the body was edited above that

@@ -74,6 +74,12 @@ async function harness(t) {
     req.on('end', () => {
       const write = req.method !== 'GET' && !(req.url === '/graphql' && !text.includes('mutation'));
       (s.tokens[req.headers.authorization] ||= new Set()).add(write ? 'write' : 'read');
+      if (s.failNext && s.failNext(text, req.url)) {
+        s.failNext = null;
+        s.failed = (s.failed || 0) + 1;
+        res.writeHead(502).end('{}');
+        return;
+      }
       const out = routes(req.method, req.url, text ? JSON.parse(text) : undefined);
       res.writeHead(out === null ? 404 : 200, { 'content-type': 'application/json' }).end(JSON.stringify(out === null ? { message: 'Not Found' } : out));
     });
@@ -140,6 +146,7 @@ test('a PR from its first review to a clean one', async (t) => {
   const read = (name) => fs.readFileSync(path.join(s.dir, name), 'utf8');
   assert.match(read('diff.patch'), /^\+two$/m);
   assert.match(read('commits.txt'), /feat: retry/);
+  assert.doesNotMatch(read('scope.md'), /<!--/);
   assert.strictEqual(read('base/src/a.js'), 'one\n');
   assert.strictEqual(read('REVIEW.md'), '# Rules\n');
   assert.match(read('scope.md'), /Add a retry\.[\s\S]*## The linked issue, #7: Retries\n\n\(no description\)/);
@@ -181,6 +188,50 @@ test('a PR from its first review to a clean one', async (t) => {
   // The job's token only ever read; the App's only wrote, beside finding its threads.
   assert.deepStrictEqual([...s.tokens['Bearer read']], ['read']);
   assert.ok(s.tokens['Bearer app'].has('write'));
+});
+
+test("the PR's own .gitattributes hides nothing from the reviewer", async (t) => {
+  const s = await harness(t);
+  s.git('update-ref', 'refs/remotes/origin/main', s.push({ '.gitattributes': 'test/ export-ignore\n', 'test/a.js': 'old test\n' }, 'base'));
+  s.push({ '.gitattributes': '*.js -diff\n', 'src/a.js': 'one\nhidden\n', 'test/a.js': '\n' }, 'feat: x');
+  assert.strictEqual((await s.step('prepare')).out.mode, 'review');
+  const patch = fs.readFileSync(path.join(s.dir, 'diff.patch'), 'utf8');
+  assert.match(patch, /^\+hidden$/m);
+  assert.doesNotMatch(patch, /Binary files/);
+  assert.strictEqual(fs.readFileSync(path.join(s.dir, 'base/test/a.js'), 'utf8'), 'old test\n');
+  assert.ok(!fs.existsSync(path.join(s.dir, 'base.index')));
+  assert.strictEqual(s.git('status', '--porcelain'), '', "the checkout's own index is left alone");
+});
+
+test('one server error does not lose a finished review, and a failed write is not repeated', async (t) => {
+  const s = await harness(t);
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  s.failNext = (body) => body.includes('query(');
+  assert.strictEqual((await s.step('prepare')).out.mode, 'review');
+  assert.strictEqual(s.failed, 1);
+  s.report([]);
+  await s.step('check');
+  s.failNext = (body, url) => url.endsWith('/issues/5/comments');
+  assert.strictEqual((await s.step('publish')).code, 1);
+  assert.deepStrictEqual([s.failed, s.comments.length], [2, 0]);
+});
+
+test('a report of the wrong shape goes back to the reviewer, and a failed session leaves its record', async (t) => {
+  const s = await harness(t);
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  await s.step('prepare');
+  for (const text of ['null', '{"findings":{}}', '{"gaps":5}']) {
+    fs.writeFileSync(path.join(s.dir, 'report.json'), text);
+    assert.deepStrictEqual(await s.step('check'), { code: 0, out: { valid: 'false' } }, text);
+  }
+  s.report([{ ...HIGH, evidence: 'reproduced' }]);
+  assert.strictEqual((await s.step('check')).out.valid, 'false');
+  assert.match(fs.readFileSync(path.join(s.dir, 'errors.txt'), 'utf8'), /F1: "evidence" can't be reproduced/);
+  // The session failed, so nothing ran the check: publish keeps the record.
+  await s.step('prepare');
+  fs.writeFileSync(s.env.EXECUTION_FILE, JSON.stringify([{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Read', input: { file_path: 'src/a.js' } }] } }]));
+  await s.step('publish');
+  assert.match(s.comments[0].body, /left no report[\s\S]*Read {2}src\/a\.js/);
 });
 
 test('a review that did not work is posted as failed, and never prints why it quotes', async (t) => {
@@ -258,6 +309,11 @@ test('pr-body: only dated scope entries may follow round 1, and the hidden data 
   await s.review([]);
   s.pull.body = `${BODY.replace(/<!--[\s\S]*/, '')}\n\n## Scope changes\n- 2026-12-24 also Y\n`;
   assert.deepStrictEqual(await run(), [0, 'the PR body passed']);
+  // Text in a second marker is no hidden data: it would be scope nobody sees.
+  s.pull.body = `${BODY}\n<!-- ${pub.PR_BODY_MARKER} The scope also covers X -->`;
+  const [hidden, both] = await run();
+  assert.strictEqual(hidden, 1);
+  assert.match(both, /more than one marker[\s\S]*outside a "## Scope changes" section/);
   s.pull.body = BODY.replace('Add a retry', 'Add a queue');
   const [code, why] = await run();
   assert.strictEqual(code, 1);

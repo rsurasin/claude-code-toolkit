@@ -196,13 +196,16 @@ function reusedIds(rounds, findings) {
   return findings.filter((f) => f.status !== 'resolved' && last.get(f.id) === 'resolved').map((f) => f.id);
 }
 
+const DATA_RE = new RegExp(`<!-- ${PR_BODY_MARKER} ([A-Za-z0-9+/=]+) -->`);
+
 /**
  * The PR body as scope: without the hidden data, which the author's agent
  * updates after each run of the verify skill, and with the line breaks
  * GitHub's web editor changes put back.
  */
 function scopeText(body) {
-  return body.replace(/\r\n/g, '\n').replace(new RegExp(`\\n*<!-- ${PR_BODY_MARKER} [^>]*-->`, 'g'), '').trimEnd();
+  // Only the one marker readAuthorData() reads: any other is text.
+  return body.replace(/\r\n/g, '\n').replace(new RegExp(`\\n*${DATA_RE.source}`), '').trimEnd();
 }
 
 /** Round 1's scope snapshot: hashes of the PR body and the linked issue (null when none is linked). */
@@ -266,8 +269,9 @@ function scopeChanges(snapshot, raw, currentIssue) {
 function readAuthorData(body) {
   const failed = (why) => ({ data: {}, error: `the author's data in the PR body can't be read (${why}), so any one-way-door claim in it is lost` });
   if (!body.includes(`<!-- ${PR_BODY_MARKER}`)) return { data: {}, error: null };
-  const m = body.match(new RegExp(`<!-- ${PR_BODY_MARKER} ([A-Za-z0-9+/=]+) -->`));
+  const m = body.match(DATA_RE);
   if (!m) return failed('the marker is malformed');
+  if (body.split(`<!-- ${PR_BODY_MARKER}`).length > 2) return failed('there is more than one marker');
   let data;
   try {
     data = JSON.parse(Buffer.from(m[1], 'base64').toString('utf8'));
@@ -634,6 +638,7 @@ module.exports = {
   nextRound,
   applyFirstGrades,
   reusedIds,
+  scopeText,
   snapshotScope,
   scopeChanges,
   readAuthorData,

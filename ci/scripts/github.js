@@ -18,7 +18,7 @@ const UPDATE = 'mutation($id:ID!,$body:String!){updateIssueComment(input:{id:$id
 function client({ token, repo, api = 'https://api.github.com', fetch = globalThis.fetch }) {
   const [owner, name] = repo.split('/');
 
-  async function send(method, url, body) {
+  async function send(method, url, body, { read = method === 'GET' } = {}) {
     for (let attempt = 1; ; attempt++) {
       const res = await fetch(url, {
         method,
@@ -26,7 +26,7 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       if (res.ok) return res.status === 204 ? null : res.json();
-      if (method === 'GET' && res.status >= 500 && attempt === 1) continue;
+      if (read && res.status >= 500 && attempt === 1) continue;
       const err = new Error(`${method} ${new URL(url).pathname} failed: ${res.status} ${((await res.json().catch(() => ({}))).message || '').slice(0, 200)}`);
       err.status = res.status;
       throw err;
@@ -35,7 +35,7 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
   const rest = (method, path, body) => send(method, `${api}/repos/${repo}${path}`, body);
 
   async function graphql(query, variables) {
-    const { data, errors } = await send('POST', `${api}/graphql`, { query, variables });
+    const { data, errors } = await send('POST', `${api}/graphql`, { query, variables }, { read: query.startsWith('query') });
     if (errors && errors.length) throw new Error(`GraphQL failed: ${errors.map((e) => e.message).join('; ').slice(0, 300)}`);
     return data;
   }

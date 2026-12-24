@@ -17,8 +17,9 @@ const { checkProse } = require('../../skills/pr-description/scripts/check-pr-bod
 /** Everything wrong with the body. `rounds` are the trusted review rounds. */
 function bodyErrors(body, { rounds, stateErrors = [] }) {
   // The hidden data is encoded, and the review shows it decoded.
-  const { data } = pub.readAuthorData(body);
+  const { data, error } = pub.readAuthorData(body);
   const errors = checkProse([body, data.runtime_ran, data.one_way_reason].filter((t) => typeof t === 'string').join('\n'));
+  if (error) errors.push(error);
   // A scope that can't be read isn't an unchanged one.
   if (stateErrors.length) return [...errors, "the review rounds can't be read, so the body can't be compared with round 1's: see the review job"];
   const snapshot = rounds.length ? rounds[0].scope : null;
