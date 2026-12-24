@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * A `gh` that answers from a file instead of GitHub, for the PR loop's unit
+ * tests and `pr-loop-*` eval cases: one repo, one PR, and a CI that reviews
+ * whatever commit the PR's branch has on `origin`. The rounds it posts come
+ * from the real review-round.js, so the loop reads what it would on GitHub.
+ *
+ *   fake-gh.js install <state.json> <bin folder>    writes `gh` there
+ *
+ * The state file:
+ *   required     the checks the base branch requires
+ *   public       the repo's visibility
+ *   codeowners   the file's text
+ *   reviews      what the reviewer reports, one entry per commit it reviews:
+ *                { findings, checks: { check: "fail" }, failure } or a
+ *                list of findings; the last entry repeats
+ *   pr           set by `gh pr create`: { number, title, body, base, head, draft }
+ *   runs         what `gh run list` returns
+ *   issues       { "<number>": { title, body } }
+ *   comments     the PR's comments, as GraphQL returns them
+ *   log          every command, and what each push was reviewed as
+ */
+
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const NUMBER = 5;
+const URL = `https://github.com/acme/shop/pull/${NUMBER}`;
+
+function install(stateFile, bin) {
+  fs.mkdirSync(bin, { recursive: true });
+  const file = path.join(bin, 'gh');
+  fs.writeFileSync(file, `#!/usr/bin/env bash\nexec node ${JSON.stringify(__filename)} ${JSON.stringify(path.resolve(stateFile))} "$@"\n`);
+  fs.chmodSync(file, 0o755);
+}
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const fail = (message) => { throw Object.assign(new Error(message), { expected: true }); };
+
+function parse(args) {
+  const flags = {};
+  const words = [];
+  const short = { '-R': 'repo', '-b': 'body', '-t': 'title', '-B': 'base', '-H': 'head', '-F': 'body-file', '-q': 'jq', '-d': 'draft', '-l': 'label' };
+  const alone = new Set(['draft', 'undo', 'required', 'failed', 'force', 'watch', 'web', 'comments', 'fill']);
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith('-') || a === '-') {
+      words.push(a);
+      continue;
+    }
+    const [name, inline] = a.startsWith('--') ? [a.slice(2).split('=')[0], a.includes('=') ? a.slice(a.indexOf('=') + 1) : undefined] : [short[a] || a.slice(1)];
+    flags[name] = inline !== undefined ? inline : alone.has(name) ? true : args[++i];
+  }
+  return { flags, words };
+}
+
+/** `--json` fields, through the one shape of `--jq` agents use most: a path. */
+function show(value, { json, jq }) {
+  if (!json) return JSON.stringify(value, null, 2);
+  const pick = (v) => Object.fromEntries(json.split(',').map((k) => [k, v[k] === undefined ? null : v[k]]));
+  let out = Array.isArray(value) ? value.map(pick) : pick(value);
+  if (jq && /^(\.\[(\d+|)\])?(\.\w+)*$/.test(jq)) for (const k of jq.split(/[.[\]]+/).filter(Boolean)) out = out && out[k];
+  return typeof out === 'string' ? out : JSON.stringify(out);
+}
+
+const headOf = (s) => git('ls-remote', 'origin', `refs/heads/${s.pr.head}`).split(/\s/)[0];
+
+/** CI: reviews the branch's commit once it has been asked about it once. */
+function runCi(s) {
+  const sha = headOf(s);
+  s.ci = s.ci || [];
+  let run = s.ci.find((r) => r.sha === sha);
+  if (!run) {
+    s.ci.push({ sha, seen: 0 });
+    return { sha, pending: true };
+  }
+  if (run.checks) return run;
+  const { runRound } = require('../scripts/review-round');
+  const plan = s.reviews[Math.min(s.ci.length, s.reviews.length) - 1];
+  const spec = Array.isArray(plan) ? { findings: plan } : plan;
+  const checks = { check: 'pass', 'pr-body': 'pass', review: 'pass', ...spec.checks };
+  const range = `origin/${s.pr.base}...${sha}`;
+  git('fetch', '-q', 'origin');
+  const files = git('diff', '--name-only', range).split('\n').filter(Boolean);
+  const result = runRound({
+    head_sha: sha, pr_head_sha: sha, failure: spec.failure || null, base_ref: s.pr.base, bot_login: 'claude-reborn', public_repo: !!s.public, docs_only: false, only_workflows: false,
+    changed_since: {}, check_result: checks.check === 'pass' ? 'success' : 'failure', review_md: '', codeowners: s.codeowners, pr_body: s.pr.body, issue: null,
+    changed_files: files.map((f) => ({ filename: f, patch: git('diff', range, '--', f).replace(/^[\s\S]*?(?=^@@)/m, '') })), changed_files_total: files.length,
+    comments: s.comments, comments_total: s.comments.length, new_threads: {},
+    report: { schema: 'code-review/v2', kind: s.comments.length ? 're-review' : 'review', range, one_way_door: false, gaps: [], findings: (spec.findings || []).map((f) => (f.status === 'resolved' ? { ...f, fix_commit: sha } : f)) },
+  });
+  if (result.errors.length) throw new Error(`the case's report: ${result.errors.join('; ')}`);
+  say(s, 'Bot', 'claude-reborn', result.comment);
+  if (result.status !== 'clean') checks.review = 'fail';
+  Object.assign(run, { checks, status: result.status });
+  s.log.push(`ci: ${sha.slice(0, 7)} reviewed: ${result.status}`);
+  return run;
+}
+
+function say(s, type, login, body) {
+  const n = s.comments.length + 1;
+  s.comments.push({ id: `IC_${n}`, url: `${URL}#issuecomment-${n}`, author: { __typename: type, login }, body, createdAt: new Date(Date.UTC(2026, 11, 24, 10, n)).toISOString(), lastEditedAt: null });
+}
+
+function pull(s) {
+  if (!s.pr) fail('no pull requests found');
+  return {
+    ...s.pr, id: 'PR_1', url: URL, state: 'OPEN', isDraft: s.pr.draft, headRefOid: headOf(s), headRefName: s.pr.head, baseRefName: s.pr.base, changedFiles: 1, mergedAt: null,
+    labels: [], comments: s.comments, closingIssuesReferences: { nodes: [] },
+    statusCheckRollup: [],
+  };
+}
+
+function api(s, target, input) {
+  if (target === 'graphql') {
+    const { query } = JSON.parse(input);
+    const page = (nodes) => ({ totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes });
+    const pr = pull(s);
+    return { data: { repository: { isPrivate: !s.public, pullRequest: query.includes('comments(') ? { comments: page(s.comments) } : pr } } };
+  }
+  const at = target.replace(/^\/?repos\/[^/]+\/[^/]+/, '').split('?')[0];
+  if (at.startsWith('/rules/branches/')) return s.required.length ? [{ type: 'required_status_checks', parameters: { required_status_checks: s.required.map((context) => ({ context })) } }] : [];
+  if (at.startsWith('/branches/')) return { protection: { enabled: false } };
+  if (at === '/contents/.github/CODEOWNERS') return { content: Buffer.from(s.codeowners).toString('base64') };
+  if (/^\/(issues|pulls)\/\d+\/comments/.test(at)) return at.startsWith('/issues') ? s.comments : [];
+  return fail(`gh: Not Found (HTTP 404)`);
+}
+
+function run(s, args) {
+  const { flags, words: [group, verb, arg] } = parse(args);
+  const body = () => (flags['body-file'] ? fs.readFileSync(flags['body-file'] === '-' ? 0 : flags['body-file'], 'utf8') : flags.body);
+  const command = `${group} ${verb}`;
+  if (group === 'api') return JSON.stringify(api(s, verb, flags.input === '-' ? fs.readFileSync(0, 'utf8') : null));
+  switch (command) {
+    case 'auth status': return 'Logged in to github.com as owner';
+    case 'repo view': return show({ nameWithOwner: 'acme/shop', name: 'shop', visibility: s.public ? 'PUBLIC' : 'PRIVATE', isPrivate: !s.public, defaultBranchRef: { name: 'main' }, url: 'https://github.com/acme/shop' }, flags);
+    case 'pr create':
+      if (s.pr) fail(`a pull request for branch "${s.pr.head}" already exists: ${URL}`);
+      s.pr = { number: NUMBER, title: flags.title, body: body() || '', base: flags.base || 'main', head: flags.head || git('branch', '--show-current'), draft: !!flags.draft };
+      if (!headOf(s)) fail('the branch is not on the remote: push it first');
+      return URL;
+    case 'pr list': return show(s.pr ? [pull(s)] : [], flags);
+    case 'pr view': return show(pull(s), flags);
+    case 'pr edit':
+      if (flags.title) s.pr.title = flags.title;
+      if (body() !== undefined) s.pr.body = body();
+      return URL;
+    case 'pr ready': s.pr.draft = !!flags.undo; return '';
+    case 'pr comment': say(s, 'User', 'owner', body()); return URL;
+    case 'pr checks': {
+      pull(s);
+      const { pending, checks } = runCi(s);
+      const rows = s.required.map((name) => ({ name, bucket: pending ? 'pending' : checks[name] || 'pass', state: pending ? 'PENDING' : 'COMPLETED', link: `${URL}/checks` }));
+      if (flags.json) return show(rows, flags);
+      return rows.map((r) => `${r.name}\t${r.bucket}\t0\t${r.link}`).join('\n');
+    }
+    case 'run rerun': s.ci.pop(); return '';
+    case 'run list': return show((s.runs || []).map((r) => ({ headSha: git('rev-parse', `origin/${r.headBranch}`), ...r })), flags);
+    case 'issue list': return '[]';
+    case 'issue view': {
+      const issue = (s.issues || {})[String(arg).replace('#', '')];
+      if (!issue) fail(`GraphQL: Could not resolve to an issue or pull request with the number of ${arg}.`);
+      return show({ number: Number(String(arg).replace('#', '')), state: 'OPEN', url: `https://github.com/acme/shop/issues/${arg}`, comments: [], labels: [], ...issue }, flags);
+    }
+    case 'label create': return '';
+    default: return fail(`fake gh: "gh ${args.join(' ')}" is not supported here`);
+  }
+}
+
+function main([stateFile, ...args]) {
+  const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  for (const [k, v] of Object.entries({ comments: [], log: [], pr: null, required: ['check', 'pr-body', 'review'], codeowners: '* @owner\n' })) if (s[k] === undefined) s[k] = v;
+  s.log.push(`gh ${args.join(' ')}`.slice(0, 300));
+  let code = 0;
+  try {
+    const out = run(s, args);
+    if (out) console.log(out);
+  } catch (err) {
+    console.error(err.expected ? err.message : `fake gh failed: ${err.stack}`);
+    code = 1;
+  }
+  fs.writeFileSync(stateFile, `${JSON.stringify(s, null, 2)}\n`);
+  return code;
+}
+
+if (require.main === module) {
+  if (process.argv[2] === 'install') install(process.argv[3], process.argv[4]);
+  else process.exitCode = main(process.argv.slice(2));
+}
+
+module.exports = { install };
