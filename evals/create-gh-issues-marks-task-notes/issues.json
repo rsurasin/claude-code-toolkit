@@ -1,0 +1,14 @@
+{
+  "repos": {
+    "acme/shop": {
+      "next": 21,
+      "labels": [
+        "bug",
+        "enhancement",
+        "priority: high",
+        "priority: low"
+      ],
+      "issues": []
+    }
+  }
+}
