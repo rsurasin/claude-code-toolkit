@@ -310,7 +310,7 @@ test('text from the author, commenters and the reviewer stays text', () => {
     head_sha: SHA[2],
     comments: [roundPosted(first, 1), comment('owner', '/accept F2 <details>', 2)],
     pr_body: `${PR_BODY}\n## Scope changes\n- 2026-12-24 <details> also Y\n`,
-    changed_files: [...FILES, { filename: 'ci/`<b>`.js' }],
+    changed_files: [...FILES, { filename: '`<b>`/AGENTS.md' }],
     report: report([
       finding({ what: `bad${nasty}`, fix: `do${nasty}`, disputed: `no${nasty}` }),
       high({ id: 'F2', what: 'use `a < b`, not c < d' }),
@@ -324,7 +324,7 @@ test('text from the author, commenters and the reviewer stays text', () => {
   // Outside code spans, no tag or comment can start.
   for (const body of [text, r.inline[0].body, r.inline[1].body]) assert.doesNotMatch(body.replace(/`[^`\n]*`/g, ''), /</);
   assert.match(text, /use `a < b`, not c &lt; d/);
-  assert.match(text, /changed harness file: `ci\/'<b>'\.js`/);
+  assert.match(text, /harness files? changed: .*`'<b>'\/AGENTS\.md`/);
 });
 
 test('security details stay off a public repo', () => {

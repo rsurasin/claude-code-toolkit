@@ -317,9 +317,7 @@ test('needsHumanReview lists findings, doors, gaps, harness files, scope changes
     'issue #7 was edited after round 1; the review keeps round 1\'s scope',
     '1 security finding with details withheld: run a security review locally',
     'agent fix rounds so far: 2',
-    'changed harness file: `AGENTS.md`',
-    'changed harness file: `pkg/CLAUDE.md`',
-    'changed harness file: `.github/workflows/ci.yml`',
+    '3 harness files changed: `AGENTS.md`, `pkg/CLAUDE.md`, `.github/workflows/ci.yml`',
     'scope change 2026-12-20: also Y',
     'ignored /accept from @teammate: not a code owner',
   ]);
@@ -339,13 +337,17 @@ test('needsHumanReview: a flood of ignored commands is one line per author and r
   assert.strictEqual(items[0], 'MEDIUM F1 unresolved');
 });
 
-test('needsHumanReview: each harness file is named, REVIEW.md, AGENTS.md and workflows first', () => {
+test('needsHumanReview: harness files are one line, rules and workflows by name, the rest counted by folder', () => {
   const claude = Array.from({ length: 30 }, (_, i) => `.claude/skills/s${String(i).padStart(2, '0')}/SKILL.md`);
-  const items = pub.needsHumanReview(needsInput({ changedPaths: [...claude, '.github/workflows/ci.yml', 'AGENTS.md', 'REVIEW.md', 'src/a.js'] }));
-  const harness = items.filter((i) => i.startsWith('changed harness file: '));
-  assert.strictEqual(harness.length, 33);
-  assert.deepStrictEqual(harness.slice(0, 3), ['changed harness file: `REVIEW.md`', 'changed harness file: `AGENTS.md`', 'changed harness file: `.github/workflows/ci.yml`']);
-  assert.ok(!items.some((i) => i.includes('src/a.js')));
+  const line = (changedPaths) => pub.needsHumanReview(needsInput({ changedPaths }));
+  assert.deepStrictEqual(line([...claude, '.github/CODEOWNERS', 'ci/a.js', '.github/workflows/ci.yml', 'AGENTS.md', 'REVIEW.md', 'src/a.js']), [
+    '35 harness files changed: `REVIEW.md`, `AGENTS.md`, `.github/workflows/ci.yml`, `.github/` (1 more), `ci/` (1), `.claude/` (30)',
+  ]);
+  assert.deepStrictEqual(line(['ci/a.js']), ['1 harness file changed: `ci/` (1)']);
+  assert.deepStrictEqual(line(['src/a.js']), []);
+  // A repo with many nested ones can't make the line too long to keep.
+  const [many] = line(Array.from({ length: 50 }, (_, i) => `p${i}/AGENTS.md`));
+  assert.match(many, /^50 harness files changed: `p0\/AGENTS\.md`, .*`p9\/AGENTS\.md`, 40 more like these$/);
 });
 
 test('renderSummary: scope entries can\'t push the scope flags out of a shortened summary', () => {
@@ -357,7 +359,7 @@ test('renderSummary: scope entries can\'t push the scope flags out of a shortene
   const r = pub.renderSummary(summaryInput({ needs }));
   assert.notStrictEqual(r.mode, 'full');
   assert.match(r.text, /- issue #7 was edited after round 1/);
-  assert.match(r.text, /- changed harness file: `REVIEW\.md`/);
+  assert.match(r.text, /- 1 harness file changed: `REVIEW\.md`/);
   assert.match(r.text, /- and \d+ more, cut for length/);
 });
 
@@ -365,7 +367,7 @@ test('renderSummary: a one-way door over many paths, or with long reasons, keeps
   const changedPaths = Array.from({ length: 1000 }, (_, i) => `supabase/migrations/${String(i).padStart(4, '0')}_change.sql`);
   const oneWay = risk.oneWayDoor({
     changedPaths,
-    reviewMd: '## One-way-door paths\n- `supabase/migrations/`\n',
+    reviewMd: `## One-way-door paths\n${changedPaths.map((p) => `- \`${p}\`\n`).join('')}`,
     reviewer: { one_way_door: true, one_way_reason: 'r'.repeat(5000) },
     author: { one_way_door: true, one_way_reason: 'a'.repeat(5000) },
   });
@@ -373,7 +375,7 @@ test('renderSummary: a one-way door over many paths, or with long reasons, keeps
   const section = r.text.slice(r.text.indexOf('### One-way door'), r.text.indexOf('### Needs human review'));
   assert.match(section, /^- reviewer: r+…$/m);
   assert.match(section, /^- author: a+…$/m);
-  assert.match(section, /^- paths: `supabase\/migrations\/0000_change\.sql` matches `supabase\/migrations\/`$/m);
+  assert.match(section, /^- paths: `supabase\/migrations\/0000_change\.sql` matches `supabase\/migrations\/0000_change\.sql`$/m);
   assert.match(section, /^- and 9\d\d more, cut for length$/m);
   assert.ok(section.length < 2100, `the one-way-door section is ${section.length} characters`);
   assert.match(r.text, /### Unresolved findings\n- \*\*\[HIGH\]\*\* F1 .*\n  - \*\*Impact:/);

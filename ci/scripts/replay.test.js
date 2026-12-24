@@ -35,7 +35,7 @@ test('PR #71 replayed: two rounds, the maintainer\'s agreement, and a clean chec
     'F3 skills/dev-tasks/SKILL.md:105-106',
   ]);
   const r1 = run({ report: reports.round1, new_threads: { F1: 'T1', F2: 'T2', F3: 'T3' } });
-  assert.match(r1.comment, /- changed harness file: `AGENTS\.md`/);
+  assert.match(r1.comment, /- \d+ harness files? changed: `AGENTS\.md`/);
   assert.match(r1.comment, /evidence: traced · reversible/);
   post('Bot', 'claude-reborn', r1.comment, 1);
 

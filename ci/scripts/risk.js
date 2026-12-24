@@ -254,7 +254,13 @@ function oneWayDoor({ changedPaths, reviewMd, reviewer, author, headSha = '', tw
   claim('reviewer', reviewer);
   claim('author', author);
   const hits = matchOneWayPaths(changedPaths, parseOneWayPaths(reviewMd));
-  if (hits.length) sources.push({ source: 'paths', detail: hits.map((h) => `${codeSpan(h.path)} matches ${codeSpan(h.pattern)}`) });
+  if (hits.length) {
+    const patterns = [...new Set(hits.map((h) => h.pattern))];
+    sources.push({ source: 'paths', detail: patterns.map((pattern) => {
+      const of = hits.filter((h) => h.pattern === pattern);
+      return of.length === 1 ? `${codeSpan(of[0].path)} matches ${codeSpan(pattern)}` : `${of.length} files match ${codeSpan(pattern)}`;
+    }) });
+  }
   const flagged = sources.length > 0;
   const hash = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const said = {

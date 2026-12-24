@@ -27,15 +27,17 @@ const SCOPE_TEXT_LIMIT = 500;
  * How the summary's sections share the comment when they don't all fit. A
  * section that needs less than its share leaves the rest to the others. The
  * one-way-door list also has a ceiling, whether or not all of it would fit:
- * the first paths and a count say enough.
+ * the first lines and a count say enough.
  */
 const SECTION_SHARES = { door: 0.03, needs: 0.2, gaps: 0.07, unresolved: 0.4, low: 0.15, existing: 0.1, resolved: 0.05 };
 const SECTION_MAX = { door: 2000 };
 const SECTION_ORDER = ['door', 'needs', 'unresolved', 'low', 'existing', 'resolved', 'gaps'];
 const STATUSES = ['clean', 'blocked', 'review-failed', 'guard-failed'];
 const HARNESS_RE = /^(?:AGENTS\.md|CLAUDE\.md|REVIEW\.md|\.agents\/|\.claude\/|\.github\/|ci\/)|(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
-// Harness files in the order they are named, so the cut never drops these first.
-const HARNESS_ORDER = [/^REVIEW\.md$/, /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/, /^\.github\//, /^ci\//, /^\.agents\//, /^\.claude\//];
+// The harness files always named, in this order; the rest are counted by folder.
+const HARNESS_NAMED = [/^REVIEW\.md$/, /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/, /^\.github\/workflows\//];
+const HARNESS_FOLDERS = ['.github/', 'ci/', '.agents/', '.claude/'];
+const HARNESS_NAMES_MAX = 10;
 const SCOPE_HEADING_RE = /^##\s+Scope changes\s*$/im;
 const SCOPE_ENTRY_RE = /^(?:[-*]\s+|#{3,6}\s+)(\d{4}-\d{2}-\d{2})\b[:\s—–-]*(.*)$/;
 
@@ -414,12 +416,23 @@ function statusOf({ findings, accepted = [] }) {
   return blocking ? 'blocked' : 'clean';
 }
 
+/** The changed harness files as one line: the ones that set rules by name, the rest as a count per folder. */
+function harnessLine(paths) {
+  const named = HARNESS_NAMED.flatMap((re) => paths.filter((p) => re.test(p)));
+  const shown = named.slice(0, HARNESS_NAMES_MAX).map((p) => codeSpan(p));
+  if (named.length > shown.length) shown.push(`${named.length - shown.length} more like these`);
+  const folders = HARNESS_FOLDERS.map((dir) => {
+    const rest = paths.filter((p) => p.startsWith(dir) && !named.includes(p)).length;
+    return rest ? `${codeSpan(dir)} (${rest}${named.some((p) => p.startsWith(dir)) ? ' more' : ''})` : '';
+  }).filter(Boolean);
+  return `${paths.length} harness file${paths.length === 1 ? '' : 's'} changed: ${[...shown, ...folders].join(', ')}`;
+}
+
 /**
  * What the human must look at before merging, most important first, so a
  * summary that runs out of room cuts from the end: findings, the one-way
- * door, gaps, scope flags, withheld security, fix rounds, then each changed
- * harness file (REVIEW.md, AGENTS.md and workflows first), the author's
- * scope entries, and ignored commands, one line per author and reason with a
+ * door, gaps, scope flags, withheld security, fix rounds, then the changed
+ * harness files on one line, the author's scope entries, and ignored commands, one line per author and reason with a
  * count. `scope` is null on round 1.
  */
 function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scope, ignored, fixRounds, publicRepo }) {
@@ -437,12 +450,8 @@ function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scop
   const withheld = findings.filter((f) => f.status !== 'resolved' && isWithheld(f, { publicRepo })).length;
   if (withheld) items.push(`${withheld} security finding${withheld === 1 ? '' : 's'} with details withheld: run a security review locally`);
   if (fixRounds > 0) items.push(`agent fix rounds so far: ${fixRounds}`);
-  const rank = (p) => {
-    const i = HARNESS_ORDER.findIndex((re) => re.test(p));
-    return i === -1 ? HARNESS_ORDER.length : i;
-  };
-  const harness = changedPaths.filter((p) => HARNESS_RE.test(p)).map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
-  for (const p of harness) items.push(`changed harness file: ${codeSpan(p)}`);
+  const harness = changedPaths.filter((p) => HARNESS_RE.test(p));
+  if (harness.length) items.push(harnessLine(harness));
   if (scope) for (const e of scope.entries) items.push(`scope change ${e.date}: ${e.text}`);
   const groups = new Map();
   for (const i of ignored) {
