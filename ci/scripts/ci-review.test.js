@@ -10,7 +10,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { main } = require('./ci-review');
+const { main, RESTORED } = require('./ci-review');
 const prBody = require('./pr-body');
 const pub = require('./publish');
 
@@ -234,6 +234,12 @@ test("the PR's own .gitattributes hides nothing from the reviewer", async (t) =>
   assert.strictEqual(fs.readFileSync(path.join(s.dir, 'head/AGENTS.md'), 'utf8'), 'new\n');
   assert.ok(!fs.existsSync(path.join(s.dir, 'base.index')));
   assert.strictEqual(s.git('ls-files', '-s', 'lib').slice(0, 9), '160000 bb', "the checkout's own index is left alone");
+});
+
+test('the reviewer is told every file the checkout holds the base copy of', () => {
+  const text = fs.readFileSync(path.join(__dirname, '../reviewer.md'), 'utf8');
+  const [list] = text.match(/The root\n[\s\S]*?are the base branch's copies/);
+  assert.deepStrictEqual([...list.matchAll(/`([^`]+)`/g)].map((m) => m[1]).sort(), [...RESTORED].sort());
 });
 
 test('one server error does not lose a finished review, and a failed write is not repeated', async (t) => {

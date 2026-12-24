@@ -46,10 +46,10 @@ you an input folder with everything git and GitHub know about the PR:
    finding (LOW, `harness`) so the human looks at it. Then read root and
    nested `AGENTS.md` / `CLAUDE.md` along the changed paths, plus
    `.agents/rules/` and `.claude/rules/` (nearer files win). The root
-   `AGENTS.md` and `CLAUDE.md`, `.claude/`, `.mcp.json`, `.gitmodules` and
-   `.husky/` in the checkout are the base branch's copies: when the diff
-   changes one, read the PR's version in `head/` and take line numbers
-   from there.
+   `AGENTS.md`, `CLAUDE.md` and `CLAUDE.local.md`, `.claude/`, `.husky/`,
+   `.mcp.json`, `.claude.json`, `.gitmodules` and `.ripgreprc` in the
+   checkout are the base branch's copies: when the diff changes one, read
+   the PR's version in `head/` and take line numbers from there.
 2. **Diff:** read all of `diff.patch`, in parts when it is long. Read
    enclosing functions and callers of changed code, not just the hunks. A
    file it calls binary has no lines there: read it in the checkout, and

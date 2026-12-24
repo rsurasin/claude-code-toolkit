@@ -54,7 +54,9 @@ const noAttributes = () => [`--attr-source=${git('hash-object', '-t', 'tree', '/
 const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none'];
 // What claude-code-action puts back from the base branch before each session
 // (SENSITIVE_PATHS in its restore-config.ts, at the SHA ci/action.yml pins).
-const RESTORED = /^(?:\.claude|\.husky)(?:\/|$)|^(?:\.mcp\.json|\.claude\.json|\.gitmodules|\.ripgreprc|CLAUDE\.md|CLAUDE\.local\.md|AGENTS\.md)$/;
+// ci/reviewer.md names the same ones, where a trailing / is a folder.
+const RESTORED = ['.claude/', '.husky/', '.mcp.json', '.claude.json', '.gitmodules', '.ripgreprc', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md'];
+const isRestored = (file) => RESTORED.some((r) => file === r.replace(/\/$/, '') || (r.endsWith('/') && file.startsWith(r)));
 const names = (out) => out.split('\0').filter(Boolean);
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
@@ -172,7 +174,7 @@ function writeReviewerFiles(dir, ctx, { rounds, input }) {
   execFileSync('git', [...plain, 'checkout-index', '--all', `--prefix=${tree}/`], { env });
   fs.rmSync(env.GIT_INDEX_FILE);
   // The checkout will hold the base's copy of these, so the PR's go here.
-  for (const file of names(git(...DIFF, '--name-only', '--no-renames', '--diff-filter=d', '-z', `${base}...${ctx.headSha}`)).filter((f) => RESTORED.test(f))) {
+  for (const file of names(git(...DIFF, '--name-only', '--no-renames', '--diff-filter=d', '-z', `${base}...${ctx.headSha}`)).filter(isRestored)) {
     const text = gitOr(null, 'show', `${ctx.headSha}:${file}`);
     if (text === null) continue;
     fs.mkdirSync(path.join(dir, 'head', path.dirname(file)), { recursive: true });
@@ -394,4 +396,4 @@ async function main([command], env = process.env) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { COMMANDS, main, writeReviewerFiles };
+module.exports = { COMMANDS, RESTORED, main, writeReviewerFiles };
