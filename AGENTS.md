@@ -45,40 +45,45 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
-- `ci/` — the shared CI review, not wired up yet: this repo's review job
-  (`claude-review.yml`, below) uses its own prompt and runs only
-  `transcript.js`. It holds `reviewer.md` (the review prompt for repos that
-  use this toolkit; it writes the `code-review/v2` report) and
-  zero-dependency `scripts/*.js` with `node:test` suites:
-  `review-round.js` (the one entry point: checks everything the workflow
-  fetched, returns everything it posts), `untrusted.js` (whose PR comment
-  counts, and the cleaner for text the author, commenters or the reviewer
-  wrote), `risk.js` (the risk rubric, the one-way-door call and code-owner
-  overrides), `publish.js` (the per-round summary comment and its hidden
-  state, trusted rounds, first grades, the append-only scope log, inline
-  comments, threads to resolve, withheld security details, the status)
-  and `transcript.js` (the session record: every tool call the review made,
-  from its transcript, posted beside each round).
+- `ci/` — the shared CI review, run on every PR here and in the repos that
+  use this toolkit (`templates/ci.yml` is their starter workflow; they pin
+  a commit SHA). `action.yml` runs one round: `ci-review.js prepare` writes
+  what the reviewer reads as files, the model follows `reviewer.md` with no
+  shell and writes a `code-review/v2` report, `check` sends a bad report
+  back once, and `publish` grades and posts it. `close-threads` closes the
+  threads of resolved findings. The App's two tokens exist only after the
+  model is done: the one that posts can't write the repo's contents, and the
+  one that can, which GitHub requires, only closes threads. `pr-body/` is the
+  PR body check. Zero-dependency `scripts/*.js` with `node:test` suites:
+  - `review-round.js` grades a round: all of GitHub's data in, everything to
+    post out. It uses `risk.js` (the rubric, one-way doors, and the code
+    owners' `/accept`, `/two-way` and `/verified` comments), `publish.js`
+    (the round comment and its hidden state, the scope log, threads),
+    `untrusted.js` (cleans outside text) and `overview.js` (the one comment
+    that follows the PR across rounds)
+  - `github.js` (the API client), `transcript.js` (the session record: every
+    tool call the review made), `pr-body.js`, and `pr-data.js` (records what
+    the verify skill ran in the PR body)
+  - `replay/`: a real PR's saved data, run by `replay.test.js`, and
+    `build-pr.js`, which builds the `ci-reviewer-*` eval cases' PRs
+- `.claude/skills/verify/` — how to prove a change to this repo works, by
+  what it touches. Run it before opening or updating a PR here.
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
   sync, `"source": "./"`), component frontmatter, eval frontmatter +
   `evals/README.md` parity, `README.md` roster/tree parity, and verbatim
   Severity Scale parity across `skills/pr-description/SKILL.md`,
   `agents/code-reviewer.md` and `ci/reviewer.md`. Also update `docs/agentic-loop.html` when
   changing workflow, risk rubric, fix-loop bounds, or hard stops.
-- `.github/workflows/ci.yml` — runs `check-repo.js` and all unit tests on
-  pushes and PRs to `main`.
-- `.github/workflows/claude-review.yml` — an advisory Claude review of each
-  PR from a branch in this repo (`anthropics/claude-code-action`). It
-  follows `REVIEW.md` read from the base branch and keeps one comment, as
-  the Claude-Reborn App, with a Round section appended on each push (fixed
-  findings struck through), plus inline comments on the changed lines.
-  The session is refused any tool not on its allowed list (read-only
-  `git` and `gh pr` commands, file reads, its comment file). After each
-  round the workflow appends a session record of what the review ran,
-  from its transcript, so a claim it makes can be checked. On
-  a fork's PR or a draft the job fails rather than skips, since GitHub
-  counts a skipped required check as passed. It is not a required check
-  yet.
+- `.github/workflows/ci.yml` — three jobs, matched by name in `main`'s
+  ruleset, so never rename one: `check` (`check-repo.js` and all unit
+  tests), `pr-body`, and `review`, which runs the PR's own copy of `ci/` and
+  follows `REVIEW.md` from the base branch. `review` needs `check` and
+  runs even when it fails. On a fork's PR or a draft it fails rather than
+  skips, since GitHub counts a skipped required check as passed. After an
+  `/accept`, `/two-way` or `/verified` comment, re-run the job: it grades
+  the last round again without calling the model. Triggers stay on
+  `pull_request`: `pull_request_target`, `issue_comment` and `workflow_run`
+  would give a fork's PR the secrets.
 
 When renaming or changing a component, grep its name across `skills/`,
 `agents/`, `README.md`, `docs/` and `evals/`: `check-repo.js` doesn't check prose.
@@ -183,7 +188,10 @@ Evidence, Checks, Risk, Needs human review, and Unresolved findings. Fill
 each section from what actually ran, and pass the body to
 `gh pr create --body-file`. Exception for now: `render-pr-body.js` still renders
 an older set of sections, so a PR opened through `pr-description` keeps that
-layout; add its decisions and evidence to the prose. Security details depend
+layout; add its decisions and evidence to the prose. Once CI's review has
+posted its first round, never replace an open PR's body, whatever a skill
+says: the `pr-body` job fails on any edit but dated entries under
+`## Scope changes` and `ci/scripts/pr-data.js`'s hidden data. Security details depend
 on the repo's visibility: withheld on a public repo; on a private one, given
 in full except for existing findings, which are withheld everywhere.
 

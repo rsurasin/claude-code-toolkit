@@ -18,6 +18,7 @@
  *   raise the level; runtime verification N/A never does either.
  */
 
+const crypto = require('node:crypto');
 const { normalizeLogin, loginOf, distrust, cleanText, codeSpan } = require('./untrusted');
 
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
@@ -108,15 +109,17 @@ function matchOneWayPaths(changedPaths, patterns) {
 }
 
 /**
- * `/accept <id> <reason>` and `/two-way <reason>` lines in PR comments.
+ * `/accept <id> <reason>`, `/two-way <reason>` and `/verified <what ran>`
+ * lines in PR comments.
  * Only a code owner's command in a comment nobody edited counts (the
  * comment rule in untrusted.js), and a command without a reason doesn't;
  * everything ignored is returned with why, so the summary can list it.
- * Comments come oldest first. The latest `/two-way` wins.
+ * Comments come oldest first. The latest of each command wins.
  */
 function parseOverrides(comments, owners) {
   const accepts = new Map();
   let twoWay = null;
+  let verified = null;
   const ignored = [];
   for (const c of comments) {
     const login = loginOf(c) || 'an unknown author';
@@ -125,10 +128,10 @@ function parseOverrides(comments, owners) {
     for (const line of String(c.body || '').split(/\r?\n/)) {
       const text = line.trim();
       const accept = text.match(/^\/accept(?:\s+(\S+))?(?:\s+(.*))?$/i);
-      const two = text.match(/^\/two-way(?:\s+(.*))?$/i);
-      if (!accept && !two) continue;
-      const command = accept ? '/accept' : '/two-way';
-      const reason = cleanText(accept ? accept[2] : two[1], REASON_LIMIT);
+      const other = text.match(/^\/(two-way|verified)(?:\s+(.*))?$/i);
+      if (!accept && !other) continue;
+      const command = accept ? '/accept' : `/${other[1].toLowerCase()}`;
+      const reason = cleanText(accept ? accept[2] : other[2], REASON_LIMIT);
       if (untrusted) {
         const why = untrusted === 'edited' ? 'the comment was edited after it was posted; post the command in a new comment' : 'not a code owner';
         ignored.push({ author: login, command, why });
@@ -145,28 +148,100 @@ function parseOverrides(comments, owners) {
           continue;
         }
         accepts.set(id, { id, author: login, reason, at });
+      } else if (!reason) {
+        ignored.push({ author: login, command, why: command === '/verified' ? 'needs what ran' : 'needs a reason' });
+      } else if (command === '/verified') {
+        verified = { author: login, ran: reason, at };
       } else {
-        if (!reason) {
-          ignored.push({ author: login, command, why: 'needs a reason' });
-          continue;
-        }
         twoWay = { author: login, reason, at };
       }
     }
   }
-  return { accepts, twoWay, ignored };
+  return { accepts, twoWay, verified, ignored };
+}
+
+/** When each command that counts was posted. */
+function commandTimes({ accepts, twoWay, verified }) {
+  return [...accepts.values(), twoWay, verified].filter(Boolean).map((c) => c.at);
+}
+
+/** The last round posted before a comment, or null. */
+function roundBefore(rounds, at) {
+  return rounds.filter((r) => r.created_at < at).pop() || null;
+}
+
+/**
+ * Only the overrides that still fit what their author had seen. An
+ * `/accept` answers a finding the round before it listed as open, at the
+ * grade it had there; a `/two-way` answers the one-way-door sources that
+ * round listed. What a later round raised or added needs a new comment.
+ * `findings` are this round's, after first grades; `doorKeys` this round's
+ * oneWayDoor().keys. Returns `{ accepts, twoWay, ignored }`.
+ */
+function bindOverrides({ accepts, twoWay }, rounds, { findings, doorKeys }) {
+  const ignored = [];
+  const kept = new Map();
+  for (const [id, a] of accepts) {
+    const drop = (why) => ignored.push({ author: a.author, command: `/accept ${id}`, why });
+    const round = roundBefore(rounds, a.at);
+    const seen = round && round.findings.find((f) => f.id === id && f.status !== 'resolved');
+    const now = findings.find((f) => f.id === id);
+    if (!seen) drop(`no review round had listed ${id} as open when this was posted`);
+    else if (now && RANK[now.severity] > RANK[seen.severity]) drop(`${id} was ${seen.severity} when this was posted and is ${now.severity} now; accept it again if that's still right`);
+    else if (now && now.perf_regression && !seen.perf_regression) drop(`${id} was marked a serious performance regression after this was posted; accept it again if that's still right`);
+    else kept.set(id, a);
+  }
+  let door = twoWay;
+  if (twoWay) {
+    const round = roundBefore(rounds, twoWay.at);
+    const seen = new Set((round && round.door) || []);
+    const added = doorKeys.filter((k) => !seen.has(k)).map((k) => k.split(':')[0]);
+    if (added.length) {
+      door = null;
+      ignored.push({
+        author: twoWay.author,
+        command: '/two-way',
+        why: round ? `the one-way door changed after this was posted (${added.join(', ')}); post it again if that's still right` : 'no review round had shown the one-way door when this was posted',
+      });
+    }
+  }
+  return { accepts: kept, twoWay: door, ignored };
+}
+
+/**
+ * A code owner's `/verified`, if it still covers this commit: the commit of
+ * the round before it, plus any later push that changed no workflow file.
+ * `changedSince` maps each earlier round's commit to the paths changed from
+ * it to this one, or to null when git no longer has it (a rebase). Returns
+ * `{ verified, ignored }`.
+ */
+function bindVerified(verified, rounds, { headSha, changedSince, workflowsChanged }) {
+  if (!verified) return { verified: null, ignored: [] };
+  const drop = (why) => ({ verified: null, ignored: [{ author: verified.author, command: '/verified', why }] });
+  if (!workflowsChanged) return drop('it confirms a workflow change, and this PR has none');
+  const round = roundBefore(rounds, verified.at);
+  if (!round) return drop('no review round had been posted, so it names no commit');
+  if (round.head_sha === headSha) return { verified, ignored: [] };
+  const since = changedSince[round.head_sha];
+  if (!since) return drop(`the commit it was posted on (${codeSpan(round.head_sha.slice(0, 7))}) is no longer on the branch`);
+  if (since.some(isWorkflowPath)) return drop('a later push changed a workflow; check the new run and post it again');
+  return { verified, ignored: [] };
 }
 
 /**
  * The one-way-door call: one-way when any source says so (a REVIEW.md
  * path match, the reviewer's report, the author's data in the PR body); none
  * of them can say two-way. The report and the author's data name the call
- * alike: `one_way_door`, with `one_way_reason`. Only a code owner's `/two-way <reason>` overrides it, and it is recorded.
+ * alike: `one_way_door`, with `one_way_reason`. Only a code owner's
+ * `/two-way <reason>` overrides it, and it is recorded.
  * `changedPaths` and `reviewMd` have no default, so a failed lookup throws
  * instead of matching no path; a repo with no REVIEW.md passes `''`. Each
- * source's `detail` is a list of lines to show.
+ * source's `detail` is a list of lines to show. `keys` names what each source
+ * said, for bindOverrides(): a hash of the matched paths or of the author's
+ * reason, so the round's state can hold them, and the reviewed commit for the
+ * reviewer, who words the same reason differently each time.
  */
-function oneWayDoor({ changedPaths, reviewMd, reviewer, author, twoWay = null } = {}) {
+function oneWayDoor({ changedPaths, reviewMd, reviewer, author, headSha = '', twoWay = null } = {}) {
   if (!Array.isArray(changedPaths)) throw new Error(`changedPaths must be a list of paths, got ${JSON.stringify(changedPaths)}`);
   if (typeof reviewMd !== 'string') throw new Error(`reviewMd must be REVIEW.md's text ('' when the repo has none), got ${JSON.stringify(reviewMd)}`);
   for (const [name, said] of [['reviewer', reviewer], ['author', author]]) {
@@ -179,14 +254,32 @@ function oneWayDoor({ changedPaths, reviewMd, reviewer, author, twoWay = null } 
   claim('reviewer', reviewer);
   claim('author', author);
   const hits = matchOneWayPaths(changedPaths, parseOneWayPaths(reviewMd));
-  if (hits.length) sources.push({ source: 'paths', detail: hits.map((h) => `${codeSpan(h.path)} matches ${codeSpan(h.pattern)}`) });
+  if (hits.length) {
+    const patterns = [...new Set(hits.map((h) => h.pattern))];
+    sources.push({ source: 'paths', detail: patterns.map((pattern) => {
+      const of = hits.filter((h) => h.pattern === pattern);
+      return of.length === 1 ? `${codeSpan(of[0].path)} matches ${codeSpan(pattern)}` : `${of.length} files match ${codeSpan(pattern)}`;
+    }) });
+  }
   const flagged = sources.length > 0;
+  const hash = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const said = {
+    paths: () => hash(hits.map((h) => h.path).sort()),
+    author: () => hash(author.one_way_reason || '').slice(0, 16),
+    reviewer: () => headSha.slice(0, 16),
+  };
   return {
     one_way: flagged && !twoWay,
     flagged,
     sources,
+    keys: sources.map((s) => `${s.source}:${said[s.source]()}`),
     override: flagged && twoWay ? twoWay : null,
   };
+}
+
+/** A file GitHub Actions runs: no local check covers it, only a real run. */
+function isWorkflowPath(file) {
+  return /^\.github\/(?:workflows|actions)\/|(?:^|\/)action\.ya?ml$/.test(file);
 }
 
 function worst(findings) {
@@ -198,10 +291,10 @@ function worst(findings) {
  * (`{ id, status, severity, perf_regression }`); `accepted` the IDs a code
  * owner accepted.
  * `tests` is the check job's result, `runtime` the runtime verification
- * result, `behaviorChanged` false for a docs-only diff, `oneWay` from
- * oneWayDoor().
- * Only `accepted` (none) and `behaviorChanged` (true) have defaults, and
- * both grade higher when left out. Every other input the caller failed to
+ * result with `runtimeWhy` saying what is missing, `behaviorChanged` false
+ * for a docs-only diff, `oneWay` from oneWayDoor().
+ * Only `accepted` (none), `runtimeWhy` (nothing) and `behaviorChanged`
+ * (true) have defaults, and none grades lower when left out. Every other input the caller failed to
  * look up throws, instead of grading the PR as if all were well.
  */
 function computeRisk({
@@ -209,6 +302,7 @@ function computeRisk({
   accepted = [],
   tests,
   runtime,
+  runtimeWhy = '',
   behaviorChanged = true,
   oneWay,
 } = {}) {
@@ -229,7 +323,7 @@ function computeRisk({
 
   const gaps = [];
   if (tests === 'NOT RUN') gaps.push('Tests NOT RUN');
-  if (runtime === 'NOT RUN' && behaviorChanged) gaps.push('Runtime verification NOT RUN while behavior changed');
+  if (runtime === 'NOT RUN' && behaviorChanged) gaps.push(`Runtime verification NOT RUN while behavior changed${runtimeWhy ? `: ${runtimeWhy}` : ''}`);
 
   const raises = [];
   const raise = (to, reason, qualifier) => raises.push({ to, reason, qualifiers: qualifier ? qualifier.split(',') : [] });
@@ -267,6 +361,10 @@ module.exports = {
   globToRegExp,
   matchOneWayPaths,
   parseOverrides,
+  commandTimes,
+  bindOverrides,
+  bindVerified,
+  isWorkflowPath,
   oneWayDoor,
   computeRisk,
 };

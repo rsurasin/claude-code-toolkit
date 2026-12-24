@@ -141,7 +141,7 @@ test('applyFirstGrades: a grade never drops, introduced stays introduced, a left
   // Its serious-performance-regression call stays with it, so the risk can't drop.
   assert.strictEqual(byId.F1.perf_regression, true);
   assert.strictEqual(pub.applyFirstGrades(rounds, [finding({ severity: 'HIGH', perf_regression: false })])[0].perf_regression, true);
-  assert.strictEqual(pub.stateOf({ round: 3, headSha: HEAD, findings: now, status: 'blocked' }).findings.find((f) => f.id === 'F1').perf_regression, true);
+  assert.strictEqual(pub.stateOf({ round: 3, headSha: HEAD, findings: now, status: 'blocked', oneWay: { keys: [] } }).findings.find((f) => f.id === 'F1').perf_regression, true);
   // F2 was resolved in round 2: it doesn't come back.
   assert.strictEqual(byId.F2, undefined);
   assert.strictEqual(byId.F4.severity, 'LOW');
@@ -199,7 +199,7 @@ test('scope: the PR body is append-only, with dated entries under "## Scope chan
 
 test('readAuthorData reads the PR renderer\'s hidden data, and says when it can\'t', () => {
   const marker = (text) => `text\n<!-- ${pub.PR_BODY_MARKER} ${Buffer.from(text).toString('base64')} -->`;
-  const data = { one_way_door: true, runtime_verification: 'PASS' };
+  const data = { one_way_door: true, runtime_verification: 'PASS', runtime_ran: 'x' };
   assert.deepStrictEqual(pub.readAuthorData(marker(JSON.stringify(data))), { data, error: null });
   assert.deepStrictEqual(pub.readAuthorData('nothing'), { data: {}, error: null });
   assert.deepStrictEqual(pub.readAuthorData(`documents the ${pub.PR_BODY_MARKER} marker`), { data: {}, error: null });
@@ -208,7 +208,9 @@ test('readAuthorData reads the PR renderer\'s hidden data, and says when it can\
     [marker('[1]'), /not an object/],
     [marker('{bad'), /not valid JSON/],
     [marker('{"one_way_door":"yes"}'), /"one_way_door" is not true or false/],
+    [marker('{"runtime_ran":["x"]}'), /"runtime_ran" is not text/],
     [`<!-- ${pub.PR_BODY_MARKER} !!! -->`, /the marker is malformed/],
+    [`${marker('{}')}\n<!-- ${pub.PR_BODY_MARKER} also in scope: X -->`, /more than one marker/],
   ]) {
     const got = pub.readAuthorData(body);
     assert.deepStrictEqual(got.data, {});
@@ -315,9 +317,7 @@ test('needsHumanReview lists findings, doors, gaps, harness files, scope changes
     'issue #7 was edited after round 1; the review keeps round 1\'s scope',
     '1 security finding with details withheld: run a security review locally',
     'agent fix rounds so far: 2',
-    'changed harness file: `AGENTS.md`',
-    'changed harness file: `pkg/CLAUDE.md`',
-    'changed harness file: `.github/workflows/ci.yml`',
+    '3 harness files changed: `AGENTS.md`, `pkg/CLAUDE.md`, `.github/workflows/ci.yml`',
     'scope change 2026-12-20: also Y',
     'ignored /accept from @teammate: not a code owner',
   ]);
@@ -337,13 +337,17 @@ test('needsHumanReview: a flood of ignored commands is one line per author and r
   assert.strictEqual(items[0], 'MEDIUM F1 unresolved');
 });
 
-test('needsHumanReview: each harness file is named, REVIEW.md, AGENTS.md and workflows first', () => {
+test('needsHumanReview: harness files are one line, rules and workflows by name, the rest counted by folder', () => {
   const claude = Array.from({ length: 30 }, (_, i) => `.claude/skills/s${String(i).padStart(2, '0')}/SKILL.md`);
-  const items = pub.needsHumanReview(needsInput({ changedPaths: [...claude, '.github/workflows/ci.yml', 'AGENTS.md', 'REVIEW.md', 'src/a.js'] }));
-  const harness = items.filter((i) => i.startsWith('changed harness file: '));
-  assert.strictEqual(harness.length, 33);
-  assert.deepStrictEqual(harness.slice(0, 3), ['changed harness file: `REVIEW.md`', 'changed harness file: `AGENTS.md`', 'changed harness file: `.github/workflows/ci.yml`']);
-  assert.ok(!items.some((i) => i.includes('src/a.js')));
+  const line = (changedPaths) => pub.needsHumanReview(needsInput({ changedPaths }));
+  assert.deepStrictEqual(line([...claude, '.github/CODEOWNERS', 'ci/a.js', '.github/workflows/ci.yml', 'AGENTS.md', 'REVIEW.md', 'src/a.js']), [
+    '35 harness files changed: `REVIEW.md`, `AGENTS.md`, `.github/workflows/ci.yml`, `.github/` (1 more), `ci/` (1), `.claude/` (30)',
+  ]);
+  assert.deepStrictEqual(line(['ci/a.js']), ['1 harness file changed: `ci/` (1)']);
+  assert.deepStrictEqual(line(['src/a.js']), []);
+  // A repo with many nested ones can't make the line too long to keep.
+  const [many] = line(Array.from({ length: 50 }, (_, i) => `p${i}/AGENTS.md`));
+  assert.match(many, /^50 harness files changed: `p0\/AGENTS\.md`, .*`p9\/AGENTS\.md`, 40 more like these$/);
 });
 
 test('renderSummary: scope entries can\'t push the scope flags out of a shortened summary', () => {
@@ -355,7 +359,7 @@ test('renderSummary: scope entries can\'t push the scope flags out of a shortene
   const r = pub.renderSummary(summaryInput({ needs }));
   assert.notStrictEqual(r.mode, 'full');
   assert.match(r.text, /- issue #7 was edited after round 1/);
-  assert.match(r.text, /- changed harness file: `REVIEW\.md`/);
+  assert.match(r.text, /- 1 harness file changed: `REVIEW\.md`/);
   assert.match(r.text, /- and \d+ more, cut for length/);
 });
 
@@ -363,7 +367,7 @@ test('renderSummary: a one-way door over many paths, or with long reasons, keeps
   const changedPaths = Array.from({ length: 1000 }, (_, i) => `supabase/migrations/${String(i).padStart(4, '0')}_change.sql`);
   const oneWay = risk.oneWayDoor({
     changedPaths,
-    reviewMd: '## One-way-door paths\n- `supabase/migrations/`\n',
+    reviewMd: `## One-way-door paths\n${changedPaths.map((p) => `- \`${p}\`\n`).join('')}`,
     reviewer: { one_way_door: true, one_way_reason: 'r'.repeat(5000) },
     author: { one_way_door: true, one_way_reason: 'a'.repeat(5000) },
   });
@@ -371,7 +375,7 @@ test('renderSummary: a one-way door over many paths, or with long reasons, keeps
   const section = r.text.slice(r.text.indexOf('### One-way door'), r.text.indexOf('### Needs human review'));
   assert.match(section, /^- reviewer: r+…$/m);
   assert.match(section, /^- author: a+…$/m);
-  assert.match(section, /^- paths: `supabase\/migrations\/0000_change\.sql` matches `supabase\/migrations\/`$/m);
+  assert.match(section, /^- paths: `supabase\/migrations\/0000_change\.sql` matches `supabase\/migrations\/0000_change\.sql`$/m);
   assert.match(section, /^- and 9\d\d more, cut for length$/m);
   assert.ok(section.length < 2100, `the one-way-door section is ${section.length} characters`);
   assert.match(r.text, /### Unresolved findings\n- \*\*\[HIGH\]\*\* F1 .*\n  - \*\*Impact:/);
@@ -447,6 +451,7 @@ function summaryInput(over = {}) {
     publicRepo: true,
     threads: { F1: 'PRRT_1' },
     scope: null,
+    runtime: { result: 'PASS', claims: ['the author says: the replay'] },
     ...over,
   };
 }
@@ -502,7 +507,7 @@ test('renderSummary stays under the comment limit by shortening, and the state s
   // Tighter limits shorten the sections, then fall to the minimal form; every
   // result fits and keeps the state. Below the state itself it throws.
   const modes = new Set();
-  for (let limit = 8500; limit <= 70000; limit += 250) {
+  for (let limit = 8750; limit <= 70000; limit += 250) {
     const r = pub.renderSummary(input, limit);
     assert.ok(r.text.length <= limit, `${r.mode} at ${limit}`);
     assert.strictEqual(pub.decodeState(r.text).findings.length, 60);

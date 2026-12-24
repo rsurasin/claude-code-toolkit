@@ -422,6 +422,8 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       </ul>
     </div>
     <div>
+      <h3>Risk level in the CI review</h3>
+      <p class="caption">Repos that run the shared CI review (<code>ci/</code>) get a second level from it, computed by <code>risk.js</code> on every push. It differs from the PR body's until ship mode uses the same rules: Runtime verification <code>NOT RUN</code> on a behavior change is HIGH, not MEDIUM; an open MEDIUM is MEDIUM, not HIGH; and open LOWs alone stay LOW. The <code>review</code> check fails on an open introduced CRITICAL or HIGH, until it is fixed or a code owner comments <code>/accept &lt;id&gt; &lt;reason&gt;</code>.</p>
       <h3>One-way doors</h3>
       <p class="caption">Migrations, deletions, published APIs or schemas, auth or permission changes, major dependency upgrades, infra, and spend. Any one puts the PR at HIGH or above and goes on the Needs human review line.</p>
     </div>

@@ -27,15 +27,17 @@ const SCOPE_TEXT_LIMIT = 500;
  * How the summary's sections share the comment when they don't all fit. A
  * section that needs less than its share leaves the rest to the others. The
  * one-way-door list also has a ceiling, whether or not all of it would fit:
- * the first paths and a count say enough.
+ * the first lines and a count say enough.
  */
 const SECTION_SHARES = { door: 0.03, needs: 0.2, gaps: 0.07, unresolved: 0.4, low: 0.15, existing: 0.1, resolved: 0.05 };
 const SECTION_MAX = { door: 2000 };
 const SECTION_ORDER = ['door', 'needs', 'unresolved', 'low', 'existing', 'resolved', 'gaps'];
 const STATUSES = ['clean', 'blocked', 'review-failed', 'guard-failed'];
 const HARNESS_RE = /^(?:AGENTS\.md|CLAUDE\.md|REVIEW\.md|\.agents\/|\.claude\/|\.github\/|ci\/)|(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
-// Harness files in the order they are named, so the cut never drops these first.
-const HARNESS_ORDER = [/^REVIEW\.md$/, /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/, /^\.github\//, /^ci\//, /^\.agents\//, /^\.claude\//];
+// The harness files always named, in this order; the rest are counted by folder.
+const HARNESS_NAMED = [/^REVIEW\.md$/, /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/, /^\.github\/workflows\//];
+const HARNESS_FOLDERS = ['.github/', 'ci/', '.agents/', '.claude/'];
+const HARNESS_NAMES_MAX = 10;
 const SCOPE_HEADING_RE = /^##\s+Scope changes\s*$/im;
 const SCOPE_ENTRY_RE = /^(?:[-*]\s+|#{3,6}\s+)(\d{4}-\d{2}-\d{2})\b[:\s—–-]*(.*)$/;
 
@@ -103,7 +105,7 @@ function readRounds(comments, { botLogin } = {}) {
       errors.push(`review round comment ${id} has no head commit`);
       continue;
     }
-    rounds.push({ ...state, comment_id: id });
+    rounds.push({ ...state, findings: state.findings || [], comment_id: id, created_at: c.createdAt });
   }
   rounds.forEach((r, i) => {
     if (r.round !== i + 1) errors.push(`review rounds are not contiguous: comment ${r.comment_id} is round ${r.round}, expected ${i + 1}`);
@@ -133,9 +135,10 @@ function nextRound(rounds, headSha) {
  * it, is never re-tagged existing after being introduced, and keeps its
  * security and serious-performance-regression marks. A finding an
  * earlier round reported open that this report leaves out stays open,
- * marked `not_re_reported`, until a round reports it resolved.
+ * marked `not_re_reported` and described by `leftOut`, until a round
+ * reports it resolved.
  */
-function applyFirstGrades(rounds, findings) {
+function applyFirstGrades(rounds, findings, leftOut = 'reported in an earlier round and not reported again') {
   const first = new Map();
   for (const r of rounds) {
     for (const f of r.findings || []) {
@@ -145,6 +148,7 @@ function applyFirstGrades(rounds, findings) {
       prev.security = prev.security || !!f.security;
       prev.perf_regression = prev.perf_regression || !!f.perf_regression;
       prev.status = f.status;
+      prev.disputed = !!f.disputed;
       prev.file = f.file || prev.file || null;
       prev.line = f.line || prev.line || null;
       first.set(f.id, prev);
@@ -177,7 +181,8 @@ function applyFirstGrades(rounds, findings) {
       perf_regression: !!prev.perf_regression,
       file: prev.file || null,
       line: prev.line || null,
-      what: 'reported in an earlier round and not reported again',
+      ...(prev.disputed ? { disputed: `see the round that reported it` } : {}),
+      what: leftOut,
       not_re_reported: true,
     });
   }
@@ -193,8 +198,21 @@ function reusedIds(rounds, findings) {
   return findings.filter((f) => f.status !== 'resolved' && last.get(f.id) === 'resolved').map((f) => f.id);
 }
 
+const DATA_RE = new RegExp(`<!-- ${PR_BODY_MARKER} ([A-Za-z0-9+/=]+) -->`);
+
+/**
+ * The PR body as scope: without the hidden data, which the author's agent
+ * updates after each run of the verify skill, and with the line breaks
+ * GitHub's web editor changes put back.
+ */
+function scopeText(body) {
+  // Only the one marker readAuthorData() reads: any other is text.
+  return body.replace(/\r\n/g, '\n').replace(new RegExp(`\\n*${DATA_RE.source}`), '').trimEnd();
+}
+
 /** Round 1's scope snapshot: hashes of the PR body and the linked issue (null when none is linked). */
-function snapshotScope({ body, issue }) {
+function snapshotScope({ body: raw, issue }) {
+  const body = scopeText(raw);
   return {
     body_sha256: sha256(body),
     body_length: body.length,
@@ -209,7 +227,8 @@ function snapshotScope({ body, issue }) {
  * entries are scope and listed for the human; any other change is flagged.
  * When round 1 linked an issue, no issue now, or another one, is flagged.
  */
-function scopeChanges(snapshot, body, currentIssue) {
+function scopeChanges(snapshot, raw, currentIssue) {
+  const body = scopeText(raw);
   const prefix = body.slice(0, snapshot.body_length);
   const intact = sha256(prefix) === snapshot.body_sha256;
   const flags = [];
@@ -252,8 +271,9 @@ function scopeChanges(snapshot, body, currentIssue) {
 function readAuthorData(body) {
   const failed = (why) => ({ data: {}, error: `the author's data in the PR body can't be read (${why}), so any one-way-door claim in it is lost` });
   if (!body.includes(`<!-- ${PR_BODY_MARKER}`)) return { data: {}, error: null };
-  const m = body.match(new RegExp(`<!-- ${PR_BODY_MARKER} ([A-Za-z0-9+/=]+) -->`));
+  const m = body.match(DATA_RE);
   if (!m) return failed('the marker is malformed');
+  if (body.split(`<!-- ${PR_BODY_MARKER}`).length > 2) return failed('there is more than one marker');
   let data;
   try {
     data = JSON.parse(Buffer.from(m[1], 'base64').toString('utf8'));
@@ -262,7 +282,15 @@ function readAuthorData(body) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return failed('it is not an object');
   if (data.one_way_door !== undefined && typeof data.one_way_door !== 'boolean') return failed('"one_way_door" is not true or false');
+  if (data.runtime_ran !== undefined && typeof data.runtime_ran !== 'string') return failed('"runtime_ran" is not text');
   return { data, error: null };
+}
+
+/** The PR body with `data` as its hidden data, in place of any it had. */
+function writeAuthorData(body, data) {
+  const marker = `<!-- ${PR_BODY_MARKER} ${Buffer.from(JSON.stringify(data), 'utf8').toString('base64')} -->`;
+  const old = new RegExp(`<!-- ${PR_BODY_MARKER} [^>]*-->`);
+  return old.test(body) ? body.replace(old, marker) : `${body.trimEnd()}\n\n${marker}\n`;
 }
 
 /**
@@ -368,12 +396,19 @@ function detailLines(f) {
   return out;
 }
 
-/** Threads to resolve: a finding with a thread that this round reports resolved. */
-function threadsToResolve(threads, findings) {
-  const resolved = new Set(findings.filter((f) => f.status === 'resolved').map((f) => f.id));
+/**
+ * Threads to resolve: a finding with a thread that this round is the first
+ * to report resolved, or, as a `retry`, that an earlier one did, since
+ * closing it may have failed then. The reviewer lists a resolved finding
+ * again each round, and its ID is never used for another.
+ */
+function threadsToResolve(threads, findings, rounds = []) {
+  const ids = (list) => new Set(list.filter((f) => f.status === 'resolved').map((f) => f.id));
+  const now = ids(findings);
+  const before = ids(rounds.flatMap((r) => r.findings));
   return Object.entries(threads || {})
-    .filter(([id]) => resolved.has(id))
-    .map(([id, thread]) => ({ id, thread }));
+    .filter(([id]) => now.has(id) || before.has(id))
+    .map(([id, thread]) => ({ id, thread, ...(before.has(id) ? { retry: true } : {}) }));
 }
 
 /**
@@ -388,12 +423,23 @@ function statusOf({ findings, accepted = [] }) {
   return blocking ? 'blocked' : 'clean';
 }
 
+/** The changed harness files as one line: the ones that set rules by name, the rest as a count per folder. */
+function harnessLine(paths) {
+  const named = HARNESS_NAMED.flatMap((re) => paths.filter((p) => re.test(p)));
+  const shown = named.slice(0, HARNESS_NAMES_MAX).map((p) => codeSpan(p));
+  if (named.length > shown.length) shown.push(`${named.length - shown.length} more like these`);
+  const folders = HARNESS_FOLDERS.map((dir) => {
+    const rest = paths.filter((p) => p.startsWith(dir) && !named.includes(p)).length;
+    return rest ? `${codeSpan(dir)} (${rest}${named.some((p) => p.startsWith(dir)) ? ' more' : ''})` : '';
+  }).filter(Boolean);
+  return `${paths.length} harness file${paths.length === 1 ? '' : 's'} changed: ${[...shown, ...folders].join(', ')}`;
+}
+
 /**
  * What the human must look at before merging, most important first, so a
  * summary that runs out of room cuts from the end: findings, the one-way
- * door, gaps, scope flags, withheld security, fix rounds, then each changed
- * harness file (REVIEW.md, AGENTS.md and workflows first), the author's
- * scope entries, and ignored commands, one line per author and reason with a
+ * door, gaps, scope flags, withheld security, fix rounds, then the changed
+ * harness files on one line, the author's scope entries, and ignored commands, one line per author and reason with a
  * count. `scope` is null on round 1.
  */
 function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scope, ignored, fixRounds, publicRepo }) {
@@ -411,12 +457,8 @@ function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scop
   const withheld = findings.filter((f) => f.status !== 'resolved' && isWithheld(f, { publicRepo })).length;
   if (withheld) items.push(`${withheld} security finding${withheld === 1 ? '' : 's'} with details withheld: run a security review locally`);
   if (fixRounds > 0) items.push(`agent fix rounds so far: ${fixRounds}`);
-  const rank = (p) => {
-    const i = HARNESS_ORDER.findIndex((re) => re.test(p));
-    return i === -1 ? HARNESS_ORDER.length : i;
-  };
-  const harness = changedPaths.filter((p) => HARNESS_RE.test(p)).map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
-  for (const p of harness) items.push(`changed harness file: ${codeSpan(p)}`);
+  const harness = changedPaths.filter((p) => HARNESS_RE.test(p));
+  if (harness.length) items.push(harnessLine(harness));
   if (scope) for (const e of scope.entries) items.push(`scope change ${e.date}: ${e.text}`);
   const groups = new Map();
   for (const i of ignored) {
@@ -428,15 +470,22 @@ function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scop
 }
 
 /** The state stored in the round comment: IDs and grades only, never a finding's text. */
-function stateOf({ round, headSha, findings, threads, scope, status, risk, publicRepo }) {
+function stateOf({ round, headSha, findings, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }) {
   return {
     round,
     head_sha: headSha,
+    base_ref: baseRef,
+    // The round whose comment holds the reviewer's text: an earlier one
+    // when this round only graded again.
+    reviewed_in: reviewedIn,
+    ...(reviewerGaps ? { reviewer_gaps: reviewerGaps } : {}),
+    needs_sha256: sha256(JSON.stringify(needs)),
     status,
     risk: risk ? risk.label : null,
     findings: findings.map((f) => {
       const keep = { id: f.id, status: f.status, severity: f.severity, security: !!f.security };
       if (f.perf_regression) keep.perf_regression = true;
+      if (f.disputed) keep.disputed = true;
       if (!f.security && f.file) {
         keep.file = f.file;
         keep.line = f.line || null;
@@ -444,6 +493,7 @@ function stateOf({ round, headSha, findings, threads, scope, status, risk, publi
       return keep;
     }),
     threads: threads || {},
+    ...(oneWay.keys.length ? { door: oneWay.keys } : {}),
     ...(scope ? { scope } : {}),
     ...(publicRepo ? { public_repo: true } : {}),
   };
@@ -521,8 +571,8 @@ function fitSection(section, budget) {
  * sections share the rest (SECTION_SHARES), so no list can push another out.
  * Every string is already clean (untrusted.js).
  */
-function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope }, limit = COMMENT_LIMIT) {
-  const state = encodeState(stateOf({ round, headSha, findings, threads, scope, status, risk, publicRepo }));
+function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope, runtime, baseRef, reviewedIn = round, reviewerGaps = 0 }, limit = COMMENT_LIMIT) {
+  const state = encodeState(stateOf({ round, headSha, findings, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }));
   const line = (text) => ({ full: `- ${text}`, short: `- ${text}` });
   const item = (detail) => (f) => {
     const by = accepted.get(f.id);
@@ -543,10 +593,12 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
     `## Claude review — round ${round}`,
     '',
     `**Status:** \`${status}\` · **Risk:** ${risk.label} · **Commit:** \`${headSha.slice(0, 7)}\``,
+    ...(reviewedIn === round ? [] : [`Graded again without a new review: the findings' details are in round ${reviewedIn}'s comment.`]),
   ];
   const head = [
     ...top,
     ...(risk.reasons.length ? [`**Why:** ${risk.reasons.join('; ')}`] : []),
+    `**Runtime verification:** ${runtime.result}${runtime.claims.length ? ` (${runtime.claims.join('; ')})` : ''}`,
     ...(oneWay.flagged ? [`**One-way door:** ${oneWay.one_way ? 'yes' : `overridden by @${oneWay.override.author}`}`] : []),
     '',
   ].join('\n');
@@ -567,7 +619,29 @@ function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, 
   return { text: minimal, mode: 'minimal' };
 }
 
+/**
+ * Whether this run needs the model. A commit's review holds until the commit
+ * or the base branch changes, so an edit to the PR body, or a re-run after a
+ * code owner's command, only grades the last round again. Any other manual
+ * re-run asks for a fresh review. `commands` are the times of the code
+ * owner's commands.
+ */
+function needsReview(rounds, { headSha, baseRef, rerun, commands }) {
+  const last = rounds[rounds.length - 1];
+  if (!last || isStale(last.head_sha, headSha) || last.base_ref !== baseRef) return true;
+  return rerun && !commands.some((at) => at > last.created_at);
+}
+
+/** One finding as a line of the overview comment (overview.js). */
+function overviewLine(f, { publicRepo }) {
+  const shown = withhold(f, { publicRepo });
+  const where = shown.withheld || !f.file ? '' : ` ${codeSpan(`${f.file}${f.line ? `:${f.line}` : ''}`)}`;
+  return `- **${shown.id}** [${shown.severity}]${shown.status === 'existing' ? ' existing' : ''}${where} — ${shown.what}`;
+}
+
 module.exports = {
+  needsReview,
+  overviewLine,
   MARKER,
   PR_BODY_MARKER,
   COMMENT_LIMIT,
@@ -580,9 +654,11 @@ module.exports = {
   nextRound,
   applyFirstGrades,
   reusedIds,
+  scopeText,
   snapshotScope,
   scopeChanges,
   readAuthorData,
+  writeAuthorData,
   diffLines,
   isWithheld,
   withhold,

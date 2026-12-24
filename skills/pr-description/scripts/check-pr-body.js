@@ -170,6 +170,7 @@ const HARNESS_BASENAMES = new Set([
   'crush.md',
   'qwen.md',
   'conventions.md',
+  'review.md',
   '.cursorrules',
   '.windsurfrules',
   '.clinerules',

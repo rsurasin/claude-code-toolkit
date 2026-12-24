@@ -1,22 +1,32 @@
 name: CI
 
+# The jobs named check, pr-body and review are main's required checks. A
+# required check is matched by its job's name, so renaming one blocks every
+# PR until the ruleset names it too. templates/ci.yml is the same workflow for
+# the repos that use this toolkit.
+
 on:
   push:
     branches: [main]
+  # Never pull_request_target, workflow_run or issue_comment: they would give
+  # a fork's PR the secrets. `edited` covers a new base branch, which fires
+  # nothing else, and changes to the PR body.
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Cancel superseded runs on a PR, never a run already in progress on main.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A push replaces the run in progress. An edit waits for it instead, and
+  # then grades that run's review again.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' }}
 
 jobs:
   check:
-    name: Consistency check & unit tests
+    name: check
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -35,3 +45,55 @@ jobs:
 
       - name: Run unit tests
         run: node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js' 'ci/scripts/*.test.js'
+
+  pr-body:
+    name: pr-body
+    # Only a push to main skips this: every pull_request event runs it.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check the PR body
+        uses: ./ci/pr-body
+
+  review:
+    name: review
+    needs: check
+    # always(): without it GitHub skips this job when the tests fail, and
+    # counts the skipped check as passed.
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Read-only: ci/action.yml posts with the review App's own token.
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - name: Checkout the PR's head commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          # The PR's own ci/ scripts run here: leave them no token to push with.
+          persist-credentials: false
+
+      # This repo reviews with the PR's own copy of ci/, so a change to the
+      # reviewer is tried on the PR that makes it. A maintainer reads every
+      # such change: ci/ is a one-way-door path.
+      - name: Review
+        uses: ./ci
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          app_id: ${{ secrets.CLAUDE_REBORN_APP_ID }}
+          app_private_key: ${{ secrets.CLAUDE_REBORN_APP_PRIVATE_KEY }}
+          check_result: ${{ needs.check.result }}

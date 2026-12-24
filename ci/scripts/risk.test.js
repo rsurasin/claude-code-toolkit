@@ -175,6 +175,9 @@ test('oneWayDoor: any source makes it one-way; only a code owner /two-way overri
   assert.strictEqual(byPath.one_way, true);
   assert.deepStrictEqual(byPath.sources, [{ source: 'paths', detail: ['`migrations/002.sql` matches `migrations/`'] }]);
 
+  const byPaths = door({ changedPaths: ['ci/a.js', 'migrations/002.sql', 'ci/b.js'], reviewMd: `${reviewMd}- \`ci/\`\n` });
+  assert.deepStrictEqual(byPaths.sources[0].detail, ['2 files match `ci/`', '`migrations/002.sql` matches `migrations/`']);
+
   const byReviewer = door({ changedPaths: ['src/a.js'], reviewMd, reviewer: { one_way_door: true, one_way_reason: 'drops a column' } });
   assert.strictEqual(byReviewer.one_way, true);
   assert.deepStrictEqual(byReviewer.sources, [{ source: 'reviewer', detail: ['drops a column'] }]);

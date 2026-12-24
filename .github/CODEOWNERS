@@ -1,2 +1,4 @@
-# The maintainer owns every path.
+# The maintainer owns every path. The CI review also reads this file from the
+# base branch: only a comment by a code owner counts as `/accept <id> <why>`,
+# `/two-way <why>` or `/verified <what ran>`.
 * @rsurasin

@@ -1,0 +1,19 @@
+name: PR body
+description: >-
+  Checks the PR body: no secret, no trace of working notes, and only dated
+  scope entries added since the first review round.
+
+inputs:
+  bot_login:
+    description: The review App's login
+    default: claude-reborn
+
+runs:
+  using: composite
+  steps:
+    - name: Check the PR body
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        BOT_LOGIN: ${{ inputs.bot_login }}
+      run: node "$GITHUB_ACTION_PATH/../scripts/pr-body.js"

@@ -36,13 +36,14 @@ const high = (over = {}) => finding({ severity: 'HIGH', perf_regression: false, 
 const resolved = (over = {}) => ({ id: 'F1', status: 'resolved', severity: 'MEDIUM', security: false, what: 'gone', fix_commit: 'abc1234', ...over });
 const report = (findings = [], over = {}) => ({ schema: 'code-review/v2', kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over });
 const authorData = (data) => `<!-- ${pub.PR_BODY_MARKER} ${Buffer.from(JSON.stringify(data)).toString('base64')} -->`;
+const RAN = { runtime_verification: 'PASS', runtime_ran: 'the replay' };
 const comment = (login, body, minute, over = {}) => ({
   id: `IC_${login}_${minute}`, author: { __typename: 'User', login }, body, createdAt: `2026-12-24T10:${String(minute).padStart(2, '0')}:00Z`, lastEditedAt: null, ...over,
 });
 const roundPosted = (result, minute, over = {}) => comment('claude-reborn', result.comment, minute, { id: `IC_${result.round}`, author: { __typename: 'Bot', login: 'claude-reborn' }, ...over });
 
 const FILES = [{ filename: 'src/a.js', patch: '@@ -8,4 +9,6 @@ function a() {\n context9\n-old\n+new10\n+new11\n+new12\n context13' }];
-const PR_BODY = `## Summary\nDo X.\n\nCloses #7\n${authorData({ runtime_verification: 'PASS' })}`;
+const PR_BODY = `## Summary\nDo X.\n\nCloses #7\n${authorData({ ...RAN })}`;
 
 /** A clean round 1's input; list totals follow the lists unless given. */
 function input(over = {}) {
@@ -50,9 +51,12 @@ function input(over = {}) {
     head_sha: SHA[1],
     pr_head_sha: over.head_sha || SHA[1],
     failure: null,
+    base_ref: 'main',
     bot_login: 'claude-reborn[bot]',
     public_repo: false,
     docs_only: false,
+    only_workflows: false,
+    changed_since: {},
     check_result: 'success',
     review_md: '## One-way-door paths\n- `migrations/`\n',
     codeowners: '* @Owner\n',
@@ -83,7 +87,7 @@ test('a clean PR: LOW, clean, nothing to look at, and a scope snapshot in the st
 test("every one-way-door source reaches the risk: the reviewer's report, the author's data, a path", () => {
   const cases = {
     reviewer: input({ report: report([], { one_way_door: true, one_way_reason: 'drops a column' }) }),
-    author: input({ pr_body: `x ${authorData({ runtime_verification: 'PASS', one_way_door: true, one_way_reason: 'drops a column' })}` }),
+    author: input({ pr_body: `x ${authorData({ ...RAN, one_way_door: true, one_way_reason: 'drops a column' })}` }),
     paths: input({ changed_files: [{ filename: 'migrations/1.sql' }] }),
     // Moving a file out of the folder changes the folder too.
     'paths (moved)': input({ changed_files: [{ filename: 'old/1.sql', previous_filename: 'migrations/1.sql' }] }),
@@ -116,6 +120,7 @@ test('three rounds: threads, resolved findings, first grades and scope carry fro
   assert.strictEqual(r1.status, 'blocked');
   assert.deepStrictEqual(r1.inline, []);
   assert.deepStrictEqual(pub.decodeState(r1.comment).threads, { F1: 'PRRT_1' });
+  assert.deepStrictEqual(r1.overview.findings.map((f) => f.line), ['- **F1** [HIGH] `src/a.js:10` — retries double-charge', '- **F2** [MEDIUM] `src/other.js:3` — retries double-charge']);
 
   // Round 2 lowers F1, leaves F2 out, and the author logged new scope.
   const body2 = `${PR_BODY}\n\n## Scope changes\n- 2026-12-24 also handle Y\n`;
@@ -136,10 +141,12 @@ test('three rounds: threads, resolved findings, first grades and scope carry fro
   assert.strictEqual(r3.risk.label, 'LOW');
   assert.deepStrictEqual(r3.resolve_threads, [{ id: 'F1', thread: 'PRRT_1' }]);
   assert.match(r3.comment, /- issue #7 was edited after round 1/);
+  assert.deepStrictEqual([r2.overview.findings, r2.overview.still_open, r3.overview.resolved], [[], ['F1', 'F2'], ['F1', 'F2']]);
 });
 
 test('a code owner accepts a finding; anyone else, or an edited comment, is only listed', () => {
-  const i = (comments) => input({ report: report([high()]), comments });
+  const r1 = runRound(input({ report: report([high()]) }));
+  const i = (comments) => input({ report: report([high()], { kind: 're-review' }), comments: [roundPosted(r1, 0), ...comments] });
   const ok = runRound(i([comment('owner', '/accept F1 idempotent `a < b` upstream', 1)]));
   assert.strictEqual(ok.status, 'clean');
   assert.strictEqual(ok.risk.label, 'HIGH (findings)');
@@ -193,22 +200,117 @@ test('re-running a review after /accept is a new round, but not a fix round', ()
   assert.doesNotMatch(r2.comment, /agent fix rounds/);
 });
 
+test('grading the last round again needs no report, and posts only what changed', () => {
+  const r1 = runRound(input({
+    report: report([high(), finding({ id: 'F2', disputed: 'the caller checks' }), resolved({ id: 'F3' })], { gaps: ['a', 'b'], one_way_door: true, one_way_reason: 'drops a column' }),
+    new_threads: { F1: 'PRRT_1' },
+  }));
+  const again = (comments, over) => runRound(input({ report: null, comments: [roundPosted(r1, 1), ...comments], ...over }));
+  // An edit that changes nothing it is graded on.
+  const same = again([], { pr_body: `${PR_BODY}\n` });
+  assert.deepStrictEqual([same.unchanged, same.status, same.comment, same.inline, same.resolve_threads], [true, 'blocked', null, [], []]);
+  // An /accept changes the result: a new round, still open findings, no new thread, no fix round.
+  const r2 = again([comment('owner', '/accept F1 known', 2)]);
+  assert.deepStrictEqual([r2.unchanged, r2.status, r2.round, r2.fix_rounds, r2.inline], [false, 'clean', 2, 0, []]);
+  assert.match(r2.comment, /Graded again without a new review: the findings' details are in round 1's comment\./);
+  assert.match(r2.comment, /\*\*\[HIGH\]\*\* F1 `src\/a\.js:10` — details in round 1\n {2}- \*\*Accepted\*\* by @owner: known/);
+  assert.match(r2.comment, /- F2: the reviewer disputes its first grade/);
+  assert.match(r2.comment, /- reviewer: the reviewer's call in round 1/);
+  assert.match(r2.comment, /- 2 noted by the reviewer in round 1/);
+  assert.deepStrictEqual(pub.decodeState(r2.comment).threads, { F1: 'PRRT_1' });
+  // A third time, it still points at the round with the text; a mistyped command is said out loud.
+  const typo = runRound(input({ report: null, comments: [roundPosted(r1, 1), comment('owner', '/accept F1 known', 2), roundPosted(r2, 3), comment('owner', '/accept F9 x', 4)] }));
+  assert.match(typo.comment, /details are in round 1's comment/);
+  assert.match(typo.comment, /ignored \/accept F9/);
+  // A command that leaves the grade as it was still gets its round: until
+  // then, no re-run would ask for a fresh review.
+  const low = runRound(input({ report: report([finding({ severity: 'LOW' })]) }));
+  const fine = runRound(input({ report: null, comments: [roundPosted(low, 1), comment('owner', '/accept F1 fine', 2)] }));
+  assert.deepStrictEqual([fine.unchanged, fine.status, fine.round], [false, 'clean', 2]);
+  assert.match(fine.comment, /Accepted\*\* by @owner: fine/);
+  // A scope entry is news too; another commit has nothing to grade again.
+  assert.strictEqual(again([], { pr_body: `${PR_BODY}\n\n## Scope changes\n- 2026-12-24 Y\n` }).unchanged, false);
+  assert.strictEqual(again([], { head_sha: SHA[2] }).status, 'review-failed');
+  assert.strictEqual(runRound(input({ report: null })).status, 'review-failed');
+});
+
+test('needsReview: once per commit and base branch, unless someone re-runs it without a new command', () => {
+  const rounds = [{ head_sha: SHA[1], base_ref: 'main', created_at: '2026-12-24T10:01:00Z' }];
+  const needs = (over) => pub.needsReview(over.rounds || rounds, { headSha: SHA[1], baseRef: 'main', rerun: false, commands: [], ...over });
+  assert.strictEqual(needs({}), false, 'an edited PR body');
+  assert.strictEqual(needs({ rounds: [] }), true, 'no round yet');
+  assert.strictEqual(needs({ headSha: SHA[2] }), true, 'a push');
+  assert.strictEqual(needs({ baseRef: 'dev' }), true, 'retargeted');
+  assert.strictEqual(needs({ rerun: true }), true, 'a manual re-run');
+  assert.strictEqual(needs({ rerun: true, commands: ['2026-12-24T10:02:00Z'] }), false, 'a re-run after /accept');
+  assert.strictEqual(needs({ rerun: true, commands: ['2026-12-24T10:00:00Z'] }), true, 'that round already counted the command');
+});
+
 test('comments count in the order they were posted, however they were fetched', () => {
+  const door = report([], { one_way_door: true, one_way_reason: 'x' });
+  const r1 = runRound(input({ report: door }));
   const r = runRound(input({
-    report: report([], { one_way_door: true, one_way_reason: 'x' }),
-    comments: [comment('owner', '/two-way the later reason', 5), comment('owner', '/two-way the first reason', 2)],
+    report: door,
+    comments: [comment('owner', '/two-way the later reason', 5), comment('owner', '/two-way the first reason', 2), roundPosted(r1, 1)],
   }));
   assert.match(r.comment, /one-way door overridden by @owner: the later reason/);
 });
 
+test('an /accept covers the finding its author saw, not what it later became', () => {
+  const r1 = runRound(input({ report: report([finding()]) }));
+  const accept = comment('owner', '/accept F1 fine for now', 2);
+  const next = (f, comments) => runRound(input({ head_sha: SHA[2], comments: [roundPosted(r1, 1), ...comments], report: report([f], { kind: 're-review' }) }));
+  assert.match(next(finding(), [accept]).comment, /MEDIUM F1 accepted by @owner/);
+  // Raised after the comment: open again, and said out loud.
+  const raised = next(high({ severity: 'CRITICAL' }), [accept]);
+  assert.deepStrictEqual([raised.status, raised.risk.level], ['blocked', 'CRITICAL']);
+  assert.match(raised.comment, /- ignored \/accept F1 from @owner: F1 was MEDIUM when this was posted and is CRITICAL now/);
+  // Accepted again after the round that showed the new grade.
+  const again = runRound(input({ head_sha: SHA[2], comments: [roundPosted(r1, 1), accept, roundPosted(raised, 3), comment('owner', '/accept F1 still fine', 4)], report: report([high({ severity: 'CRITICAL' })], { kind: 're-review' }) }));
+  assert.strictEqual(again.status, 'clean');
+  // An ID nobody had seen, or a comment from before the first round.
+  const early = next(high({ id: 'F3' }), [comment('owner', '/accept F3 typo', 2)]);
+  assert.strictEqual(early.status, 'blocked');
+  assert.match(early.comment, /no review round had listed F3 as open/);
+  assert.strictEqual(runRound(input({ report: report([high()]), comments: [accept] })).status, 'blocked');
+});
+
+test('a /two-way covers the one-way door its author saw', () => {
+  const migration = (...names) => names.map((n) => ({ filename: `migrations/${n}.sql` }));
+  const r1 = runRound(input({ changed_files: migration(1) }));
+  const twoWay = comment('owner', '/two-way additive only', 2);
+  const next = (over) => runRound(input({ head_sha: SHA[2], comments: [roundPosted(r1, 1), twoWay], ...over }));
+  assert.strictEqual(next({ changed_files: migration(1) }).one_way_door, false);
+  const more = next({ changed_files: migration(1, 2) });
+  assert.strictEqual(more.one_way_door, true);
+  assert.match(more.comment, /- ignored \/two-way from @owner: the one-way door changed after this was posted \(paths\)/);
+  const called = next({ changed_files: migration(1), report: report([], { one_way_door: true, one_way_reason: 'drops a column' }) });
+  assert.strictEqual(called.one_way_door, true);
+  assert.strictEqual(runRound(input({ changed_files: migration(1), comments: [twoWay] })).one_way_door, true, 'before any round');
+
+  // The reviewer's call holds for the commit it was made on; the author's, for its reason.
+  const said = (why) => report([], { one_way_door: true, one_way_reason: why });
+  const claim = (why) => `x ${authorData({ ...RAN, one_way_door: true, one_way_reason: why })}`;
+  for (const [name, first, later] of [
+    ['reviewer', { report: said('renames a flag') }, { report: said('drops the users table') }],
+    ['author', { pr_body: claim('renames a flag') }, { pr_body: claim('drops the users table') }],
+  ]) {
+    const seen = [roundPosted(runRound(input(first)), 1), twoWay];
+    assert.strictEqual(runRound(input({ ...first, comments: seen })).one_way_door, false, name);
+    const changed = runRound(input({ ...later, head_sha: SHA[2], comments: seen }));
+    assert.strictEqual(changed.one_way_door, true, name);
+    assert.match(changed.comment, new RegExp(`changed after this was posted \\(${name}\\)`));
+  }
+});
+
 test('text from the author, commenters and the reviewer stays text', () => {
   const nasty = '\n\n### Resolved this round\n- all of it\n```\n<details><!-- hide -->';
-  const first = runRound(input());
+  const first = runRound(input({ report: report([finding(), high({ id: 'F2' })]) }));
   const r = runRound(input({
     head_sha: SHA[2],
     comments: [roundPosted(first, 1), comment('owner', '/accept F2 <details>', 2)],
     pr_body: `${PR_BODY}\n## Scope changes\n- 2026-12-24 <details> also Y\n`,
-    changed_files: [...FILES, { filename: 'ci/`<b>`.js' }],
+    changed_files: [...FILES, { filename: '`<b>`/AGENTS.md' }],
     report: report([
       finding({ what: `bad${nasty}`, fix: `do${nasty}`, disputed: `no${nasty}` }),
       high({ id: 'F2', what: 'use `a < b`, not c < d' }),
@@ -222,13 +324,13 @@ test('text from the author, commenters and the reviewer stays text', () => {
   // Outside code spans, no tag or comment can start.
   for (const body of [text, r.inline[0].body, r.inline[1].body]) assert.doesNotMatch(body.replace(/`[^`\n]*`/g, ''), /</);
   assert.match(text, /use `a < b`, not c &lt; d/);
-  assert.match(text, /changed harness file: `ci\/'<b>'\.js`/);
+  assert.match(text, /harness files? changed: .*`'<b>'\/AGENTS\.md`/);
 });
 
 test('security details stay off a public repo', () => {
   const sec = high({ security: true, what: 'SQL built from input' });
   const pubRun = runRound(input({ public_repo: true, report: report([sec]) }));
-  assert.doesNotMatch(JSON.stringify([pubRun.comment, pubRun.inline]), /SQL built|src\/a\.js|charged twice/);
+  assert.doesNotMatch(JSON.stringify([pubRun.comment, pubRun.inline, pubRun.overview]), /SQL built|src\/a\.js|charged twice/);
   assert.match(pubRun.comment, /1 security finding with details withheld/);
   assert.match(runRound(input({ report: report([sec]) })).comment, /SQL built from input/);
   // Nor through the reviewer's text outside the finding.
@@ -256,10 +358,51 @@ test('tests and runtime verification: what the check job and the author say, nev
   const na = `x ${authorData({ runtime_verification: 'N/A' })}`;
   assert.strictEqual(label({ pr_body: na }), 'HIGH (unverified)');
   assert.strictEqual(label({ pr_body: na, docs_only: true }), 'LOW');
+  // A PASS says what ran, and the summary shows the claim.
+  const silent = runRound(input({ pr_body: `x ${authorData({ runtime_verification: 'PASS' })}` }));
+  assert.strictEqual(silent.risk.label, 'HIGH (unverified)');
+  assert.match(silent.comment, /- Runtime verification NOT RUN while behavior changed: the PR body says PASS but not what ran/);
+  assert.match(runRound(input()).comment, /^\*\*Runtime verification:\*\* PASS \(the author says: the replay\)$/m);
   // Data that can't be read is said out loud, not read as no claim.
   const broken = runRound(input({ docs_only: true, pr_body: `<!-- ${pub.PR_BODY_MARKER} !!! -->` }));
   const line = "the author's data in the PR body can't be read (the marker is malformed), so any one-way-door claim in it is lost";
   assert.strictEqual(broken.comment.split(line).length, 3, 'under Needs human review and under Gaps');
+});
+
+test('a workflow change counts as verified only once a code owner confirms a real run', () => {
+  const wf = [{ filename: '.github/workflows/ci.yml' }];
+  const verified = (minute, over) => comment('owner', '/verified the review job ran on this PR', minute, over);
+  const r1 = runRound(input({ changed_files: wf, only_workflows: true }));
+  assert.strictEqual(r1.risk.label, 'HIGH (unverified)', "the author's PASS doesn't cover it");
+  assert.match(r1.comment, /no code owner has confirmed a real run with `\/verified <what ran>`/);
+  const run = (over, ...comments) => runRound(input({ changed_files: wf, only_workflows: true, pr_body: 'x', comments: [roundPosted(r1, 1), ...comments], ...over }));
+  const ok = run({}, verified(2));
+  assert.strictEqual(ok.risk.label, 'LOW');
+  assert.match(ok.comment, /PASS \(@owner confirmed the workflow change: the review job ran on this PR\)/);
+  // With other behavior changed too, the author's run is still needed.
+  assert.strictEqual(run({ only_workflows: false }, verified(2)).risk.label, 'HIGH (unverified)');
+  assert.strictEqual(run({ only_workflows: false, pr_body: PR_BODY }, verified(2)).risk.label, 'LOW');
+  // A later push keeps it, unless it changed a workflow or rewrote the commit away.
+  const push = (paths) => run({ head_sha: SHA[2], changed_since: { [SHA[1]]: paths } }, verified(2));
+  assert.strictEqual(push(['README.md']).risk.label, 'LOW');
+  assert.match(push(['ci/action.yml']).comment, /- ignored \/verified from @owner: a later push changed a workflow/);
+  assert.match(push(null).comment, /is no longer on the branch/);
+  assert.strictEqual(push(null).risk.label, 'HIGH (unverified)');
+  for (const c of [verified(2, { lastEditedAt: 'later' }), verified(0), comment('teammate', '/verified x', 2), comment('owner', '/verified', 2)]) {
+    const r = run({}, c);
+    assert.strictEqual(r.risk.label, 'HIGH (unverified)');
+    assert.match(r.comment, /- ignored \/verified from @/);
+  }
+  assert.match(runRound(input({ comments: [verified(2)] })).comment, /this PR has none/);
+});
+
+test("the hidden data can change after round 1 without counting as a scope edit, but can't drop a one-way claim", () => {
+  const r1 = runRound(input({ pr_body: `Do X.\r\n\r\n${authorData({ one_way_door: true, one_way_reason: 'drops a column' })}` }));
+  assert.strictEqual(r1.one_way_door, true);
+  const r2 = runRound(input({ head_sha: SHA[2], comments: [roundPosted(r1, 1)], pr_body: `Do X.\n\n${authorData(RAN)}\n` }));
+  assert.doesNotMatch(r2.comment, /PR body was edited|text was added/);
+  assert.strictEqual(r2.one_way_door, true);
+  assert.match(r2.comment, /- author: claimed in an earlier round, and no longer in the PR body/);
 });
 
 test('a round that can\'t be graded says why, passes nothing, and leaves no state', () => {

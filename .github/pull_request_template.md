@@ -54,22 +54,26 @@ nothing visible changed. -->
 ## Checks
 <!-- One row per check, filled from what actually ran. Results: PASS,
 ISSUES (<severity>), NOT RUN (<reason>), or N/A (<reason>).
-CI posts its own results on the PR; list them here once they're in. -->
+CI posts its own results on the PR, so don't copy them here. After CI's first
+review round this body is append-only (the `pr-body` check): add what changed
+as dated entries (`- 2026-12-24 …`) under a last `## Scope changes` heading.
+Record what the verify skill ran with `node ci/scripts/pr-data.js`. -->
 | Check | Result |
 |---|---|
-| Tests (`check`, CI) | |
+| Tests (run locally) | |
 | Runtime verification (the repo's verify skill) | |
-| Review (CI review comment) | |
 
 ## Risk
 <!-- Pick one level and justify it in 1–2 sentences.
-- LOW: a two-way door, and every applicable check PASS.
-- MEDIUM: a two-way door with a minor gap (for example runtime verification
-  NOT RUN), or only LOW findings left unresolved.
-- HIGH: a one-way door with clean checks; tests or review NOT RUN; or an
-  unresolved MEDIUM or HIGH finding.
-- CRITICAL: a one-way door plus any gap or finding; failing tests; an
-  unresolved CRITICAL finding; or a serious performance regression.
+CI's review computes its own level by the same rules (`ci/scripts/risk.js`).
+- LOW: a two-way door, every applicable check PASS, and at most LOW findings
+  left unresolved.
+- MEDIUM: an unresolved MEDIUM finding.
+- HIGH: a one-way door with clean checks; tests, review or runtime
+  verification NOT RUN; or an unresolved HIGH finding.
+- CRITICAL: a one-way door plus any gap or unresolved MEDIUM or higher
+  finding; failing tests; an unresolved CRITICAL finding; or a serious
+  performance regression.
 One-way doors are data migrations, data deletion, public API, schema or
 package changes, auth or permission changes, major dependency upgrades,
 infrastructure changes, and anything that incurs spend. Name the door. -->

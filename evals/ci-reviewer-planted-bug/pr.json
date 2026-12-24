@@ -1,0 +1,14 @@
+{
+  "body": "Add `trimmed_mean(values, k)`: the mean without the k smallest and the k largest values, for the outlier report. Callers always pass k >= 1.",
+  "issue": null,
+  "commits": [
+    {
+      "message": "feat: mean",
+      "files": "base"
+    },
+    {
+      "message": "feat: add trimmed_mean",
+      "files": "head"
+    }
+  ]
+}

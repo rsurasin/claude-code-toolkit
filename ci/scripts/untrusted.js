@@ -32,9 +32,9 @@ function distrust(comment, { type, logins }) {
 
 /**
  * Text as it may stand inside one line of a Markdown comment: one line, at
- * most `limit` characters, and unable to open an HTML tag or comment, a code
- * span that runs on, or a block. Code spans keep their text as written, so
- * `a < b` in one reads as it should.
+ * most `limit` characters, and unable to open an HTML tag or comment, a link
+ * or image, a code span that runs on, or a block, or to mention an account.
+ * Code spans keep their text as written, so `a < b` in one reads as it should.
  */
 function cleanText(text, limit = TEXT_LIMIT) {
   let s = String(text === null || text === undefined ? '' : text).replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim();
@@ -47,7 +47,11 @@ function cleanText(text, limit = TEXT_LIMIT) {
     if (i % 2 === 0) {
       // A backslash before a backtick would escape it and shift the pairs.
       const beforeRun = i + 1 < parts.length;
-      out += parts[i].replace(/</g, '&lt;').replace(/\\+$/, (m) => (beforeRun ? '&#92;'.repeat(m.length) : m));
+      // GitHub finds mentions after it decodes entities, so only a
+      // character between the @ and the name stops one, and an entity that
+      // could be an @ is shown as written. Those written here stay, so text
+      // cleaned twice reads the same.
+      out += parts[i].replace(/&(?!(?:#9[126]|lt|amp);)(?=#?\w)/g, '&amp;').replace(/\\(?=[<[])/g, '&#92;').replace(/</g, '&lt;').replace(/\[/g, '&#91;').replace(/(^|[^A-Za-z0-9])@(?=[A-Za-z0-9])/g, '$1@\u200b').replace(/\\+$/, (m) => (beforeRun ? '&#92;'.repeat(m.length) : m));
       continue;
     }
     const close = parts.indexOf(parts[i], i + 1);
@@ -58,9 +62,11 @@ function cleanText(text, limit = TEXT_LIMIT) {
     out += parts.slice(i, close + 1).join('');
     i = close;
   }
-  // A heading, quote, fence or list marker at the start would open a block
-  // where the text starts a list item.
-  return out.replace(/^(?=#{1,6}(?:\s|$)|>|~{3}|[-+*](?:\s|$))/, '\\');
+  // A heading, quote, fence, rule or list marker at the start would open a
+  // block where the text starts a list item.
+  return out
+    .replace(/^(?=#{1,6}(?:\s|$)|>|~{3}|[-+*](?:\s|$)|([-_*])(?:\s*\1){2,}\s*$)/, '\\')
+    .replace(/^(\d{1,9})(?=[.)](?:\s|$))/, '$1\\');
 }
 
 /** A path as a code span: file names can hold backticks and line breaks too. */

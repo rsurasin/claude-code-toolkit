@@ -1,0 +1,93 @@
+name: CI
+
+# Starter workflow for a repo that uses claude-code-toolkit. Copy it to
+# .github/workflows/ci.yml, then:
+# 1. Replace <TOOLKIT_SHA> (twice) with the full commit SHA of a toolkit
+#    release, and `main` with your base branch.
+# 2. Fill in the check job: its tests and linters, with no deploy secrets. A
+#    missing test dependency must fail it.
+# 3. Install the review App on the repo, and add the secrets
+#    CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), CLAUDE_REBORN_APP_ID
+#    and CLAUDE_REBORN_APP_PRIVATE_KEY. The App needs read and write on pull
+#    requests and contents; contents is used only to close review threads.
+# 4. Add REVIEW.md (the repo's review rules, with a `## One-way-door paths`
+#    list) and .github/CODEOWNERS (whose /accept, /two-way and /verified
+#    comments count).
+# 5. After running the repo's verify skill or tests of the running app, record
+#    it in the PR body, or a PR that changes behavior reads HIGH (unverified):
+#      node <toolkit>/ci/scripts/pr-data.js --body-file <body.md> \
+#        --runtime PASS --ran "<what ran>"
+#    <toolkit> is a checkout of the toolkit, or the installed plugin's folder.
+#    Once the first round is posted, change the PR body only that way or with
+#    dated entries under a last `## Scope changes` heading.
+# 6. Require the checks named check, pr-body and review in the base branch's
+#    ruleset. Keep the names: a required check is matched by its job's name.
+# A fork's PR, a draft and a Dependabot PR fail the review job, on purpose:
+# they get no secrets.
+
+on:
+  push:
+    branches: [main]
+  # Never pull_request_target, workflow_run or issue_comment: they would give
+  # a fork's PR the secrets. No `paths:` filter: a check that never runs
+  # blocks the PR.
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' }}
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Run the tests and linters
+        run: |
+          echo "::error::Replace this step with the repo's own check command."
+          exit 1
+
+  pr-body:
+    name: pr-body
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: rsurasin/claude-code-toolkit/ci/pr-body@<TOOLKIT_SHA>
+
+  review:
+    name: review
+    needs: check
+    # always(): GitHub counts a skipped required check as passed.
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: rsurasin/claude-code-toolkit/ci@<TOOLKIT_SHA>
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          app_id: ${{ secrets.CLAUDE_REBORN_APP_ID }}
+          app_private_key: ${{ secrets.CLAUDE_REBORN_APP_PRIVATE_KEY }}
+          check_result: ${{ needs.check.result }}
