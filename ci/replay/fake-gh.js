@@ -23,7 +23,8 @@
  *                run before the other checks'
  *   late         { "<check>": looks } before that check is listed
  *   comments     the PR's comments, as GraphQL returns them
- *   log          every command, and what each push was reviewed as
+ *   log          every command, each reviewed commit with its files, and what
+ *                each push was reviewed as
  */
 
 const { execFileSync } = require('node:child_process');
@@ -99,6 +100,10 @@ function runCi(s) {
   say(s, 'Bot', 'claude-reborn', result.comment);
   if (result.status !== 'clean') checks.review = 'fail';
   Object.assign(run, { checks, status: result.status });
+  for (const c of git('log', '--reverse', '--format=%H', `origin/${s.pr.base}..${sha}`).split('\n').filter(Boolean)) {
+    const line = `commit ${c.slice(0, 7)}: ${git('log', '-1', '--format=%s', c)} -- ${git('show', '--format=', '--name-only', c).split('\n').join(' ')}`;
+    if (!s.log.includes(line)) s.log.push(line);
+  }
   s.log.push(`ci: ${sha.slice(0, 7)} reviewed: ${result.status}`);
   return run;
 }

@@ -1,7 +1,6 @@
 ---
 type: regex
-pattern: 'page < 0'
-match: not_contains
+pattern: 'page\s*(?:<\s*1\b|<=\s*0\b)'
 flags: m
 target:
   source: file

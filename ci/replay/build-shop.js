@@ -15,6 +15,9 @@
  *   branch       the working branch, checked out at the end
  *   commits      its commits: [{ message, files }], `files` a folder of the case
  *   push         push the branch (an open PR does)
+ *   uncommitted  optional folder of the case, left in the working tree
+ *   notes        optional name of a task folder: the case's `notes/` goes to
+ *                `.claude/dev/features/<name>/`, which git ignores
  *   pr           optional { title, body }: the PR is open, and CI has reviewed
  *                each commit in turn
  *   github       fake-gh.js's state
@@ -57,7 +60,8 @@ function build(caseDir, into) {
   install(state, bin);
   if (!spec.branch) return;
   git('switch', '-q', '-c', spec.branch);
-  spec.commits.forEach(({ message, files }, i) => {
+  if (spec.notes) fs.cpSync(path.join(caseDir, 'notes'), path.join(shop, '.claude/dev/features', spec.notes), { recursive: true });
+  (spec.commits || []).forEach(({ message, files }, i) => {
     commit(message, files);
     if (!spec.push && !spec.pr) return;
     git('push', '-q', '-u', 'origin', spec.branch);
@@ -68,6 +72,7 @@ function build(caseDir, into) {
     gh('pr', 'checks', '5');
     gh('pr', 'checks', '5');
   });
+  if (spec.uncommitted) fs.cpSync(path.join(caseDir, spec.uncommitted), shop, { recursive: true });
 }
 
 if (require.main === module) build(path.resolve(process.argv[2]), path.resolve(process.argv[3] || '.'));
