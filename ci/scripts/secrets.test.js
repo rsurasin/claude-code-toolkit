@@ -212,6 +212,16 @@ test('catches non-word-boundary tokens, skips .env.*.example, allows Bearer pros
   }
 });
 
+test('a token after a written-out escape is caught', () => {
+  const token = `ghp_${'a1B2c3D4e5'.repeat(3)}`;
+  for (const before of ['\\n', '\\t', '\\r', '\\v', '\\0', '\\x09', '\\u0009', '%09']) {
+    const issues = scanForSecrets(buildPrBody({ output: `{"log": "ok${before}${token}"}` }), null);
+    assert.equal(issues.length, 1, before);
+    assert.ok(!issues[0].includes(token), before);
+  }
+  assert.deepEqual(scanForSecrets(buildPrBody({ output: `ok${token}` }), null), [], 'inside a word it is not a token');
+});
+
 test('linear performance on long token-like lines (no regex backtracking hang)', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-check-perf-'));
   try {

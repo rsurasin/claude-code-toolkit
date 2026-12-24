@@ -68,8 +68,9 @@ const BEARER_PROSE_WORDS = new Set([
 ]);
 
 // Left boundary for prefixed secrets: not preceded by an alphanumeric char,
-// except literal `\n` or `%XX` URL-encoded delimiters (e.g. `token%3Dghp_...`).
-const SECRET_PREFIX_BOUNDARY = '(?:(?<![A-Za-z0-9])|(?<=\\\\n)|(?<=%[0-9a-fA-F]{2}))';
+// except a written-out escape (`\n`, `\t`, `\x09`, `\u0009`) or a `%XX`
+// URL-encoded delimiter (e.g. `token%3Dghp_...`).
+const SECRET_PREFIX_BOUNDARY = '(?:(?<![A-Za-z0-9])|(?<=\\\\(?:[bfnrtv0]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}))|(?<=%[0-9a-fA-F]{2}))';
 
 const SECRET_PATTERNS = [
   {
