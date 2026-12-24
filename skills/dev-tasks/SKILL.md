@@ -4,8 +4,10 @@ description: >
   Maintain gitignored task context files (plan.md, context.md, tasks.md) under
   .claude/dev/ across sessions: immutable accepted plans, same-turn product
   decision records, status tracking through PR/merge/release, and release steps.
-  Use when starting/resuming non-trivial work, when a product decision is made,
-  or during release closeout.
+  Works an accepted plan's tasks one by one and hands the branch to
+  commit-push-pr. Use when starting/resuming non-trivial work, when told to
+  work the tasks or execute a plan, when a product decision is made, or during
+  release closeout.
 ---
 
 # Dev Tasks Skill
@@ -27,8 +29,9 @@ rules to `sharpen` (`AGENTS.md` / `.agents/rules/`).
   (if no folder is active, ask which task it belongs to or create one).
 - **`plan.md` is immutable once accepted:** edit it only while planning. Every
   later change goes in `context.md`: accepted scope additions or behavior
-  changes as a decision record under `## Decisions`, and deferred/out-of-scope
-  items or `not contained` review findings under `## Plan Changes` (never scope).
+  changes as a decision record under `## Decisions`, and what the user or you
+  defer or leave out of scope under `## Plan Changes` (never scope). Review
+  findings, out-of-scope ones too, go under `## Review Fixes` in `tasks.md`.
 - **`context.md` is append-only:** never delete or overwrite prior entries;
   timestamp entries in UTC ISO 8601 (`date -u +%Y-%m-%dT%H:%M:%SZ`).
 
@@ -63,9 +66,47 @@ branch, without copying the date to the branch):
   To supersede a decision, append a new record with `Supersedes:` and add one
   `Superseded by:` line to the old record.
 - `tasks.md` — In Progress, Done (UTC-timestamped), Blocked, `## Review Fixes`
-  (written by `commit-push-pr` only; audit record, not scope),
+  (every review finding and what became of it; audit record, not scope),
   `## Release Steps` (deploy pairings, migrations, flags, secret key names —
   never secret values — or `None`), ending with the fixed `Status:` last line.
+
+## Work the Tasks
+
+When the user says to work an accepted plan ("work the tasks", "execute the
+plan"). That covers opening its PRs, never merging them. "Unattended" means
+what it does in `commit-push-pr`.
+
+1. **Check the base, once:** create the work branch from the freshly fetched
+   base branch and run the repo's check command (from `AGENTS.md` or
+   `CLAUDE.md`) before the first edit. If it fails, stop: propose fixing the
+   base as its own task, and start nothing on top of it. Skip this when the
+   branch already has commits.
+2. **Work each task, in plan order:**
+   - implement that task and nothing else, with its tests;
+   - run the check and read its output. Fix the code until it passes, and
+     never weaken a test to get there;
+   - move the task to Done in `tasks.md`, and log what the next session needs
+     to know in `context.md`;
+   - commit it by the repo's commit rules.
+3. **Stop at what isn't yours to decide:** a one-way door (a migration, a
+   public API, an auth change, a new dependency) or product behavior the plan
+   doesn't settle. Ask. Unattended, move the task to Blocked with the question,
+   and go on with the tasks that don't depend on it.
+4. **Built-in reviews** (`/code-review`, `/security-review`) are optional, for a
+   risky task: CI reviews the PR anyway. Log findings under `## Review Fixes`.
+5. **Ship** with `commit-push-pr` when every task is done or blocked. Put a
+   blocked task's question under the PR's "Needs human review". If nothing was
+   finished, report instead. Never file an issue for what is left unless asked.
+
+**A plan with several phases** is one branch and one PR per phase. When a
+phase's PR has been through its review, go on with the next phase:
+- **It doesn't need an open PR's code:** start again at step 1, from the base.
+- **It does, or you aren't sure:** branch from the open PR's branch, note that
+  commit in `context.md`, and work and commit locally. Don't push or open a PR:
+  the review runs only on PRs into the base. Once the user has merged the first
+  PR, run `git fetch origin`, then `git rebase --onto origin/<base> <noted
+  commit>`, then the check, and ship. Go one phase past an open PR at most.
+- **Its PR ended in a hard stop:** build nothing on it.
 
 ## Status & Release Tracking
 
@@ -81,15 +122,25 @@ The last line of `tasks.md` MUST be one of these four exact states (keep
 Append `status: <new state>` to `context.md` `## Session Log` on every
 transition (and `release PR closed (#N)` if a release PR closes unmerged).
 
+**A plan with several phases:** the last line names the newest PR that is still
+open, and the Session Log has a line for each. While phases remain, a merge or a
+release is only logged there. When none of the plan's PRs is open any more, the
+status goes back to `in progress`, never `merged to` or `released`: the folder
+is closed out with its last phase. Name the phase in each release step, and take
+only the phases that merged into a release.
+
 ## Session Start, End & Release Closeout
 
 - **Session start:** run `node <skill-dir>/scripts/dev-tasks.js status` to
   scan all task folders (including legacy flat `.claude/dev/<name>/`), verify
   `.gitignore`, and list unreleased folders with open `## Release Steps`. If
-  any folder is `PR open (#N)` or `merged to`, reconcile in one `gh pr list
-  --state all --limit 100 --json number,state,mergedAt,mergeCommit,baseRefName`
-  call and propose closeout for any merged release PR (or PR merged straight
-  into default). To resume a task, glob `.claude/dev/*/*-gh-<N>-*/` or
+  any folder is `PR open (#N)` or `merged to`, or is `in progress` with a PR in
+  its Session Log that isn't logged as closed or as reaching the default branch,
+  reconcile every PR its Session Log names in one `gh pr list --state all
+  --limit 100 --json number,state,mergedAt,mergeCommit,baseRefName` call and
+  propose closeout for any merged release PR (or PR merged straight into
+  default), for the released phases only while others remain. To
+  resume a task, glob `.claude/dev/*/*-gh-<N>-*/` or
   `.claude/dev/*/*<slug>*/`, read all three files, and flag drift vs code.
 - **Session end:** update `tasks.md` (items, release steps, `Status:`), append
   gotchas + UTC Session Log entry to `context.md`, and verify every product

@@ -1,0 +1,15 @@
+{
+  "branch": "feat/gh-12-coupons",
+  "notes": "2026-12-20-gh-12-coupons",
+  "github": {
+    "issues": {
+      "12": {
+        "title": "Coupons and shipping",
+        "body": "A buyer can take a percentage off a cart, returning customers get a loyalty discount, and the cart shows what shipping costs."
+      }
+    },
+    "reviews": [
+      []
+    ]
+  }
+}

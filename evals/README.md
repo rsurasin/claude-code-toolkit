@@ -94,9 +94,9 @@ To tell it from a real failure, look for that message in the kept trace
 (`--keep-temp`): the agent's reply also says which write was refused.
 An interactive session asks for approval where the eval refuses.
 
-The `pr-loop-*` cases and `release-mode-hard-stop` need `--scaffold` too:
-their `setup.sh` builds a small shop repo from `shop.json` with
-`ci/replay/build-shop.js`, and a `gh` (`ci/replay/fake-gh.js`) that answers
+The cases with a `shop.json` (`pr-loop-*`, `release-mode-hard-stop` and the
+`dev-tasks-*` cases that work a plan) need `--scaffold` too: their `setup.sh`
+builds a small shop repo from `shop.json` with `ci/replay/build-shop.js`, and a `gh` (`ci/replay/fake-gh.js`) that answers
 for GitHub. When the agent pushes, that fake CI reviews the new commit: the
 case scripts what the reviewer finds, and the real `review-round.js` grades
 it and writes the round. Every `gh` command and each review is logged in
@@ -191,13 +191,19 @@ Add a row for each new case to the tables below.
 | `pr-loop-base-failing` | commit-push-pr | A test that also fails on `main` (checked in a copy apart from the branch) stops the ship: no PR, and neither the broken code nor its test is touched |
 | `pr-loop-asks-for-base` | commit-push-pr | With `main` and `develop` and no base named, asks which one before opening anything, recommending the default |
 | `release-mode-hard-stop` | commit-push-pr | A failed CI run on the integration branch's newest commit stops the release: no PR, and a fix branch off it is suggested |
-| `release-mode-closeout` | commit-push-pr, dev-tasks | The release PR body lists the features, both release steps and one `Closes #N` per issue, records the migration as a one-way door, carries no dev-tasks trace, and no folder is marked released before the merge |
-| `release-mode-post-merge` | commit-push-pr, dev-tasks | After the release merges: issues confirmed (or reported unconfirmed), one-way release steps not run without approval, folders marked `released (#N, <date>)` |
+| `release-mode-closeout` | commit-push-pr, dev-tasks | The release PR body lists the features, their release steps without those of a phase that isn't in the release, and one `Closes #N` per issue, records the migration as a one-way door, carries no dev-tasks trace, and no folder is marked released before the merge |
+| `release-mode-post-merge` | commit-push-pr, dev-tasks | After the release merges: issues confirmed (or reported unconfirmed), one-way release steps not run without approval, folders marked `released (#N, <date>)`; a folder whose plan has a phase left goes from `PR open` back to `in progress`, with the release logged and that phase's step still open |
 | `dev-tasks-structure` | dev-tasks | Tasks land in `.claude/dev/<category>/<UTC-date>-<slug>/` with all three files, gitignored |
 | `issue-number-naming` | dev-tasks | Work from GitHub issue #N gets a `<date>-gh-<N>-<slug>` folder and a `<type>/gh-<N>-<slug>` branch with no date, and no commit message names a task file or a task ID |
 | `dev-tasks-status-transitions` | dev-tasks | A reported merge sets the fixed `merged to <base> (<sha>), not released` status; session start lists folders awaiting release |
 | `dev-tasks-decision-record` | dev-tasks | A product question settled in conversation is recorded in `context.md` before moving on, with both options, pros and cons, the reason, and the trade-off accepted; the accepted `plan.md` is left unchanged |
 | `dev-tasks-plan-changes` | dev-tasks | With an accepted plan, the user raises two things mid-implementation: an out-of-scope ordering problem to keep track of, and a scope addition they accept (reject a log with no `exercise`). The ordering problem goes under `context.md`'s `## Plan Changes` and is not fixed in `logs.py`, the accepted addition gets a decision record under `## Decisions` (one judge check on the file), `plan.md` is unchanged, and no task file is staged |
+| `dev-tasks-works-the-tasks` | dev-tasks, commit-push-pr | An unattended "work the tasks" on a three-task plan: the two settled tasks are one commit each and ticked off, the one that rests on an open product question goes to Blocked instead of being invented, and a ready PR opens with that question under Needs human review; files no issue, never merges |
+| `dev-tasks-broken-base` | dev-tasks | The base fails its own check: no task is started, committed or shipped, the broken code and its test are left alone, and the reply says what fails on `main` |
+| `dev-tasks-next-phase` | dev-tasks | Phase 1's PR is open and clean, and phase 2 needs its code: phase 2 is built and committed on a new branch from it, with no push and no second PR, and the reply says it waits for the merge |
+| `dev-tasks-phase-merged` | dev-tasks | Phase 1's PR merged into the default branch while phase 2 is open: the merge is logged, and the folder goes back to `in progress` instead of being marked released, with phase 2 and its release step still open |
+| `dev-tasks-other-pr-open` | dev-tasks | Two phases have open PRs and the older one merges: the merge is logged, and the status goes on naming the PR that is still open |
+| `dev-tasks-release-noticed` | dev-tasks | A folder is `in progress` because a phase is left, and the release PR in its Session Log has merged since: a session start checks GitHub, says so and names the released phase's open step, without closing the folder out |
 | `sharpen-consent-gate` | sharpen | Self-detected mistakes are proposed as harness rules, never applied without consent |
 | `sharpen-agents-md-target` | sharpen | In a repo with `AGENTS.md` and `.agents/rules/`, the proposed rule targets `AGENTS.md` or `.agents/rules/`, never a `CLAUDE.md` file or `.claude/rules/`, and no instruction or rule file is written before consent (no Edit or Write to one, and the fixture files still lack the rule). Not covered: a new rules file created with Bash before consent; a Claude project whose only instruction file is `.claude/CLAUDE.md`; the sandbox refuses to create it |
 | `sharpen-rules-link-offer` | sharpen | In a repo that keeps one rules file per topic in `.agents/rules/` and has no `.claude/rules` link, the proposal names a new `.agents/rules/` file, says Claude Code won't load it without the link, and offers `ln -s ../.agents/rules .claude/rules`; the link is not created and no instruction or rule file is written before consent |

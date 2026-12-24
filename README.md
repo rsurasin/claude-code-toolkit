@@ -23,7 +23,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 | Skill | What It Does |
 |-------|--------------|
 | `commit-push-pr` | The PR loop, for any agent with `gh`: one cleanup pass, the repo's own check and verify skill, a PR from the repo's template, then wait for the CI review of the pushed commit, fix what it found in at most 2 rounds, and stop. It never merges, and a base branch that doesn't require the review is a hard stop. Also release mode (`release-mode.md`) |
-| `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, status tracking through release, and `dev-tasks.js` closeout helpers |
+| `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, a loop that works an accepted plan's tasks and hands over to `commit-push-pr`, status tracking through release, and `dev-tasks.js` closeout helpers |
 | `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (a deny rule for what can't be taken back; a hook, CI check, test, or lint rule for what must hold every time; prose for judgment calls) OR prunes stale/bloated rules (`/doctor prompt-audit`); on request, a retro over the last 50 merged PRs proposes a guard per problem found in 2+ PRs (local session, needs `gh`) — always consent-gated |
 | `review-plan` | Fresh-context staff engineer critique of a plan before execution, with a LOW/MEDIUM/HIGH/CRITICAL risk level on the CI review's scale |
 
@@ -331,12 +331,16 @@ shows its source, not the page).
    or bug fix, the `review-plan` skill critiques that plan in a
    fresh-context subagent before you accept it (LOW/MEDIUM/HIGH/CRITICAL —
    CRITICAL means reconsider the approach)
-3. Implement: Let Claude work in auto mode. Whenever you settle a
-   product question along the way, `dev-tasks` records the decision in
-   the task's `context.md` in the same turn: options, pros and cons, why
-   it won, trade-offs, and when to revisit it
+3. Implement: say "work the tasks" and let Claude work in auto mode.
+   `dev-tasks` runs the repo's check on the base first and stops if the base is
+   broken. It then takes the tasks in plan order, checks and ticks off each
+   one, and asks before a one-way door. Whenever you settle a product question
+   along the way, `dev-tasks` records the decision in the task's `context.md`
+   in the same turn: options, pros and cons, why it won, trade-offs, and when
+   to revisit it
 4. Commit per task: one task is one commit, by the repo's commit rules
-5. Ship: when the feature is complete, "open a PR". `commit-push-pr` makes one
+5. Ship: when the tasks are done, `dev-tasks` hands over (or say "open a PR").
+   A plan with several phases gets one PR per phase. `commit-push-pr` makes one
    cleanup pass, runs the repo's check and verify skill, fills in the PR
    template and opens the PR. CI's required `check` job runs the tests, and its
    required `review` job reviews the commit cold, grades every finding by
@@ -370,10 +374,12 @@ promote it to the default branch later:
    `gh-<N>` in the branch or folder name, or the issue it closes), confirms
    CI is green on the integration branch, and opens the release PR with the
    feature list, each feature's release steps (deploy pairings,
-   migrations, flags), and a `Closes #N` per issue. It carries no `.claude/dev/` paths or task IDs.
+   migrations, flags; only those of the phases in this release), and a
+   `Closes #N` per issue. It carries no `.claude/dev/` paths or task IDs.
 2. "The release PR merged": release mode confirms every `Closes #N` issue
    closed, does the release steps you approve or hands them off, and marks
-   each task folder `released (<release PR #N>, <date>)`.
+   each task folder `released (<release PR #N>, <date>)`. A folder whose plan
+   has phases left stays `in progress` until its last phase is released.
 
 In repos without an integration branch, a feature PR merged straight into
 the default branch is its own release: the same post-merge closeout runs
@@ -425,7 +431,7 @@ claude-code-toolkit/
 │   │   ├── pr-71.json               # A real PR's data as GitHub returned it, run by replay.test.js
 │   │   ├── build-pr.js              # Builds the PR a ci-reviewer-* eval case describes
 │   │   ├── fake-gh.js               # A gh that answers from a file, with a CI graded by review-round.js
-│   │   ├── build-shop.js            # Builds the repo a pr-loop-* eval case works in
+│   │   ├── build-shop.js            # Builds the repo an eval case with a shop.json works in
 │   │   └── shop/                    # That repo's first commit
 │   └── scripts/                     # Each with a *.test.js beside it, or covered by ci-review.test.js
 │       ├── ci-review.js             # The review job's steps around the model: prepare, check, publish

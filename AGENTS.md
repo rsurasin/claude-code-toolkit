@@ -65,8 +65,8 @@ the ruleset on `main` is what blocks a direct or forced push there.
     the verify skill ran in the PR body)
   - `replay/`: a real PR's saved data, run by `replay.test.js`;
     `build-pr.js`, which builds the `ci-reviewer-*` eval cases' PRs; and
-    `fake-gh.js` with `build-shop.js`, the `gh` and the repo the
-    `pr-loop-*` cases and `pr-loop.test.js` run against
+    `fake-gh.js` with `build-shop.js`, the `gh` and the repo that
+    `pr-loop.test.js` and every eval case with a `shop.json` run against
 - `.claude/skills/verify/` — how to prove a change to this repo works, by
   what it touches. Run it before opening or updating a PR here.
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
@@ -149,6 +149,11 @@ When renaming or changing a component, grep its name across `skills/`,
 - **Unattended is defined; doubt means attended.** Only a headless run, or one
   told up front not to stop and ask, is unattended; it never proceeds for the
   user, lowers a severity, or makes a one-way-door change.
+- **No stacked PRs.** `dev-tasks` works an accepted plan's tasks and opens one
+  PR per phase without asking. CI and the ruleset cover only PRs into the base,
+  so a phase that needs an open PR's code stays local and unpushed until that
+  PR merges, one phase ahead at most. The base has to pass the repo's check
+  before any work starts on it.
 - **The PR tells the human what to look at,** so the human only merges. CI's
   round comment lists the risk, the unresolved findings and what needs a
   person; the PR body's `Needs human review` holds only what the author

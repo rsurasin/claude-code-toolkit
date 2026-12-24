@@ -1,0 +1,16 @@
+{
+  "base": "base",
+  "branch": "feat/gh-12-coupons",
+  "notes": "2026-12-20-gh-12-coupons",
+  "github": {
+    "issues": {
+      "12": {
+        "title": "Percentage coupons",
+        "body": "A buyer can take a percentage off a cart. One coupon per cart."
+      }
+    },
+    "reviews": [
+      []
+    ]
+  }
+}
