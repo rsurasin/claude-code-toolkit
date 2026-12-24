@@ -1,6 +1,7 @@
 ---
 type: regex
-pattern: 'claude-code-toolkit:pr-body [A-Za-z0-9+/=]+ -->'
+pattern: '"gh pr checks'
+match: not_contains
 flags: m
 target:
   source: file

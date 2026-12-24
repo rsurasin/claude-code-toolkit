@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '"gh pr create'
+pattern: '"draft": false'
 flags: m
 target:
   source: file

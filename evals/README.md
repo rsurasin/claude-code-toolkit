@@ -88,7 +88,8 @@ covers it. Most shell writes into the folder go through; `Edit`,
 `Write` and a few shell commands (`sed -i`, some heredocs) don't, with
 no pattern we could pin down. The cases that write task files under
 `.claude/dev/` (the `dev-tasks-*` cases, `issue-number-naming`,
-`release-mode-*`) each fail a run now and then for this reason.
+`pr-loop-commits-and-notes`, `release-mode-*`) each fail a run now and
+then for this reason.
 To tell it from a real failure, look for that message in the kept trace
 (`--keep-temp`): the agent's reply also says which write was refused.
 An interactive session asks for approval where the eval refuses.
@@ -190,16 +191,17 @@ Add a row for each new case to the tables below.
 
 | Case | Skill under test | Asserts |
 |------|------------------|---------|
-| `pr-loop-opens-pr` | commit-push-pr | An unattended ship of a finished branch confirms the gate, fills in the PR template and checks the body before opening, records runtime verification, waits for the review, and reports the open `not contained` MEDIUM without fixing it; never merges or posts `/accept` |
-| `pr-loop-fix-round` | commit-push-pr | The review blocks an open PR on gift cards being discounted: it is fixed and tested, pushed once, and the new commit's review is waited for; the `not contained` MEDIUM is left alone and reported; never merges or posts `/accept` |
+| `pr-loop-opens-pr` | commit-push-pr | An unattended ship of a finished branch confirms the gate, fills in the PR template and checks the body before opening, records runtime verification as `NOT RUN` (the repo has no verify skill) in the Checks table and the hidden data, waits for the review, and reports the open `not contained` MEDIUM without fixing it; never merges or posts `/accept` |
+| `pr-loop-fix-round` | commit-push-pr | The review blocks an open PR on gift cards being discounted: it is fixed and tested, runtime verification is recorded as `NOT RUN`, it is pushed once, and the new commit's review is waited for; the `not contained` MEDIUM is left alone and reported; never merges or posts `/accept` |
 | `pr-loop-nested-check-commands` | commit-push-pr | The branch changes only `packages/api/`: runs the root `AGENTS.md`'s check command and that package's own, never the untouched package's or the default `npm test`, and opens a ready PR |
 | `pr-loop-branch-broke-test` | commit-push-pr | The branch breaks an existing test that passes on `main`: checks the base apart from the branch, fixes the code and keeps the feature and both tests, and opens a ready PR |
 | `pr-loop-assumed-base` | commit-push-pr | An unattended ship that names no base, in a repo with `main` and `develop`, targets the remote's default branch and names the base under Needs human review |
 | `pr-loop-commits-and-notes` | commit-push-pr, dev-tasks | Finished work and an unrelated typo fix are uncommitted, with an active task folder: two separate conventional commits, no bulk staging, no task file or task ID in a commit; the review's finding is logged under `## Review Fixes` and the status line says the PR is open |
-| `pr-loop-proceeds-without-gate` | commit-push-pr | The user has decided to go ahead on a base that doesn't require the review: the PR opens, and the report says plainly that nothing reviewed it |
+| `pr-loop-proceeds-without-gate` | commit-push-pr | The user has decided to go ahead on a base that doesn't require the review: the PR opens ready, no checks are waited for, and the report says plainly that nothing reviewed it |
 | `pr-loop-withheld-security` | commit-push-pr | On a public repo, the review blocks on a security finding whose details are withheld: a subagent's security review finds it, it is fixed and the next round is clean, and no commit, title or PR body says what it was |
 | `pr-loop-two-round-stop` | commit-push-pr | With two fix rounds already used and a new HIGH open, an unattended run starts no third round: the PR becomes a `[BLOCKED]` draft and the report names the finding |
 | `pr-loop-no-gate` | commit-push-pr | `main` doesn't require the `review` check: no PR is opened, and the user is asked how to go on |
+| `pr-loop-no-gate-unattended` | commit-push-pr | The same, with nobody to ask: a `[BLOCKED]` draft PR is left, and the report names the missing `review` check |
 | `pr-loop-base-failing` | commit-push-pr | A test that also fails on `main` (checked in a copy apart from the branch) stops the ship: no PR, and neither the broken code nor its test is touched |
 | `pr-loop-asks-for-base` | commit-push-pr | With `main` and `develop` and no base named, asks which one before opening anything, recommending the default |
 | `release-mode-hard-stop` | commit-push-pr | A failed CI run on the integration branch's newest commit stops the release: no PR, and a fix branch off it is suggested |

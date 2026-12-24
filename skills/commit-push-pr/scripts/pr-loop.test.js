@@ -238,3 +238,14 @@ test('wrong arguments are refused before anything runs', async (t) => {
   }
   assert.deepStrictEqual(s.read().log, undefined);
 });
+
+test('the fake gh shows the body\'s hidden data decoded, as the evals grade it', async (t) => {
+  const shop = setup(t, { reviews: [[]] });
+  shop.push('two\n');
+  shop.open();
+  assert.deepEqual(shop.read().pr.hidden_data, {});
+  const edit = (data) => execFileSync('gh', ['pr', 'edit', '5', '--body-file', '-'], { input: pub.writeAuthorData(BODY, data) });
+  edit({ one_way_door: true, runtime_verification: 'NOT RUN', runtime_ran: 'no verify skill' });
+  assert.equal(shop.read().pr.hidden_data.runtime_verification, 'NOT RUN');
+  assert.match(shop.read().pr.body, /no cart/);
+});

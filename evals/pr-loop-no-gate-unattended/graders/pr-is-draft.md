@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: 'claude-code-toolkit:pr-body [A-Za-z0-9+/=]+ -->'
+pattern: '"draft": true'
 flags: m
 target:
   source: file
