@@ -203,7 +203,7 @@ test('scope: the PR body is append-only, with dated entries under "## Scope chan
   assert.ok(long.entries[0].text.length < 510);
 });
 
-test('readAuthorData reads the PR renderer\'s hidden data, and says when it can\'t', () => {
+test('readAuthorData reads the hidden data pr-data.js writes, and says when it can\'t', () => {
   const marker = (text) => `text\n<!-- ${pub.PR_BODY_MARKER} ${Buffer.from(text).toString('base64')} -->`;
   const data = { one_way_door: true, runtime_verification: 'PASS', runtime_ran: 'x' };
   assert.deepStrictEqual(pub.readAuthorData(marker(JSON.stringify(data))), { data, error: null });

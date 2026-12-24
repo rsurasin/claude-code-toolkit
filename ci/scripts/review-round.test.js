@@ -1,6 +1,6 @@
 'use strict';
 
-// End to end: the reviewer's v2 report and what the workflow fetched, through
+// End to end: the reviewer's report and what the workflow fetched, through
 // validateReport, the risk and the summary, and back in as the next round.
 
 const test = require('node:test');

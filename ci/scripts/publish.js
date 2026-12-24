@@ -267,7 +267,7 @@ function scopeChanges(snapshot, raw, currentIssue) {
 }
 
 /**
- * The author's data in the PR body (written by the PR renderer):
+ * The author's data in the PR body (written by pr-data.js):
  * `{ data, error }`. No marker is no data; a marker that can't be read is an
  * error, because it may have claimed a one-way door.
  */
