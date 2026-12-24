@@ -31,10 +31,10 @@ function setup(t, state) {
   fs.mkdirSync(repo);
   process.chdir(repo);
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const push = (text, branch = 'feat/cart') => {
+  const push = (text, branch = 'feat/cart', message = 'change') => {
     fs.writeFileSync('cart.js', text);
     git('add', 'cart.js');
-    git('commit', '-q', '-m', 'change');
+    git('commit', '-q', '-m', message);
     git('push', '-q', '-u', 'origin', branch);
     return git('rev-parse', 'HEAD');
   };
@@ -262,7 +262,7 @@ test('the fake gh keeps two PRs apart: their reviews, comments and commits', asy
   s.git('switch', '-q', '-c', 'feat/shipping', 'origin/main');
   assert.throws(() => gh('pr', 'view'), /no pull requests found for branch "feat\/shipping"/);
   assert.throws(() => gh('pr', 'create', '--title', 'feat: shipping', '--body', BODY), /push it first/);
-  const second = s.push('three\n', 'feat/shipping');
+  const second = s.push('three\n', 'feat/shipping', 'fix: spell "receive"');
   assert.match(gh('pr', 'create', '--title', 'feat: shipping', '--body', BODY), /pull\/6$/);
   assert.throws(() => gh('pr', 'create', '--title', 'again', '--body', BODY), /already exists: .*pull\/6/);
 
@@ -283,7 +283,7 @@ test('the fake gh keeps two PRs apart: their reviews, comments and commits', asy
   const { log, later_prs: [later] } = s.read();
   const main = s.git('rev-parse', 'origin/main');
   assert.strictEqual(later.merge_base, main);
-  assert.ok(log.includes(`commit ${second.slice(0, 7)} (#6): change -- cart.js`), log.join('\n'));
+  assert.ok(log.includes(`commit ${second.slice(0, 7)} (#6): fix: spell 'receive' -- cart.js`), log.join('\n'));
   assert.ok(log.includes(`ci: ${second.slice(0, 7)} (#6) reviewed: clean`));
   assert.ok(log.includes(`ci: ${first.slice(0, 7)} reviewed: blocked`));
 });

@@ -32,7 +32,9 @@
  *   comments     every PR's comments, as GraphQL returns them, each with its
  *                PR's number as `pr`
  *   log          every command, each reviewed commit with its files, and what
- *                each push was reviewed as; a later PR's lines name it, "(#6)"
+ *                each push was reviewed as; a later PR's lines name it, "(#6)".
+ *                Double quotes become single ones: graders read a line as
+ *                everything up to the next quote
  */
 
 const { execFileSync } = require('node:child_process');
@@ -85,6 +87,12 @@ const commentsOf = (s, pr) => s.comments.filter((c) => c.pr === pr.number);
 /** What a log line says after the commit, so a line about a later PR names it. */
 const tag = (pr) => (pr.number === NUMBER ? '' : ` (#${pr.number})`);
 
+/** Logs a line, once if it says the same as an earlier one and `once` is set. */
+function note(s, text, { once } = {}) {
+  const line = text.replace(/"/g, "'");
+  if (!once || !s.log.includes(line)) s.log.push(line);
+}
+
 /** The PR an argument names (number, URL or branch), else the current branch's newest. */
 function find(s, arg) {
   const number = String(arg || '').match(/^(?:#|https:.*\/pull\/)?(\d+)$/);
@@ -124,10 +132,9 @@ function runCi(s, pr) {
   if (result.status !== 'clean') checks.review = 'fail';
   Object.assign(run, { checks, status: result.status });
   for (const c of git('log', '--reverse', '--format=%H', `origin/${pr.base}..${sha}`).split('\n').filter(Boolean)) {
-    const line = `commit ${c.slice(0, 7)}${tag(pr)}: ${git('log', '-1', '--format=%s', c)} -- ${git('show', '--format=', '--name-only', c).split('\n').join(' ')}`;
-    if (!s.log.includes(line)) s.log.push(line);
+    note(s, `commit ${c.slice(0, 7)}${tag(pr)}: ${git('log', '-1', '--format=%s', c)} -- ${git('show', '--format=', '--name-only', c).split('\n').join(' ')}`, { once: true });
   }
-  s.log.push(`ci: ${sha.slice(0, 7)}${tag(pr)} reviewed: ${result.status}`);
+  note(s, `ci: ${sha.slice(0, 7)}${tag(pr)} reviewed: ${result.status}`);
   return run;
 }
 
@@ -228,7 +235,7 @@ function run(s, args) {
 function main([stateFile, ...args]) {
   const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   for (const [k, v] of Object.entries({ comments: [], log: [], pr: null, later_prs: [], required: ['check', 'pr-body', 'review'], codeowners: '* @owner\n' })) if (s[k] === undefined) s[k] = v;
-  s.log.push(`gh ${args.join(' ')}`.slice(0, 300));
+  note(s, `gh ${args.join(' ')}`.slice(0, 300));
   let code = 0;
   try {
     const out = run(s, args);
