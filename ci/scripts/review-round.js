@@ -253,6 +253,8 @@ function runRound(input, { repoRoot } = {}) {
     baseRef: input.base_ref, reviewedIn: regrade ? last.reviewed_in : round, reviewerGaps: regrade ? last.reviewer_gaps : report.gaps.length,
     gaps: [...mustSee, ...reviewerGaps],
   });
+  const known = new Set(rounds.flatMap((r) => r.findings.map((f) => f.id)));
+  const open = findings.filter((f) => f.status !== 'resolved');
   return {
     stale: false,
     unchanged,
@@ -265,6 +267,13 @@ function runRound(input, { repoRoot } = {}) {
     comment: unchanged ? null : summary.text,
     inline: regrade ? [] : pub.planInline(findings, pub.diffLines(input.changed_files), threads, { publicRepo }).inline,
     resolve_threads: pub.threadsToResolve(threads, findings),
+    // What the overview comment says about this round (overview.js).
+    overview: {
+      findings: open.filter((f) => !known.has(f.id)).map((f) => ({ id: f.id, line: pub.overviewLine(f, { publicRepo }) })),
+      resolved: findings.filter((f) => f.status === 'resolved').map((f) => f.id),
+      still_open: open.filter((f) => known.has(f.id)).map((f) => f.id),
+      needs,
+    },
     errors: [],
   };
 }

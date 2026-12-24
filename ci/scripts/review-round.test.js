@@ -120,6 +120,7 @@ test('three rounds: threads, resolved findings, first grades and scope carry fro
   assert.strictEqual(r1.status, 'blocked');
   assert.deepStrictEqual(r1.inline, []);
   assert.deepStrictEqual(pub.decodeState(r1.comment).threads, { F1: 'PRRT_1' });
+  assert.deepStrictEqual(r1.overview.findings.map((f) => f.line), ['- **F1** [HIGH] `src/a.js:10` — retries double-charge', '- **F2** [MEDIUM] `src/other.js:3` — retries double-charge']);
 
   // Round 2 lowers F1, leaves F2 out, and the author logged new scope.
   const body2 = `${PR_BODY}\n\n## Scope changes\n- 2026-12-24 also handle Y\n`;
@@ -140,6 +141,7 @@ test('three rounds: threads, resolved findings, first grades and scope carry fro
   assert.strictEqual(r3.risk.label, 'LOW');
   assert.deepStrictEqual(r3.resolve_threads, [{ id: 'F1', thread: 'PRRT_1' }]);
   assert.match(r3.comment, /- issue #7 was edited after round 1/);
+  assert.deepStrictEqual([r2.overview.findings, r2.overview.still_open, r3.overview.resolved], [[], ['F1', 'F2'], ['F1', 'F2']]);
 });
 
 test('a code owner accepts a finding; anyone else, or an edited comment, is only listed', () => {
@@ -308,7 +310,7 @@ test('text from the author, commenters and the reviewer stays text', () => {
 test('security details stay off a public repo', () => {
   const sec = high({ security: true, what: 'SQL built from input' });
   const pubRun = runRound(input({ public_repo: true, report: report([sec]) }));
-  assert.doesNotMatch(JSON.stringify([pubRun.comment, pubRun.inline]), /SQL built|src\/a\.js|charged twice/);
+  assert.doesNotMatch(JSON.stringify([pubRun.comment, pubRun.inline, pubRun.overview]), /SQL built|src\/a\.js|charged twice/);
   assert.match(pubRun.comment, /1 security finding with details withheld/);
   assert.match(runRound(input({ report: report([sec]) })).comment, /SQL built from input/);
   // Nor through the reviewer's text outside the finding.

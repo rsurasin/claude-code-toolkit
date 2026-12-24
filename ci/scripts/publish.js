@@ -605,8 +605,16 @@ function needsReview(rounds, { headSha, baseRef, rerun, commands }) {
   return rerun && !commands.some((at) => at > last.created_at);
 }
 
+/** One finding as a line of the overview comment (overview.js). */
+function overviewLine(f, { publicRepo }) {
+  const shown = withhold(f, { publicRepo });
+  const where = shown.withheld || !f.file ? '' : ` ${codeSpan(`${f.file}${f.line ? `:${f.line}` : ''}`)}`;
+  return `- **${shown.id}** [${shown.severity}]${shown.status === 'existing' ? ' existing' : ''}${where} — ${shown.what}`;
+}
+
 module.exports = {
   needsReview,
+  overviewLine,
   MARKER,
   PR_BODY_MARKER,
   COMMENT_LIMIT,
