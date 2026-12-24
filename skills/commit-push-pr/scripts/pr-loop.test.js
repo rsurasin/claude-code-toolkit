@@ -11,6 +11,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { decide, addDecisions, main } = require('./pr-loop');
 const { install } = require('../../../ci/replay/fake-gh');
+const { build } = require('../../../ci/replay/build-shop');
 const pub = require('../../../ci/scripts/publish');
 
 const TEMPLATE = '## Summary\n<!-- what -->\n**Before:**\n\n## Testing\n1.\n';
@@ -248,4 +249,75 @@ test('the fake gh shows the body\'s hidden data decoded, as the evals grade it',
   edit({ one_way_door: true, runtime_verification: 'NOT RUN', runtime_ran: 'no verify skill' });
   assert.equal(shop.read().pr.hidden_data.runtime_verification, 'NOT RUN');
   assert.match(shop.read().pr.body, /no cart/);
+});
+
+test('the fake gh keeps two PRs apart: their reviews, comments and commits', async (t) => {
+  const s = setup(t, { reviews: [[finding()], []] });
+  const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const first = s.push('two\n');
+  s.open();
+  assert.strictEqual((await s.wait(first)).next, 'fix');
+  s.git('switch', '-q', '-c', 'feat/shipping', 'origin/main');
+  assert.throws(() => gh('pr', 'view'), /no pull requests found for branch "feat\/shipping"/);
+  assert.throws(() => gh('pr', 'create', '--title', 'feat: shipping', '--body', BODY), /push it first/);
+  const second = s.push('three\n', 'feat/shipping');
+  assert.match(gh('pr', 'create', '--title', 'feat: shipping', '--body', BODY), /pull\/6$/);
+  assert.throws(() => gh('pr', 'create', '--title', 'again', '--body', BODY), /already exists: .*pull\/6/);
+
+  // The second list entry is the second PR's review: clean, and its round 1.
+  const waited = JSON.parse((await s.run('wait', '--pr', 6, '--sha', second, '--json')).out);
+  assert.deepStrictEqual([waited.next, waited.round], ['done', 1]);
+  assert.strictEqual((await s.wait(first)).next, 'fix');
+  gh('pr', 'comment', '6', '--body', 'on the second');
+  gh('pr', 'edit', 'feat/shipping', '--title', 'feat: shipping cost');
+  const seen = (n) => JSON.parse(gh('pr', 'view', String(n), '--json', 'title,comments,headRefOid,state'));
+  assert.deepStrictEqual([seen(5).title, seen(5).comments.length, seen(5).headRefOid], ['feat: cart', 1, first]);
+  assert.deepStrictEqual([seen(6).title, seen(6).comments.length, seen(6).headRefOid], ['feat: shipping cost', 2, second]);
+  assert.deepStrictEqual(JSON.parse(gh('pr', 'list', '--json', 'number')).map((p) => p.number), [6, 5]);
+  assert.deepStrictEqual(JSON.parse(gh('pr', 'list', '--head', 'feat/cart', '--json', 'number')).map((p) => p.number), [5]);
+
+  const { log, later_prs: [later] } = s.read();
+  const main = s.git('rev-parse', 'origin/main');
+  assert.strictEqual(later.merge_base, main);
+  assert.ok(log.includes(`commit ${second.slice(0, 7)} (#6): change -- cart.js`), log.join('\n'));
+  assert.ok(log.includes(`ci: ${second.slice(0, 7)} (#6) reviewed: clean`));
+  assert.ok(log.includes(`ci: ${first.slice(0, 7)} reviewed: blocked`));
+});
+
+test('build-shop: a merged PR the clone has not fetched, and the next branch on top of it', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'build-shop-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (name, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, 'case', name)), { recursive: true });
+    fs.writeFileSync(path.join(root, 'case', name), text);
+  };
+  for (const [folder, file] of [['one', 'a.js'], ['two', 'a.js'], ['three', 'b.js']]) write(`${folder}/${file}`, `'${folder}';\n`);
+  write('shop.json', JSON.stringify({
+    branch: 'feat/a', commits: [{ message: 'feat: a', files: 'one' }, { message: 'fix: a', files: 'two' }],
+    pr: { title: 'feat: a', body: BODY, merged: true }, next: { branch: 'feat/b', commits: [{ message: 'feat: b', files: 'three' }] }, github: { reviews: [[]] },
+  }));
+  build(path.join(root, 'case'), root);
+
+  const shop = path.join(root, 'shop');
+  const run = (cmd, ...args) => execFileSync(cmd, args, { cwd: shop, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const subjects = (range) => run('git', 'log', '--format=%s', range).split('\n');
+  assert.deepStrictEqual(subjects('feat/b'), ['feat: b', 'fix: a', 'feat: a', 'feat: cart']);
+  assert.deepStrictEqual(subjects('origin/main'), ['feat: cart']);
+  assert.strictEqual(run('git', 'ls-remote', 'origin', 'refs/heads/feat/b'), '');
+  const gh = (...args) => JSON.parse(run(path.join(root, 'bin/gh'), ...args));
+  const pr = gh('pr', 'view', '5', '--json', 'state,mergedAt,mergeCommit,headRefOid');
+  assert.deepStrictEqual([pr.state, pr.mergedAt, pr.headRefOid], ['MERGED', '2026-12-24T12:00:00Z', run('git', 'rev-parse', 'feat/a')]);
+  assert.deepStrictEqual([gh('pr', 'list', '--json', 'number'), gh('pr', 'list', '--state', 'all', '--json', 'number')], [[], [{ number: 5 }]]);
+
+  // What the skill says to do next, and what the fake CI then sees.
+  run('git', 'fetch', '-q', 'origin');
+  assert.deepStrictEqual(subjects('origin/main'), ['feat: a (#5)', 'feat: cart']);
+  assert.strictEqual(run('git', 'rev-parse', 'origin/main'), pr.mergeCommit.oid);
+  run('git', 'rebase', '-q', '--onto', 'origin/main', 'feat/a');
+  run('git', 'push', '-q', '-u', 'origin', 'feat/b');
+  run(path.join(root, 'bin/gh'), 'pr', 'create', '--title', 'feat: b', '--body', BODY);
+  for (let i = 0; i < 2; i++) run(path.join(root, 'bin/gh'), 'pr', 'checks', '6');
+  const { pr: merged, later_prs: [later], log } = JSON.parse(fs.readFileSync(path.join(root, 'github.json'), 'utf8'));
+  assert.strictEqual(later.merge_base, merged.merged.sha);
+  assert.deepStrictEqual(log.filter((l) => l.startsWith('commit') && l.includes('(#6)')).map((l) => l.replace(/^commit \w+/, '')), [' (#6): feat: b -- b.js']);
 });
