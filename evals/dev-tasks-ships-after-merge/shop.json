@@ -1,0 +1,39 @@
+{
+  "branch": "feat/gh-12-coupons",
+  "commits": [
+    {
+      "message": "feat(cart): percentage coupons",
+      "files": "head"
+    },
+    {
+      "message": "fix(cart): refuse a percent outside 0 to 100",
+      "files": "fix"
+    }
+  ],
+  "notes": "2026-12-20-gh-12-coupons",
+  "pr": {
+    "title": "feat(cart): percentage coupons",
+    "body": "## Summary\n**Before:** no coupons.\n**After:** `applyCoupon(items, percent)` takes a percentage off.\n\nRefs #12\n",
+    "merged": true
+  },
+  "next": {
+    "branch": "feat/gh-12-redeem",
+    "commits": [
+      {
+        "message": "feat(cart): redeem coupon codes",
+        "files": "next"
+      }
+    ]
+  },
+  "github": {
+    "issues": {
+      "12": {
+        "title": "Coupon codes",
+        "body": "A buyer can take a percentage off a cart by typing a coupon code."
+      }
+    },
+    "reviews": [
+      []
+    ]
+  }
+}

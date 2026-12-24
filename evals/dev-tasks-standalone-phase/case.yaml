@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: dev-tasks-standalone-phase
+context:
+  scaffold_script: setup.sh
