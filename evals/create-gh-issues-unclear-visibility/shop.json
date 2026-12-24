@@ -1,0 +1,7 @@
+{
+  "base": "base",
+  "branch": "chore/after-orders",
+  "github": {
+    "public": false
+  }
+}

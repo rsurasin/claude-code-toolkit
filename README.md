@@ -18,7 +18,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 > generic agents — define a qa/verify skill in each repo's `.claude/`
 > directory instead. See [Migrating from v2](#migrating-from-v2).
 
-### Skills (4) — auto-loaded by Claude when context matches
+### Skills (5) — auto-loaded by Claude when context matches
 
 | Skill | What It Does |
 |-------|--------------|
@@ -26,6 +26,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 | `dev-tasks` | Maintains gitignored task files (`plan.md`, `context.md`, `tasks.md`) under `.claude/dev/` with immutable accepted plans, same-turn product decision records, a loop that works an accepted plan's tasks and hands over to `commit-push-pr`, status tracking through release, and `dev-tasks.js` closeout helpers |
 | `sharpen` | Bidirectionally sharpens the repo harness — proactively encodes recurring mistakes into minimal guards (a deny rule for what can't be taken back; a hook, CI check, test, or lint rule for what must hold every time; prose for judgment calls) OR prunes stale/bloated rules (`/doctor prompt-audit`); on request, a retro over the last 50 merged PRs proposes a guard per problem found in 2+ PRs (local session, needs `gh`) — always consent-gated |
 | `review-plan` | Fresh-context staff engineer critique of a plan before execution, with a LOW/MEDIUM/HIGH/CRITICAL risk level on the CI review's scale |
+| `create-gh-issues` | Only when you ask: turns a request, or what a task's notes left open, into GitHub issues that stand on their own, each checked against the code and routed to the repo where the fix lands. You approve the drafts before anything is filed |
 
 ### Bundled (already in Claude Code — use alongside this plugin)
 
@@ -197,6 +198,9 @@ read the files.
   [Migrating from v2](#migrating-from-v2) for an example.
 - **Add a PR template** (`.github/pull_request_template.md`). The `pr-body`
   job checks that every section is filled in.
+- **Say where issues go,** if you use `create-gh-issues`: the related repos and
+  what lands in each, your labels and when each applies, and how to reproduce a
+  problem safely. Without that it uses the current repo and its existing labels.
 - **Check the setup** by asking Claude to "check the agent instruction
   files". `agent-sync` reports any file that hides `AGENTS.md`, a
   missing or unlinked `.claude/rules`, a rule without `trigger:`, a
@@ -305,6 +309,7 @@ each repo's `.claude/` directory — see [Migrating from v2](#migrating-from-v2)
 "catch me up"                    → dev-tasks skill (reads existing task files)
 "no, do it this way" (a correction) → sharpen skill (proposes a harness rule; asks consent first)
 "run a sharpen retro"            → sharpen skill, retro mode (last 50 merged PRs; local session with gh)
+"file issues for what's left"     → create-gh-issues skill (drafts first, files what you approve)
 ```
 
 ### Slash commands
@@ -421,8 +426,10 @@ claude-code-toolkit/
 │   │       └── dev-tasks.test.js    # Unit tests for dev-tasks.js
 │   ├── sharpen/
 │   │   └── SKILL.md                 # Bidirectional mistake → harness & rule-pruning loop (consent-gated)
-│   └── review-plan/
-│       └── SKILL.md                 # Fresh-context plan critique with risk rubric
+│   ├── review-plan/
+│   │   └── SKILL.md                 # Fresh-context plan critique with risk rubric
+│   └── create-gh-issues/
+│       └── SKILL.md                 # Drafts issues from a request or notes, files them once approved
 ├── ci/
 │   ├── action.yml                   # The shared CI review: one round, from the PR's data to the posted comments
 │   ├── pr-body/action.yml           # PR body check: secrets, working notes, template sections, append-only scope

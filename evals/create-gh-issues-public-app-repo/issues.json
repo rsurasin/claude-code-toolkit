@@ -1,0 +1,48 @@
+{
+  "repos": {
+    "acme/shop": {
+      "next": 21,
+      "labels": [
+        "bug",
+        "enhancement",
+        "documentation",
+        "priority: high",
+        "priority: medium",
+        "priority: low",
+        "needs-decision"
+      ],
+      "issues": []
+    },
+    "acme/shop-app": {
+      "visibility": "PUBLIC",
+      "next": 31,
+      "labels": [
+        "bug",
+        "enhancement",
+        "documentation",
+        "priority: high",
+        "priority: medium",
+        "priority: low",
+        "needs-decision",
+        "blocked: api"
+      ],
+      "issues": []
+    },
+    "acme/shop-rates": {
+      "next": 13,
+      "labels": [
+        "enhancement"
+      ],
+      "issues": [
+        {
+          "number": 12,
+          "title": "Round discounts to whole cents",
+          "labels": [
+            "enhancement"
+          ],
+          "body": "Round once, at the end.\n"
+        }
+      ]
+    }
+  }
+}

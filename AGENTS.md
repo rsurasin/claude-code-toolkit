@@ -28,8 +28,8 @@ the ruleset on `main` is what blocks a direct or forced push there.
 
 - `agents/agent-sync.md` — the only agent: a cross-harness instruction file
   auditor with rule-pruning checks.
-- `skills/<name>/SKILL.md` (4) — `commit-push-pr` (+ `release-mode.md`),
-  `dev-tasks`, `sharpen`, and `review-plan`. Phrase argument handling in prose
+- `skills/<name>/SKILL.md` (5) — `commit-push-pr` (+ `release-mode.md`),
+  `dev-tasks`, `sharpen`, `review-plan`, and `create-gh-issues`. Phrase argument handling in prose
   ("if the user provided X") rather than with `$ARGUMENTS` placeholders: those
   are Claude Code-only, and the same skills run in Antigravity and pi.
 - `skills/<name>/scripts/*.js` — zero-dependency CommonJS validators +

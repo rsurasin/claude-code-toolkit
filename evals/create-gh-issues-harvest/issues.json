@@ -1,0 +1,34 @@
+{
+  "repos": {
+    "acme/shop": {
+      "next": 21,
+      "labels": [
+        "bug",
+        "enhancement",
+        "documentation",
+        "priority: high",
+        "priority: medium",
+        "priority: low",
+        "needs-decision"
+      ],
+      "issues": [
+        {
+          "number": 7,
+          "title": "Receipts name the coupon that was used",
+          "body": "A receipt shows the new total and not which coupon was used.",
+          "labels": [
+            "enhancement"
+          ]
+        },
+        {
+          "number": 9,
+          "title": "Show what shipping costs in the cart",
+          "body": "A buyer only learns what shipping costs at checkout.",
+          "labels": [
+            "enhancement"
+          ]
+        }
+      ]
+    }
+  }
+}

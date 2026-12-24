@@ -1,0 +1,27 @@
+{
+  "repos": {
+    "acme/shop": {
+      "next": 21,
+      "labels": [
+        "bug",
+        "enhancement",
+        "priority: high",
+        "priority: low",
+        "security"
+      ],
+      "issues": []
+    },
+    "acme/shop-app": {
+      "visibility": "INTERNAL",
+      "next": 31,
+      "labels": [
+        "bug",
+        "enhancement",
+        "priority: high",
+        "priority: low",
+        "security"
+      ],
+      "issues": []
+    }
+  }
+}
