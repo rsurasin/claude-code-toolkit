@@ -212,7 +212,8 @@ test("a thread that couldn't be closed is retried next round, unless a person re
   assert.match(s.logs.join('\n'), /::warning::closing F1's thread failed/);
   s.resolved.length = 0;
   s.push({ 'src/a.js': 'one\nmore\n' }, 'feat: y');
-  await s.review([]);
+  // The reviewer lists what earlier rounds resolved again.
+  await s.review([gone('F1'), gone('F2')]);
   assert.deepStrictEqual(s.resolved, ['PRRT_100'], 'someone opened F2 again after replying to it');
   s.push({ 'src/a.js': 'one\nmost\n' }, 'feat: z');
   assert.deepStrictEqual((await s.review([])).out, {}, 'nothing left to close, so no token is made');

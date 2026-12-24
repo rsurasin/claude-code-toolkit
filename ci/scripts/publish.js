@@ -397,9 +397,10 @@ function detailLines(f) {
 }
 
 /**
- * Threads to resolve: a finding with a thread that this round reports
- * resolved, or, as a `retry`, that an earlier one did, since closing it may
- * have failed then. A resolved finding's ID is never used again.
+ * Threads to resolve: a finding with a thread that this round is the first
+ * to report resolved, or, as a `retry`, that an earlier one did, since
+ * closing it may have failed then. The reviewer lists a resolved finding
+ * again each round, and its ID is never used for another.
  */
 function threadsToResolve(threads, findings, rounds = []) {
   const ids = (list) => new Set(list.filter((f) => f.status === 'resolved').map((f) => f.id));
@@ -407,7 +408,7 @@ function threadsToResolve(threads, findings, rounds = []) {
   const before = ids(rounds.flatMap((r) => r.findings));
   return Object.entries(threads || {})
     .filter(([id]) => now.has(id) || before.has(id))
-    .map(([id, thread]) => ({ id, thread, ...(now.has(id) ? {} : { retry: true }) }));
+    .map(([id, thread]) => ({ id, thread, ...(before.has(id) ? { retry: true } : {}) }));
 }
 
 /**
