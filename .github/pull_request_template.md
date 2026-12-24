@@ -64,10 +64,10 @@ CI posts its own results on the PR; list them here once they're in. -->
 ## Risk
 <!-- Pick one level and justify it in 1–2 sentences.
 - LOW: a two-way door, and every applicable check PASS.
-- MEDIUM: a two-way door with a minor gap (for example runtime verification
-  NOT RUN), or only LOW findings left unresolved.
-- HIGH: a one-way door with clean checks; tests or review NOT RUN; or an
-  unresolved MEDIUM or HIGH finding.
+- MEDIUM: a two-way door with a minor gap, or only LOW findings left
+  unresolved.
+- HIGH: a one-way door with clean checks; tests, review or runtime
+  verification NOT RUN; or an unresolved MEDIUM or HIGH finding.
 - CRITICAL: a one-way door plus any gap or finding; failing tests; an
   unresolved CRITICAL finding; or a serious performance regression.
 One-way doors are data migrations, data deletion, public API, schema or

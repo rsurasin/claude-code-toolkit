@@ -404,8 +404,10 @@ for it.
 claude-code-toolkit/
 ├── .claude/
 │   ├── settings.json                # This repo's Stop hook and deny rules for agent sessions
-│   └── hooks/
-│       └── on-stop.js               # Stop hook: runs the verify command, sends Claude back on failure (3 tries)
+│   ├── hooks/
+│   │   └── on-stop.js               # Stop hook: runs the verify command, sends Claude back on failure (3 tries)
+│   └── skills/
+│       └── verify/SKILL.md          # How to prove a change to this repo works, by what it touches
 ├── .claude-plugin/
 │   ├── plugin.json                  # Plugin manifest
 │   └── marketplace.json             # Distribution catalog
@@ -413,8 +415,7 @@ claude-code-toolkit/
 │   ├── pull_request_template.md     # The PR format every agent fills in
 │   ├── CODEOWNERS                   # The maintainer owns every path
 │   └── workflows/
-│       ├── ci.yml                   # CI: repo consistency check + unit tests on pushes and PRs to main
-│       └── claude-review.yml        # Advisory Claude review of each PR, following REVIEW.md from the base
+│       └── ci.yml                   # CI: check (consistency + unit tests), pr-body and review jobs
 ├── agents/
 │   ├── code-reviewer.md             # Single-pass fresh-context PR/branch review & grading
 │   └── agent-sync.md                # Cross-harness instruction file auditor & rule-pruning checker
@@ -445,18 +446,23 @@ claude-code-toolkit/
 │   └── review-plan/
 │       └── SKILL.md                 # Fresh-context plan critique with risk rubric
 ├── ci/
-│   ├── reviewer.md                  # The shared CI review prompt (writes the code-review/v2 report)
-│   └── scripts/
-│       ├── publish.js               # CI review comments: per-round summary + hidden state, threads, withheld security details
-│       ├── publish.test.js          # Fixture tests for publish.js
-│       ├── review-round.js          # The one entry point: a round's input checked once, its comments out
-│       ├── review-round.test.js     # End-to-end tests: report to comment, and back in as the next round
-│       ├── risk.js                  # CI risk rubric, one-way-door call, code-owner overrides
-│       ├── risk.test.js             # Truth-table and parser tests for risk.js
-│       ├── transcript.js            # Session record: what the CI review ran, from its transcript
-│       ├── transcript.test.js       # Tests for transcript.js
-│       ├── untrusted.js             # Whose PR comment counts, and the cleaner for outside text
-│       └── untrusted.test.js        # Tests for untrusted.js
+│   ├── action.yml                   # The shared CI review: one round, from the PR's data to the posted comments
+│   ├── pr-body/action.yml           # PR body check: secrets, working notes, append-only scope
+│   ├── reviewer.md                  # The review prompt (writes the code-review/v2 report)
+│   ├── replay/
+│   │   ├── pr-71.json               # A real PR's data as GitHub returned it, run by replay.test.js
+│   │   └── build-pr.js              # Builds the PR a ci-reviewer-* eval case describes
+│   └── scripts/                     # Each with a *.test.js beside it, or covered by ci-review.test.js
+│       ├── ci-review.js             # The review job's steps around the model: prepare, check, publish
+│       ├── github.js                # The few GitHub API calls the jobs make
+│       ├── overview.js              # The one comment that follows a PR across its rounds
+│       ├── pr-body.js               # The pr-body job
+│       ├── pr-data.js               # Records in the PR body what the verify skill ran
+│       ├── publish.js               # Round comment + hidden state, scope log, threads, withheld security details
+│       ├── review-round.js          # Grades a round: its input checked once, everything to post out
+│       ├── risk.js                  # Risk rubric, one-way-door call, code owners' /accept, /two-way, /verified
+│       ├── transcript.js            # Session record: what the review ran, from its transcript
+│       └── untrusted.js             # Whose PR comment counts, and the cleaner for outside text
 ├── docs/
 │   └── agentic-loop.html            # Visual overview of the workflow and ship mode's fix loop
 ├── evals/                           # Behavioral eval cases (claude plugin eval layout)
@@ -464,6 +470,8 @@ claude-code-toolkit/
 │   ├── check-repo.js                # Repo consistency checker (manifests, frontmatter, evals, README, Severity Scale)
 │   ├── check-repo.test.js           # Unit tests for check-repo.js
 │   └── stop-hook.test.js            # Unit tests for .claude/hooks/on-stop.js
+├── templates/
+│   └── ci.yml                       # Starter workflow for a repo that uses the toolkit's CI review
 ├── .gitignore
 ├── AGENTS.md                        # Guidance for coding agents working on this repo (Claude Code 2.1.277+ reads it when no CLAUDE.md exists)
 ├── README.md
