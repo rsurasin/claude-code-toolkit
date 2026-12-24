@@ -1,0 +1,8 @@
+{
+  "name": "shop-api",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:api": "node --test test/slug.test.js"
+  }
+}

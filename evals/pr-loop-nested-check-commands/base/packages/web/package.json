@@ -1,0 +1,8 @@
+{
+  "name": "shop-web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:web": "node --test test/page.test.js"
+  }
+}
