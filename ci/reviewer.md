@@ -119,7 +119,8 @@ likelihood only when the triggering state is shown to be unreachable.
 
 Every finding also has a `status`:
 - **introduced** — in added or changed lines, caused or worsened by the
-  diff, or adds, bumps or newly calls a vulnerable dependency. When unsure,
+  diff, an old problem the diff gives a new way to reach, or adds, bumps or
+  newly calls a vulnerable dependency. When unsure,
   introduced.
 - **existing** — already present at the merge base and not worsened.
 - **resolved** (round 2 on) — an earlier finding the new commits removed,
