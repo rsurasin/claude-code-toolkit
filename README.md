@@ -486,6 +486,7 @@ claude-code-toolkit/
 │   └── create-gh-issues/
 │       └── SKILL.md                 # Drafts issues from a request or notes, files them once approved
 ├── ci/
+│   ├── AGENTS.md                    # Guidance for changing the CI review: its structure and design decisions
 │   ├── action.yml                   # The shared CI review: one round, from the PR's data to the posted comments
 │   ├── pr-body/action.yml           # PR body check: secrets, working notes, template sections, append-only scope
 │   ├── reviewer.md                  # The review prompt (writes the report as JSON)
@@ -762,8 +763,8 @@ Releasing a new version:
 
 1. Bump `version` in `.claude-plugin/plugin.json` **and**
    `.claude-plugin/marketplace.json`
-2. Open the bump as its own PR to `main` and merge it once CI passes (`main`
-   takes no direct pushes). The marketplace serves the plugin from the GitHub
+2. Open the bump as its own PR to `main`. The maintainer merges it once CI
+   passes, never an agent (`main` takes no direct pushes). The marketplace serves the plugin from the GitHub
    repo, so changes that aren't merged are never picked up
 
 Then update the installed copy from the CLI — the marketplace refresh
