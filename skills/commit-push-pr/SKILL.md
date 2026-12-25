@@ -40,7 +40,8 @@ no hard stop: `<loop>` works there, and `gh api` does the rest (type
 - open: `gh api repos/{owner}/{repo}/pulls -f title='<title>' -f head=<branch>
   -f base=<base> -F body=@<file>`, with `-F draft=true` for a draft;
 - the body: `gh api repos/{owner}/{repo}/pulls/<N> --jq .body > <file>`, and
-  back with `gh api -X PATCH repos/{owner}/{repo}/pulls/<N> -F body=@<file>`;
+  back with `gh api -X PATCH repos/{owner}/{repo}/pulls/<N> -F body=@<file>`
+  (its title: `-f title='<title>'`);
 - make an open PR a draft: `gh api -X POST
   repos/{owner}/{repo}/pulls/<N>/ccr/convert_to_draft`.
 

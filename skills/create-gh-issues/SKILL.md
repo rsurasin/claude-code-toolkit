@@ -34,8 +34,9 @@ Where it says nothing, use the current repo
 (`gh label list`).
 
 A Claude Code cloud session refuses `gh issue`, `gh repo` and `gh label` with a
-403 about GraphQL. Take the same steps with `gh api` there
-(`repos/<owner/repo>/issues`, `-F body=@<file>`).
+403 about GraphQL. Take the same steps with `gh api` there: `repos/<owner/repo>`
+gives the visibility in lower case, `…/issues?state=all` what is filed already,
+and `…/issues -F body=@<file>` files one.
 
 ## Steps
 

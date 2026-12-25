@@ -40,9 +40,9 @@ mkdir -p ~/.cache/eval-tmp
 TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case '<case or glob>' --runs 1 --ablation none --no-publish --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 ```
 
-In a cloud session (`CLAUDE_CODE_REMOTE=true`), the sandbox that runs the cases
-needs two packages first: `command -v bwrap socat || (apt-get update && apt-get
-install -y bubblewrap socat)`.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`), install what the sandbox that
+runs the cases needs first: `apt-get update && apt-get install -y bubblewrap
+socat`.
 
 Add `--scaffold` for every case with a `scaffold_script` in its `case.yaml`
 (`grep -l scaffold_script evals/*/case.yaml`). The `ci-reviewer-*` graders need

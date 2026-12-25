@@ -79,8 +79,8 @@ the run, e.g. `TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . …`
 that error, discard its scores. 2.1.287 is not affected.
 
 In a Claude Code cloud session the evals run on the session's own login. The
-Bash sandbox needs two packages the machine doesn't come with: `apt-get update
-&& apt-get install -y bubblewrap socat`.
+Bash sandbox needs two packages the machine doesn't come with; the verify skill
+(`.claude/skills/verify/`) has the command.
 
 A run that fails because a write under `.claude/` was refused is not a
 skill fault. The eval session runs in "don't ask" permission mode, and

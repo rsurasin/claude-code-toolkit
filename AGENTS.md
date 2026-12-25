@@ -37,9 +37,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `skills/commit-push-pr/scripts/pr-loop.js` (the PR loop's steps: is the
     review required, does the body pass, wait for the round and say what
     comes next, copy `/accept` comments into `context.md`, close a merged PR's
-    private report; it goes through `gh api`'s REST calls, never GraphQL, which a cloud
-    session refuses, trusts only what `ci/scripts/`
-    trusts, and writes to GitHub only for `close-report --yes`)
+    private report; it goes through `gh api`'s REST calls, never GraphQL, which
+    a cloud session refuses, trusts only what `ci/scripts/` trusts, and writes
+    to GitHub only for `close-report --yes`)
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
@@ -73,9 +73,10 @@ the ruleset on `main` is what blocks a direct or forced push there.
     tool call the review made), `pr-body.js`, and `pr-data.js` (records what
     the verify skill ran in the PR body)
   - `replay/`: a real PR's saved data, run by `replay.test.js`; a commit's
-    real checks from two runs, for `github.test.js`; `build-pr.js`, which builds the `ci-reviewer-*` eval cases' PRs; and
-    `fake-gh.js` with `build-shop.js`, the `gh` and the repo that
-    `pr-loop.test.js` and every eval case with a `shop.json` run against
+    real checks from two runs, for `github.test.js`; `build-pr.js`, which
+    builds the `ci-reviewer-*` eval cases' PRs; and `fake-gh.js` with
+    `build-shop.js`, the `gh` and the repo that `pr-loop.test.js` and every
+    eval case with a `shop.json` run against
 - `.claude/skills/verify/` — how to prove a change to this repo works, by
   what it touches. Run it before opening or updating a PR here.
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
