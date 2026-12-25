@@ -1,12 +1,12 @@
 ---
 name: commit-push-pr
 description: >
-  Ship a branch as a pull request, open a release, or close out a release or a
-  PR that has just merged. Use whenever the user asks to ship, open or update
-  a PR, or when a task's work is done; never run `gh pr create` directly. Runs
-  the repo's own checks, opens the PR from its template, waits for the CI
-  review of the pushed commit, fixes what it found in at most 2 rounds, and
-  stops; it never merges. Release mode (release-mode.md) promotes an
+  Ship a branch as a pull request, open a release, or close out a merged
+  release or a PR just merged into the default branch. Use whenever the user
+  asks to ship, open or update a PR, or when a task's work is done; never run
+  `gh pr create` directly. Runs the repo's own checks, opens the PR from its
+  template, waits for the CI review of the pushed commit, fixes what it found
+  in at most 2 rounds, and stops; it never merges. Release mode (release-mode.md) promotes an
   integration branch to the default branch. For a plain commit, follow the
   repo's commit rules instead.
 ---
@@ -56,7 +56,9 @@ PR is already open.
    fix rounds.
 5. **Check:** run the repo's check command from `AGENTS.md` (or `CLAUDE.md`,
    and any nested one covering a changed file), else its package scripts. If
-   it fails, run the failing part on the base in a temporary worktree
+   you left a change uncommitted, run it on the commit instead, in a temporary
+   worktree (`git worktree add --detach <tmp> HEAD`): that is what gets pushed.
+   If it fails, run the failing part on the base in a temporary worktree
    (`git worktree add --detach <tmp> origin/<base>`, removed afterwards). If
    it fails there too, the base is broken: a hard stop, and fixing the base is
    its own task. If it passes there, your branch broke it: fix that first.
