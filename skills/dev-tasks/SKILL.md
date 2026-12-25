@@ -23,6 +23,16 @@ rules to `sharpen` (`AGENTS.md` / `.agents/rules/`).
   removing the worktree would delete them without a warning. Create a folder at
   the exact path `folder-path` prints. Folders already in a worktree stay usable
   from there.
+- **Asked for a worktree, run `git worktree add` and work in it by path.** Never
+  use Claude Code's `EnterWorktree` tool: it isolates the session, and edits to
+  the main checkout are then refused.
+- **Already isolated** (only if started with `claude --worktree`, or if
+  `EnterWorktree` ran; a `cd` into a worktree doesn't count): the one exception
+  to the main checkout. Keep the task folder in this worktree's `.claude/dev/`,
+  under the category and name `folder-path` prints, and don't write to the main
+  checkout through the shell. End by reminding the user to copy it before
+  removing the worktree, with this command, both paths filled in:
+  `mkdir -p <main>/.claude/dev && cp -R <worktree>/.claude/dev/. <main>/.claude/dev/`
 - **Gitignore & zero-trace separation:** ensure `.claude/dev/` is in the
   `.gitignore` of the checkout the folder is in (`status` checks it and names
   the file to fix); never stage or commit task files, and never reference
