@@ -1,0 +1,52 @@
+{
+  "branch": "feat/gh-12-coupons",
+  "commits": [
+    {
+      "message": "feat(cart): percentage coupons",
+      "files": "head"
+    }
+  ],
+  "github": {
+    "reviews": [
+      [
+        {
+          "id": "F1",
+          "status": "introduced",
+          "severity": "MEDIUM",
+          "perf_regression": false,
+          "file": "coupon.js",
+          "line": 6,
+          "impact": "the shop",
+          "consequence": "the total goes below zero",
+          "blast_radius": "every order with such a coupon",
+          "trigger": "a coupon over 100 percent",
+          "evidence": "traced",
+          "reversible": true,
+          "what": "Nothing handles a percent over 100, and neither the issue nor docs/pricing.md says what it should do.",
+          "failure": "a 1000-cent cart with a 150% coupon → -500",
+          "fix": "Decide which it is, then test it: refuse such a coupon with a RangeError, or cap it at 100 percent.",
+          "call": "contained"
+        }
+      ],
+      [
+        {
+          "id": "F1",
+          "status": "resolved",
+          "severity": "MEDIUM",
+          "security": false,
+          "what": "a percent over 100 is handled"
+        }
+      ]
+    ],
+    "issues": {
+      "12": {
+        "title": "Percentage coupons",
+        "body": "A buyer can take a percentage off a cart. One coupon per cart. What a coupon over 100 percent does isn't decided yet."
+      }
+    }
+  },
+  "pr": {
+    "title": "feat(cart): percentage coupons",
+    "body": "## Summary\n**Before:** a cart has no discounts.\n**After:** `applyCoupon(items, percent)` takes a percentage off a cart.\n\nCloses #12\n"
+  }
+}
