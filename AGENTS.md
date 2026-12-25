@@ -127,7 +127,7 @@ What differs:
 - **Withheld security findings go to a private report, else are found again
   locally.** On a public repo the PR says only that there is one. The details
   go in the private report and the gitignored `context.md`, and nowhere else.
-  A person closes the report. The full decision is in `ci/AGENTS.md`.
+  It is closed only on a person's yes. The full decision is in `ci/AGENTS.md`.
 - **Unattended is defined; doubt means attended.** Only a headless run, or one
   told up front not to stop and ask, is unattended; it never proceeds for the
   user, lowers a severity, or makes a one-way-door change. Told to use its best
