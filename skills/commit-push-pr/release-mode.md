@@ -16,8 +16,9 @@ the user.
 2. **Gate:** `git fetch origin`, then `<loop> gate --base <default>`, as in
    `SKILL.md`. The tests must also be green on `<integration>`'s newest commit:
    read them with `gh run list --branch <integration> --commit <sha>`. A
-   failure, or no run at all, is a hard stop with no fix round. Suggest a
-   `fix/<slug>` branch off `<integration>`.
+   failure, or no run at all, is a hard stop with no fix round and no PR, not
+   even a draft: report it, and suggest a `fix/<slug>` branch off
+   `<integration>`.
 3. **What is in it:** the release point is the `headRefOid` of the last merged
    release PR (`gh pr list --base <default> --head <integration> --state merged
    --limit 20 --json number,mergedAt,headRefOid`), else the latest `v*` tag
