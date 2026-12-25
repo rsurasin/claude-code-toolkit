@@ -124,6 +124,19 @@ What differs:
 - **No secrets.** Nothing here needs one: the evals run on the session's own
   login. Never ask for a key, and never print the environment.
 
+## Git Worktrees
+
+- **Asked for a worktree, run `git worktree add` and work in it by path.** Never
+  use Claude Code's `EnterWorktree` tool: it isolates the session, and edits to
+  the main checkout, where the task notes live, are then refused.
+- **Already isolated** (only if started with `claude --worktree`, or if
+  `EnterWorktree` ran; a `cd` into a worktree doesn't count): the one exception
+  to task folders living in the main checkout. Keep the notes in this worktree's
+  `.claude/dev/`, and don't write to the main checkout through the shell. End by
+  reminding the user to copy them before removing the worktree, with this
+  command, both paths filled in:
+  `mkdir -p <main>/.claude/dev && cp -R <worktree>/.claude/dev/. <main>/.claude/dev/`
+
 ## Commits
 
 - **Atomic:** one commit is one logical change. Split unrelated edits into
