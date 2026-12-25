@@ -35,9 +35,11 @@ Where it says nothing, use the current repo
 
 A Claude Code cloud session refuses `gh issue`, `gh repo` and `gh label` with a
 403 about GraphQL. Take the same steps with `gh api` there: `repos/<owner/repo>`
-gives the visibility in lower case, and `…/issues -F body=@<file>` files one.
-For duplicates, read every issue, since a page holds only the newest, and leave
-out the PRs GitHub lists with them: `gh api --paginate
+gives the visibility in lower case, `…/labels` the labels, `…/issues -f
+title='<title>' -f 'labels[]=<a>' -f 'labels[]=<b>' -F body=@<file>` files an
+issue, and `…/issues/<N>/comments -F body=@<file>` posts an update. For
+duplicates, read every issue, since a page holds only the newest, and leave out
+the PRs GitHub lists with them: `gh api --paginate
 'repos/<owner/repo>/issues?state=all&per_page=100' --jq '.[] |
 select(.pull_request | not) | {number, state, title}'`.
 
