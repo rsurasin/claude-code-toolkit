@@ -46,7 +46,7 @@ function issueFor(current, newest) {
       `CI reviews pull requests with \`${current}\`. Anthropic's SDK now lists \`${newest}\`.`,
       '',
       `- [ ] It works with the Claude subscription CI uses: \`claude -p --model ${newest} "hi"\``,
-      '- [ ] The `ci-reviewer-*` eval cases pass on it (`evals/README.md`)',
+      `- [ ] The reviewer's eval cases pass on it: \`claude plugin eval . --model ${newest} --case 'ci-reviewer-*' --runs 1 --ablation none --no-publish --scaffold --allow-tools Write\` (setup: \`evals/README.md\`)`,
       "- [ ] A PR changes `model` in `ci/action.yml`. That PR's own review already runs on the new model",
       '',
       'Repos that use the review get it when they move their toolkit pin. To stay on the current model, close this issue as not planned: it is not opened again for the same model.',
