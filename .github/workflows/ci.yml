@@ -94,7 +94,7 @@ jobs:
         uses: ./ci
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          app_id: ${{ secrets.CLAUDE_REBORN_APP_ID }}
+          client_id: ${{ vars.CLAUDE_REBORN_CLIENT_ID }}
           app_private_key: ${{ secrets.CLAUDE_REBORN_APP_PRIVATE_KEY }}
           check_result: ${{ needs.check.result }}
           private_security_reports: 'true'
