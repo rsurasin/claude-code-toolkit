@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { pinErrors } = require('./pins');
+const { checkPins } = require('./pins');
 
 const ROOT = path.join(__dirname, '..', '..');
 const A = 'a'.repeat(40);
@@ -14,7 +14,9 @@ const line = (over = {}) => {
   return `${pre}${action}@${sha}${comment}${eol}`;
 };
 const NEW = { sha: B, comment: ' # v7.0.1' };
-const check = (before, after, entry) => pinErrors([{ path: '.github/workflows/ci.yml', srcMode: '100644', dstMode: '100644', ...entry }], () => [`on: push\n${before}\n`, `on: push\n${after}\n`]);
+const pinErrors = (...args) => checkPins(...args).errors;
+const entry = (path) => ({ path, srcMode: '100644', dstMode: '100644' });
+const check = (before, after, file = '.github/workflows/ci.yml') => pinErrors([entry(file)], () => [`on: push\n${before}\n`, `on: push\n${after}\n`]);
 
 test('a moved pin passes, in each form a pin is written', () => {
   for (const form of [{}, { pre: '      - uses: ' }, { action: 'github/codeql-action/init' }, { eol: '\r' }]) {
@@ -22,7 +24,7 @@ test('a moved pin passes, in each form a pin is written', () => {
   }
   assert.deepStrictEqual(check(line({ comment: '' }), line({ sha: B, comment: '' })), []);
   assert.deepStrictEqual(check(line({ comment: '' }), line(NEW)), [], 'a label is added');
-  assert.deepStrictEqual(check(line(), line(NEW), { path: 'ci/action.yaml' }), []);
+  assert.deepStrictEqual(check(line(), line(NEW), 'ci/action.yaml'), []);
 });
 
 test("every pin in this repo's own files can be moved", () => {
@@ -35,7 +37,10 @@ test("every pin in this repo's own files can be moved", () => {
     for (const [, ref] of moved.matchAll(/^ *(?:- )?uses: (\S+)/gm)) assert.match(ref, new RegExp(`^\\./|@${B}$|@<TOOLKIT_SHA>$`), file);
     return [text, moved];
   };
-  assert.deepStrictEqual(pinErrors(files.map((path) => ({ path, srcMode: '100644', dstMode: '100644' })), read), []);
+  const { errors, moved } = checkPins(files.map((f) => entry(f)), read);
+  assert.deepStrictEqual(errors, []);
+  // The notice about a new reviewer looks for this one.
+  assert.ok(moved.some((m) => m.path === 'ci/action.yml' && m.action === 'anthropics/claude-code-action' && m.from !== B && m.to === B));
 });
 
 test('any other change to a line fails', () => {
@@ -60,12 +65,12 @@ test('any other change to a line fails', () => {
 test('any other change to a file fails, whatever its lines', () => {
   assert.match(check(line(), `${line(NEW)}\n        with:`)[0], /gains or loses lines/);
   assert.match(check(`${line()}\n        with:`, line(NEW))[0], /gains or loses lines/);
-  assert.match(check(line(), line(NEW), { path: 'README.md' })[0], /not a YAML file/);
+  assert.match(check(line(), line(NEW), 'README.md')[0], /not a YAML file/);
   assert.match(pinErrors([], () => assert.fail())[0], /changes nothing/);
   const never = () => assert.fail('a file that is not there both times is never read');
   for (const [srcMode, dstMode] of [['000000', '100644'], ['100644', '000000'], ['100644', '100755'], ['100644', '120000'], ['120000', '120000'], ['160000', '160000']]) {
     assert.match(pinErrors([{ path: 'a.yml', srcMode, dstMode }], never)[0], /added, deleted, or changes/, `${srcMode} ${dstMode}`);
   }
   // One good file doesn't carry a bad one.
-  assert.strictEqual(pinErrors([{ path: 'a.yml', srcMode: '100644', dstMode: '100644' }, { path: 'b.js', srcMode: '100644', dstMode: '100644' }], () => [line(), line(NEW)]).length, 1);
+  assert.strictEqual(pinErrors([entry('a.yml'), entry('b.js')], () => [line(), line(NEW)]).length, 1);
 });

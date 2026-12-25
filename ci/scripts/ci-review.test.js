@@ -413,14 +413,13 @@ test('a PR by Dependabot passes only if it moves pins, with no secrets, no model
   s.push({ 'ci/action.yml': action('a', 'v1.0.1'), '.github/workflows/ci.yml': workflow('a', 'v4.4.0') }, 'ci: pins');
   s.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   const bare = { APP_TOKEN: '', HAS_APP: 'false', HAS_CLAUDE_TOKEN: 'false' };
-  const by = (login, over) => s.event({ user: login && { login }, ...over });
-  const run = async () => {
+  const run = async (login = 'dependabot[bot]', over) => {
+    s.event({ user: login && { login }, ...over });
     s.logs.length = 0;
     return [await s.step('dependabot', bare), s.logs.join('\n')];
   };
 
   s.push({ '.github/workflows/ci.yml': workflow('b', 'v7.0.1') }, 'ci: bump checkout');
-  by('dependabot[bot]');
   let [result, log] = await run();
   assert.deepStrictEqual(result, { code: 0, out: { dependabot: 'true' } });
   assert.match(log, /passed without a model/);
@@ -433,27 +432,22 @@ test('a PR by Dependabot passes only if it moves pins, with no secrets, no model
   s.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   s.git('switch', '-q', '--detach', head);
   s.pull.headRefOid = head;
-  by('dependabot[bot]');
   assert.strictEqual((await run())[0].code, 0);
 
   s.push({ 'ci/action.yml': action('b', 'v1.0.2') }, 'ci: bump the reviewer');
-  by('dependabot[bot]');
   [result, log] = await run();
   assert.strictEqual(result.code, 0);
   assert.match(log, new RegExp(`::notice::.*SENSITIVE_PATHS.*compare/${'a'.repeat(40)}\\.\\.\\.${'b'.repeat(40)}`));
 
-  by('dependabot[bot]', { head: { sha: s.pull.headRefOid, repo: { full_name: 'someone/r' } } });
-  [result, log] = await run();
+  [result, log] = await run(undefined, { head: { sha: s.pull.headRefOid, repo: { full_name: 'someone/r' } } });
   assert.strictEqual(result.code, 1);
   assert.match(log, /PR from a fork/);
 
   // Everyone else, another bot too, goes on to the normal review.
   s.push({ 'src/b.js': 'new\n' }, 'feat: more');
   for (const login of ['owner', 'renovate[bot]', 'dependabot', null]) {
-    by(login);
-    assert.deepStrictEqual((await run())[0], { code: 0, out: { dependabot: 'false' } }, login);
+    assert.deepStrictEqual((await run(login))[0], { code: 0, out: { dependabot: 'false' } }, login);
   }
-  by('dependabot[bot]');
   [result, log] = await run();
   assert.strictEqual(result.code, 1);
   assert.match(log, /::error::src\/b\.js is not a YAML file\n::error::.*your own PR/);
