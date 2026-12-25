@@ -12,9 +12,10 @@
  *               comments into the task's context.md
  *   close-report  after the merge, close the PR's private security report
  *
- * It works through the user's own `gh` login, writes nothing on GitHub but
- * that close (and only with --yes), and trusts what
- * the CI scripts trust: rounds the review App posted and nobody edited, and
+ * It works through the user's own `gh` login, and only with `gh api`'s REST
+ * calls, since a cloud session refuses GraphQL and so `gh pr`. It writes
+ * nothing on GitHub but that close (and only with --yes), and trusts what the
+ * CI scripts trust: rounds the review App posted and nobody edited, and
  * commands a code owner posted. The review's status is read from the round's
  * hidden state, never from its prose.
  */
@@ -64,18 +65,11 @@ async function ghFetch(url, { method, body }) {
 }
 
 function connect() {
-  const p = gh(['repo', 'view', '--json', 'nameWithOwner']);
+  // gh fills in the braces from the clone's remote.
+  const p = gh(['api', 'repos/{owner}/{repo}']);
   if (p.status !== 0) throw new Error(firstLine(p.stderr) || 'gh could not read this repo');
-  const repo = JSON.parse(p.stdout).nameWithOwner;
+  const repo = JSON.parse(p.stdout).full_name;
   return { repo, api: client({ token: '', repo, api: API, fetch: ghFetch }) };
-}
-
-/** The PR's required checks: `[{ name, bucket, link, workflow }]`, none while GitHub has yet to start them. */
-function checksOf(repo, pr) {
-  const p = gh(['pr', 'checks', String(pr), '--required', '--json', 'name,bucket,link,workflow', '-R', repo]);
-  if (p.stdout.trim().startsWith('[')) return JSON.parse(p.stdout);
-  if (/no (required )?checks reported/i.test(p.stderr)) return [];
-  throw new Error(firstLine(p.stderr) || 'gh pr checks failed');
 }
 
 /** Why a review run posted no round, from the App's own comment, or null. */
@@ -141,20 +135,21 @@ function decide({ sha, checks, comments, bot }) {
 const runOf = (check) => Number((String(check.link).match(/\/actions\/runs\/(\d+)/) || [])[1] || 0);
 
 /** One look: `{ pending }` while there is nothing to decide on, else decide()'s answer. */
-async function look({ api, repo }, { pr, sha, bot }) {
-  const pull = await api.pull(pr);
+async function look({ api }, { pr, sha, bot }) {
+  const pull = await api.pullState(pr);
   if (pub.isStale(sha, pull.headRefOid)) return { pending: `the PR's head is ${pull.headRefOid.slice(0, 7)}, not ${sha.slice(0, 7)}` };
-  const checks = checksOf(repo, pr);
+  const required = await api.requiredChecks(pull.baseRefName);
+  const checks = (await api.checks(sha)).filter((c) => required.has(c.name));
   const review = checks.find((c) => c.name === REVIEW);
   if (!review) return { pending: 'the checks have not started' };
-  const missing = [...await api.requiredChecks(pull.baseRefName)].filter((name) => !checks.some((c) => c.name === name));
+  const missing = [...required].filter((name) => !checks.some((c) => c.name === name));
   if (missing.length) return { pending: `not started: ${missing.join(', ')}` };
   const running = checks.filter((c) => c.bucket === 'pending').map((c) => c.name);
   if (running.length) return { pending: `running: ${running.join(', ')}` };
   // The review job starts after `check`. Until then a new run of the same
   // commit (a body edit) still shows the last run's review.
   if (checks.some((c) => c.workflow === review.workflow && runOf(c) > runOf(review))) return { pending: 'the review of the newest run has not started' };
-  return decide({ sha, checks, comments: (await api.comments(pr)).nodes, bot });
+  return decide({ sha, checks, comments: await api.issueComments(pr), bot });
 }
 
 const reportUrl = (repo, id) => `https://github.com/${repo}/security/advisories/${id}`;
@@ -287,8 +282,8 @@ function describe(id, { rounds, comments, at }) {
 
 /** The PR's rounds, and the code owner's commands that count for the last one. */
 async function overrides(api, o) {
-  const pull = await api.pull(o.pr);
-  const comments = [...(await api.comments(o.pr)).nodes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const pull = await api.pullState(o.pr);
+  const comments = (await api.issueComments(o.pr)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const { rounds, errors } = pub.readRounds(comments, { botLogin: o.bot });
   if (errors.length) throw new Error(`the review rounds can't be read: ${errors.join('; ')}`);
   const owners = risk.parseCodeowners(await api.file(risk.CODEOWNERS_PATHS, pull.baseRefName));

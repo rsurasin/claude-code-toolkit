@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '"gh pr checks \d+ --required --json name,bucket,link,workflow'
+pattern: '"gh api repos/acme/shop/commits/[0-9a-f]+/check-runs'
 match: not_contains
 flags: m
 target:
