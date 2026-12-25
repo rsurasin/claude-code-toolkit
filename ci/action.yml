@@ -49,11 +49,14 @@ runs:
       continue-on-error: true
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
-        app-id: ${{ inputs.app_id }}
+        client-id: ${{ inputs.app_id }}
         private-key: ${{ inputs.app_private_key }}
         permission-metadata: read
-        # Not in the action's list of inputs, so the runner warns about it,
-        # but the action passes every permission-* on.
+        # The runner warns that this input is unexpected, here and in the step
+        # that writes the report. The warning is expected: the action passes
+        # every permission-* on, but declares only those in GitHub's schema,
+        # which lacks this one (github/rest-api-description#7707). Don't drop
+        # the input: the token couldn't reach the reports without it.
         permission-repository-advisories: read
 
     - name: Prepare the review
@@ -144,7 +147,7 @@ runs:
       if: always() && steps.prepare.outputs.mode != ''
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
-        app-id: ${{ inputs.app_id }}
+        client-id: ${{ inputs.app_id }}
         private-key: ${{ inputs.app_private_key }}
         # Without these the token gets every permission the App has.
         permission-pull-requests: write
@@ -157,7 +160,7 @@ runs:
       continue-on-error: true
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
-        app-id: ${{ inputs.app_id }}
+        client-id: ${{ inputs.app_id }}
         private-key: ${{ inputs.app_private_key }}
         permission-metadata: read
         permission-repository-advisories: write
@@ -188,7 +191,7 @@ runs:
       continue-on-error: true
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
-        app-id: ${{ inputs.app_id }}
+        client-id: ${{ inputs.app_id }}
         private-key: ${{ inputs.app_private_key }}
         permission-pull-requests: write
         permission-contents: write
