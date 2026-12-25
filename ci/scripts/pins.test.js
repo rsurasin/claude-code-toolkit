@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { checkPins } = require('./pins');
+const { checkPins, checkTags } = require('./pins');
 
 const ROOT = path.join(__dirname, '..', '..');
 const A = 'a'.repeat(40);
@@ -22,7 +22,6 @@ test('a moved pin passes, in each form a pin is written', () => {
   for (const form of [{}, { pre: '      - uses: ' }, { action: 'github/codeql-action/init' }, { eol: '\r' }]) {
     assert.deepStrictEqual(check(line(form), line({ ...form, ...NEW })), [], JSON.stringify(form));
   }
-  assert.deepStrictEqual(check(line({ comment: '' }), line({ sha: B, comment: '' })), []);
   assert.deepStrictEqual(check(line({ comment: '' }), line(NEW)), [], 'a label is added');
   assert.deepStrictEqual(check(line(), line(NEW), 'ci/action.yaml'), []);
 });
@@ -61,9 +60,30 @@ test('any other change to a line fails', () => {
 });
 
 test('a moved SHA whose label no longer fits fails, and the reason says how to label it', () => {
-  for (const [old, now] of [['# v4', '# v4'], ['# v4.4.0', '# v4.4.0'], ['# v4.4.0', '']]) {
-    assert.match(check(line({ comment: ` ${old}` }), line({ sha: B, comment: now && ` ${now}` })).join('\n'), /^\S+:2 moves the SHA but not its version comment: label the pin with its full version[^\n]*$/, `${old} to ${now}`);
+  for (const [old, now] of [['# v4', '# v4'], ['# v4.4.0', '# v4.4.0'], ['# v4.4.0', ''], ['', '']]) {
+    assert.match(check(line({ comment: old && ` ${old}` }), line({ sha: B, comment: now && ` ${now}` })).join('\n'), /^\S+:2 moves the SHA but not its version comment: label the pin with its full version[^\n]*$/, `${old} to ${now}`);
   }
+});
+
+test('a moved pin has to be the commit its version tag names', () => {
+  const C = 'c'.repeat(40);
+  const errors = (lines, action = 'actions/checkout') => {
+    const { moved } = checkPins([entry('ci/action.yml')], () => [line({ action }), line({ ...NEW, action })]);
+    return checkTags(moved, (repo, tag) => {
+      assert.deepStrictEqual([repo, tag], [action.split('/').slice(0, 2).join('/'), 'v7.0.1']);
+      return lines && lines.map(([sha, ref]) => `${sha}\t${ref}\n`).join('');
+    });
+  };
+  assert.deepStrictEqual(errors([[B, 'refs/tags/v7.0.1']]), []);
+  assert.deepStrictEqual(errors([[C, 'refs/tags/v7.0.1'], [B, 'refs/tags/v7.0.1^{}']]), [], 'an annotated tag');
+  assert.deepStrictEqual(errors([[B, 'refs/tags/v7.0.1']], 'github/codeql-action/init'), [], 'an action in a folder');
+
+  const other = /^ci\/action\.yml:1 is labelled v7\.0\.1, but actions\/checkout has that tag on c{40}: /;
+  assert.match(errors([[C, 'refs/tags/v7.0.1']])[0], other);
+  assert.match(errors([[B, 'refs/tags/v7.0.1'], [C, 'refs/tags/v7.0.1^{}']])[0], other, "the tag's own SHA is no commit");
+  assert.match(errors([])[0], /has no such tag/);
+  assert.match(errors([[B, 'refs/tags/x/refs/tags/v7.0.1']])[0], /has no such tag/, 'a longer name that ends the same');
+  assert.match(errors(null)[0], /can't be read/);
 });
 
 test('any other change to a file fails, whatever its lines', () => {

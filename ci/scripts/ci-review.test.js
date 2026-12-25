@@ -406,20 +406,33 @@ test('a fork, a draft, a missing App and a newer commit fail before anything is 
 
 test('a PR by Dependabot passes only if it moves pins, with no secrets, no model and no post', async (t) => {
   const s = await harness(t);
-  const pin = (action, c, version) => `    - uses: ${action}@${c.repeat(40)} # ${version}\n`;
-  const action = (c, version) => `runs:\n  steps:\n${pin('anthropics/claude-code-action', c, version)}`;
-  const workflow = (c, version) => `jobs:\n  check:\n    steps:\n${pin('actions/checkout', c, version)}`;
+  const pin = (action, sha, version) => `    - uses: ${action}@${sha} # ${version}\n`;
+  const action = (sha, version) => `runs:\n  steps:\n${pin('anthropics/claude-code-action', sha, version)}`;
+  const workflow = (sha, version) => `jobs:\n  check:\n    steps:\n${pin('actions/checkout', sha, version)}`;
+  // The actions' own repos, where git looks up the tags.
+  const server = path.join(path.dirname(s.dir), 'server');
+  const release = (name, version, ...how) => {
+    const at = path.join(server, name);
+    fs.mkdirSync(at, { recursive: true });
+    s.git('-C', at, 'init', '-q');
+    s.git('-C', at, 'commit', '-q', '--allow-empty', '-m', version);
+    s.git('-C', at, 'tag', ...how, version);
+    return s.git('-C', at, 'rev-parse', 'HEAD');
+  };
+  const A = 'a'.repeat(40);
+  const checkout = release('actions/checkout', 'v7.0.1');
+  const reviewer = release('anthropics/claude-code-action', 'v1.0.2', '-a', '-m', 'annotated');
   s.git('switch', '-q', '-c', 'pins');
-  s.push({ 'ci/action.yml': action('a', 'v1.0.1'), '.github/workflows/ci.yml': workflow('a', 'v4.4.0') }, 'ci: pins');
+  s.push({ 'ci/action.yml': action(A, 'v1.0.1'), '.github/workflows/ci.yml': workflow(A, 'v4.4.0') }, 'ci: pins');
   s.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  const bare = { APP_TOKEN: '', HAS_APP: 'false', HAS_CLAUDE_TOKEN: 'false' };
+  const bare = { APP_TOKEN: '', HAS_APP: 'false', HAS_CLAUDE_TOKEN: 'false', GITHUB_SERVER_URL: `file://${server}` };
   const run = async (login = 'dependabot[bot]', over) => {
     s.event({ user: login && { login }, ...over });
     s.logs.length = 0;
     return [await s.step('dependabot', bare), s.logs.join('\n')];
   };
 
-  s.push({ '.github/workflows/ci.yml': workflow('b', 'v7.0.1') }, 'ci: bump checkout');
+  s.push({ '.github/workflows/ci.yml': workflow(checkout, 'v7.0.1') }, 'ci: bump checkout');
   let [result, log] = await run();
   assert.deepStrictEqual(result, { code: 0, out: { dependabot: 'true' } });
   assert.match(log, /passed without a model/);
@@ -434,10 +447,25 @@ test('a PR by Dependabot passes only if it moves pins, with no secrets, no model
   s.pull.headRefOid = head;
   assert.strictEqual((await run())[0].code, 0);
 
-  s.push({ 'ci/action.yml': action('b', 'v1.0.2') }, 'ci: bump the reviewer');
+  s.push({ 'ci/action.yml': action(reviewer, 'v1.0.2') }, 'ci: bump the reviewer');
   [result, log] = await run();
   assert.strictEqual(result.code, 0);
-  assert.match(log, new RegExp(`::notice::.*SENSITIVE_PATHS.*compare/${'a'.repeat(40)}\\.\\.\\.${'b'.repeat(40)}`));
+  assert.match(log, new RegExp(`::notice::.*SENSITIVE_PATHS.*compare/${A}\\.\\.\\.${reviewer}`));
+
+  // A SHA that isn't its label's tag, then an action whose tags can't be read.
+  const good = s.pull.headRefOid;
+  s.push({ '.github/workflows/ci.yml': workflow('b'.repeat(40), 'v7.0.1') }, 'ci: bump checkout again');
+  [result, log] = await run();
+  assert.strictEqual(result.code, 1);
+  assert.match(log, new RegExp(`::error::\\.github/workflows/ci\\.yml:4 is labelled v7\\.0\\.1, but actions/checkout has that tag on ${checkout}`));
+  assert.doesNotMatch(log, /passed/);
+  s.git('switch', '-q', '--detach', good);
+  s.pull.headRefOid = good;
+  fs.renameSync(server, `${server}-gone`);
+  [result, log] = await run();
+  assert.strictEqual(result.code, 1);
+  assert.match(log, /::error::.*the tags of actions\/checkout can't be read/);
+  fs.renameSync(`${server}-gone`, server);
 
   [result, log] = await run(undefined, { head: { sha: s.pull.headRefOid, repo: { full_name: 'someone/r' } } });
   assert.strictEqual(result.code, 1);

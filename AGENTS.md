@@ -64,7 +64,8 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `review-report.js` (the report's format, and its findings against the
     diff), `docs-only.js` (is a diff only docs?) and `secrets.js` (the scan of
     everything about to be public)
-  - `pins.js` (does a PR by Dependabot change nothing but pinned actions?)
+  - `pins.js` (does a PR by Dependabot change nothing but pinned actions, each to
+    the commit its version tag names?)
   - `private-report.js` (the details a PR withholds, to and from one private
     vulnerability report per PR)
   - `github.js` (the API client), `transcript.js` (the session record: every
@@ -167,7 +168,8 @@ When renaming or changing a component, grep its name across `skills/`,
 - **Dependabot's PRs pass by script, and a person merges them.** They get no
   secrets, and a model review of a moved pin is wasted tokens. `review` passes
   one only if every changed line is an action's SHA and its version comment
-  (`pins.js`, in any YAML file: most pins are in `ci/action.yml`), and
+  (`pins.js`, in any YAML file: most pins are in `ci/action.yml`) and the SHA
+  is the commit that version's tag names in the action's own repo, and
   `pr-body` passes it unread. An update that needs another edit goes in a
   person's own PR, with the normal review. Never auto-merge one: read the
   release notes it links. A green `claude-code-action` PR hasn't run the new

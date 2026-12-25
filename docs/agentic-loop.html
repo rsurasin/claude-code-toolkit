@@ -265,7 +265,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
     </svg>
   </div>
   <p class="prose">Say "work the tasks" and <code>dev-tasks</code> runs from Implement to Ship. It runs the repo's check on the base first and stops if that fails, so nothing is built on a broken base. Each phase of a longer plan is its own pull request: a phase that stands alone ships at once, and one that needs an open pull request's code is built locally and waits for your merge.</p>
-  <p class="caption">The green boxes are where you take part: your input shapes the plan, and you merge. The gates are CI's required checks, the same for every agent. They run on the pull request, over the full branch diff, never on the commits before it. A Dependabot pull request takes a shorter way: a script passes it if all it changes is pinned actions, no model runs, and you merge it.</p>
+  <p class="caption">The green boxes are where you take part: your input shapes the plan, and you merge. The gates are CI's required checks, the same for every agent. They run on the pull request, over the full branch diff, never on the commits before it. A Dependabot pull request takes a shorter way: a script passes it if all it changes is pinned actions, each moved to the commit its version tag names, no model runs, and you merge it.</p>
 </section>
 
 <section>

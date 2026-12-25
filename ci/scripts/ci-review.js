@@ -37,7 +37,7 @@ const { findOverview, renderOverview } = require('./overview');
 const { summarize, render } = require('./transcript');
 const { readDetails, send, withheldIn } = require('./private-report');
 const { parseRawDiff, findMdAsCodeConfigs, isDocsOnlyDiff } = require('./docs-only');
-const { isDependabot, checkPins } = require('./pins');
+const { isDependabot, checkPins, checkTags } = require('./pins');
 const { checkReport, validateReport } = require('./review-report');
 const { scanForSecrets } = require('./secrets');
 
@@ -229,9 +229,9 @@ async function earlierDetails(rounds, ctx, github) {
 }
 
 /**
- * The whole review of a PR by Dependabot: its diff may only move pins. No
- * token is made and no model runs, so a new claude-code-action first runs on
- * the next PR.
+ * The whole review of a PR by Dependabot: its diff may only move pins, each to
+ * the commit its version tag names in the action's own repo. No token is made
+ * and no model runs, so a new claude-code-action first runs on the next PR.
  */
 async function dependabot(env) {
   const ctx = contextOf(env);
@@ -242,12 +242,14 @@ async function dependabot(env) {
   // As bytes: decoding could make two different lines look the same.
   const read = (file) => [base, ctx.headSha].map((sha) => gitAs('latin1', 'cat-file', 'blob', `${sha}:${file}`));
   const { errors, moved } = checkPins(changedEntries(base, ctx.headSha), read);
+  const listTag = (repo, tag) => gitOr(null, 'ls-remote', `${env.GITHUB_SERVER_URL}/${repo}`, `refs/tags/${tag}`, `refs/tags/${tag}^{}`);
+  if (!errors.length) errors.push(...checkTags(moved, listTag));
   for (const e of errors) console.log(`::error::${e}`);
   if (errors.length) {
-    console.log('::error::A Dependabot PR passes only if all it changes is pinned actions. If this update needs another edit, make the update and the edit in your own PR, which gets the normal review.');
+    console.log('::error::A Dependabot PR passes only if all it changes is pinned actions, each moved to the commit its version tag names. If this update needs another edit, make the update and the edit in your own PR, which gets the normal review.');
     return 1;
   }
-  console.log('Only pinned actions changed: passed without a model.');
+  console.log('Only pinned actions changed, each to the commit its version tag names: passed without a model.');
   const reviewer = moved.find((m) => m.path === 'ci/action.yml' && m.action === 'anthropics/claude-code-action');
   if (reviewer) {
     console.log(`::notice::This claude-code-action has not run yet. Before merging, compare SENSITIVE_PATHS in its src/github/operations/restore-config.ts with RESTORED in ci/scripts/ci-review.js. If they differ, make both changes in your own PR. https://github.com/anthropics/claude-code-action/compare/${reviewer.from}...${reviewer.to}`);

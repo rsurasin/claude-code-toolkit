@@ -28,10 +28,11 @@ name: CI
 #    ruleset. Keep the names: a required check is matched by its job's name.
 #    The commit-push-pr skill stops on a base that doesn't require review.
 # A fork's PR and a draft fail the review job, on purpose. A Dependabot PR gets
-# no secrets and no model: it passes if all it changes is pinned actions, and
-# fails otherwise (an npm update, say), so make such an update in your own PR.
-# Label each pin with its full version, as below: with only `# v4`, a moved pin
-# keeps its label and fails.
+# no secrets and no model: it passes if all it changes is pinned actions, each
+# moved to the commit its version tag names, and fails otherwise (an npm update,
+# say), so make such an update in your own PR. Label each pin with its full
+# version tag, as below: with only `# v4` or no label, a moved pin fails. So
+# does a private action's, whose tags the job can't read.
 
 on:
   push:
