@@ -239,10 +239,12 @@ function scopeChanges(snapshot, raw, currentIssue) {
   const body = scopeText(raw);
   let length = snapshot.body_length;
   let intact = sha256(body.slice(0, length)) === snapshot.body_sha256;
-  if (!intact) {
-    // A round from before the cloud's footer was left out hashed it as the body's end.
-    length -= CLOUD_FOOTER.length;
-    intact = length > 0 && sha256(body.slice(0, length) + CLOUD_FOOTER) === snapshot.body_sha256;
+  // A round from before the cloud's footer was left out hashed it as the body's
+  // end, with up to two more line breaks above it.
+  for (let more = 0; !intact && more <= 2; more++) {
+    const footer = '\n'.repeat(more) + CLOUD_FOOTER;
+    length = snapshot.body_length - footer.length;
+    intact = length > 0 && sha256(body.slice(0, length) + footer) === snapshot.body_sha256;
   }
   const prefix = body.slice(0, length);
   const flags = [];
