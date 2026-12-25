@@ -57,6 +57,7 @@ const firstLine = (text) => String(text).trim().split('\n')[0];
 /** github.js's `fetch`, answered by `gh api`, so no token passes through here. */
 async function ghFetch(url, { method, body }) {
   const { pathname, search } = new URL(url);
+  if (pathname === '/graphql') throw new Error('the PR loop uses only REST: a cloud session refuses GraphQL');
   const p = gh(['api', `${pathname}${search}`.slice(1), '--method', method, ...(body === undefined ? [] : ['--input', '-'])], body);
   if (p.status === 0) return { ok: true, status: 200, json: async () => JSON.parse(p.stdout) };
   const http = p.stderr.match(/HTTP (\d{3})/);
@@ -135,10 +136,12 @@ function decide({ sha, checks, comments, bot }) {
 const runOf = (check) => Number((String(check.link).match(/\/actions\/runs\/(\d+)/) || [])[1] || 0);
 
 /** One look: `{ pending }` while there is nothing to decide on, else decide()'s answer. */
-async function look({ api }, { pr, sha, bot }) {
+async function look(conn, { pr, sha, bot }) {
+  const { api } = conn;
   const pull = await api.pullState(pr);
   if (pub.isStale(sha, pull.headRefOid)) return { pending: `the PR's head is ${pull.headRefOid.slice(0, 7)}, not ${sha.slice(0, 7)}` };
-  const required = await api.requiredChecks(pull.baseRefName);
+  // Read once a wait: they hardly ever change.
+  const required = conn.required ||= await api.requiredChecks(pull.baseRefName);
   const checks = (await api.checks(sha)).filter((c) => required.has(c.name));
   const review = checks.find((c) => c.name === REVIEW);
   if (!review) return { pending: 'the checks have not started' };

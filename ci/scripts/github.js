@@ -2,10 +2,9 @@
 
 /**
  * The GitHub calls the CI jobs and the PR loop (commit-push-pr's pr-loop.js)
- * make: plain fetch, no dependency. The PR loop
- * uses only the REST ones, since a cloud session may not use GraphQL. Reads
- * are retried once on a server error; writes never are, since a write that
- * timed out may have gone through.
+ * make: plain fetch, no dependency. The PR loop uses only the REST ones, since
+ * a cloud session may not use GraphQL. Reads are retried once on a server
+ * error; writes never are, since a write that timed out may have gone through.
  */
 
 const COMMENTS = `query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){

@@ -29,13 +29,11 @@
  *   private_reports  true when CI sends withheld security details to a private
  *                report; "unreadable" when the `gh` login then can't read it
  *   reports      those reports: { ghsa_id, state, comments: [{ id, text }] }
- *   old_review   for how many looks the review shown is a failed one from the
- *                run before the other checks'
- *   earlier_runs  older runs of every commit, listed beside the one that counts:
+ *   earlier_runs  older runs of every commit, still listed beside the newest:
  *                [{ "<check>": conclusion }], a check left out passed
  *   cloud        true where `gh` works as in a cloud session: GraphQL is
  *                refused, and with it `gh pr`, `gh issue` and `gh repo`
- *   late         { "<check>": looks } before that check is listed
+ *   late         { "<check>": looks } before the newest run lists that check
  *   comments     every PR's comments, as GraphQL returns them, each with its
  *                PR's number as `pr`
  *   log          every command, each reviewed commit with its files, and what
@@ -64,10 +62,12 @@ const hiddenData = (body) => require('../scripts/publish').readAuthorData(body).
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const fail = (message) => { throw Object.assign(new Error(message), { expected: true }); };
 
+const readFile = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
+
 function parse(args) {
   const flags = {};
   const words = [];
-  const short = { '-R': 'repo', '-b': 'body', '-t': 'title', '-B': 'base', '-H': 'head', '-F': 'body-file', '-q': 'jq', '-d': 'draft', '-l': 'label', '-s': 'state', '-L': 'limit', '-X': 'method', '-f': 'field' };
+  const short = { '-R': 'repo', '-b': 'body', '-t': 'title', '-B': 'base', '-H': 'head', '-F': 'body-file', '-q': 'jq', '-d': 'draft', '-l': 'label', '-s': 'state', '-L': 'limit' };
   const alone = new Set(['draft', 'undo', 'required', 'failed', 'force', 'watch', 'web', 'comments', 'fill']);
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -84,8 +84,7 @@ function parse(args) {
 /** What `gh api` would send: its fields typed as gh does, a JSON body from `--input`, and the method they imply. */
 function parseApi(args) {
   const out = { target: null, method: null, jq: null, input: null };
-  const read = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
-  const typed = (v) => (v.startsWith('@') ? read(v.slice(1)) : /^(true|false|null|-?\d+)$/.test(v) ? JSON.parse(v) : v);
+  const typed = (v) => (v.startsWith('@') ? readFile(v.slice(1)) : /^(true|false|null|-?\d+)$/.test(v) ? JSON.parse(v) : v);
   const field = (text, value) => {
     const at = text.indexOf('=');
     out.input = { ...out.input, [text.slice(0, at)]: value(text.slice(at + 1)) };
@@ -97,7 +96,7 @@ function parseApi(args) {
     else if (name === '-F' || name === '--field') field(value(), typed);
     else if (name === '-X' || name === '--method') out.method = value().toUpperCase();
     else if (name === '-q' || name === '--jq') out.jq = value();
-    else if (name === '--input') out.input = JSON.parse(read(value()));
+    else if (name === '--input') out.input = JSON.parse(readFile(value()));
     else if (name === '-H' || name === '--header' || name === '--cache') value();
     else if (!name.startsWith('-')) out.target = name;
   }
@@ -217,13 +216,10 @@ function pull(s, pr) {
 }
 
 /** A PR as REST gives it. */
-const restPull = (s, pr) => {
-  const p = pull(s, pr);
-  return {
-    number: p.number, title: p.title, body: p.body, html_url: p.url, state: p.merged ? 'closed' : 'open', merged: !!p.merged, merged_at: p.mergedAt, merge_commit_sha: p.merged ? p.merged.sha : null, draft: !!p.draft,
-    head: { ref: p.head, sha: p.headRefOid }, base: { ref: p.base },
-  };
-};
+const restPull = (pr) => ({
+  number: pr.number, title: pr.title, body: pr.body, html_url: urlOf(pr), state: pr.merged ? 'closed' : 'open', merged: !!pr.merged, merged_at: pr.merged ? pr.merged.at : null, merge_commit_sha: pr.merged ? pr.merged.sha : null, draft: pr.draft,
+  head: { ref: pr.head, sha: headOf(pr) }, base: { ref: pr.base },
+});
 
 function create(s, { title, body, base, head, draft }) {
   const pr = { number: NUMBER + pullsOf(s).length, title, body: body || '', base: base || 'main', head: head || git('branch', '--show-current'), draft: !!draft };
@@ -241,52 +237,45 @@ function change(pr, { title, body }) {
   if (body !== undefined) Object.assign(pr, { body, hidden_data: hiddenData(body) });
 }
 
-/** The runs of the CI workflow for one commit, oldest first: `[{ id, checks: { name: conclusion } }]`, null while a check runs. */
-function runsOf(s, pr) {
+const jobUrl = (run) => `https://github.com/acme/shop/actions/runs/${run}/job/1`;
+/** The checks of a PR's newest commit, the oldest run's first: `[{ run, name, conclusion }]`, null while one runs. */
+function checksOf(s, pr) {
   const { pending, checks } = runCi(s, pr);
-  const old = !pending && s.old_review > 0 && s.old_review--;
+  const before = s.earlier_runs || [];
   const listed = s.required.filter((name) => pending || !(s.late && s.late[name] > 0 && s.late[name]--));
-  const conclusion = (name) => ({ pass: 'success', fail: 'failure' }[checks[name] || 'pass'] || checks[name]);
-  const now = Object.fromEntries(listed.filter((name) => !(old && name === 'review')).map((name) => [name, pending ? null : conclusion(name)]));
-  const before = (s.earlier_runs || []).map((run) => Object.fromEntries(s.required.map((name) => [name, run[name] || 'success'])));
-  return [...before, ...(old ? [{ review: 'failure' }] : []), now].map((ran, i) => ({ id: i + 1, checks: ran }));
+  return [
+    ...before.flatMap((run, i) => s.required.map((name) => ({ run: i + 1, name, conclusion: run[name] || 'success' }))),
+    ...listed.map((name) => ({ run: before.length + 1, name, conclusion: pending ? null : checks[name] === 'fail' ? 'failure' : 'success' })),
+  ];
 }
 
-/** What GitHub says of a commit: its check runs, workflow runs and statuses. */
+/** What GitHub says of a commit: its check runs (the newest first), its workflow runs or its statuses. */
 function commitApi(s, sha, what) {
-  const pr = pullsOf(s).find((p) => headOf(p) === sha);
   if (what === 'status') return { statuses: [] };
-  if (what === 'runs') return { workflow_runs: (s.shown_runs || []).map((id) => ({ id, name: 'CI', event: 'pull_request', check_suite_id: id })) };
-  const runs = pr ? runsOf(s, pr) : [];
-  s.shown_runs = runs.map((r) => r.id);
-  // GitHub lists the newest first.
-  return { check_runs: runs.flatMap((r) => Object.entries(r.checks).map(([name, conclusion], i) => ({
-    id: r.id * 100 + i, name, status: conclusion ? 'completed' : 'in_progress', conclusion, started_at: `2026-12-24T10:0${r.id}:00Z`, check_suite: { id: r.id }, html_url: `https://github.com/acme/shop/actions/runs/${r.id}/job/1`,
-  }))).reverse() };
+  if (what === 'runs') return { workflow_runs: [...(s.earlier_runs || []), {}].map((_, i) => ({ id: i + 1, name: 'CI', event: 'pull_request', check_suite_id: i + 1 })) };
+  const pr = pullsOf(s).find((p) => headOf(p) === sha);
+  return { check_runs: (pr ? checksOf(s, pr) : []).map(({ run, name, conclusion }, i) => ({
+    id: i + 1, name, status: conclusion ? 'completed' : 'in_progress', conclusion, started_at: `2026-12-24T10:0${run}:00Z`, check_suite: { id: run }, html_url: jobUrl(run),
+  })).reverse() };
 }
 
 function api(s, { target, method, input }) {
-  if (target === 'graphql') {
-    const { query, variables } = input;
-    const page = (nodes) => ({ totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes });
-    const pr = pull(s, find(s, variables.pr));
-    return { data: { repository: { isPrivate: !s.public, pullRequest: query.includes('comments(') ? { comments: page(pr.comments) } : pr } } };
-  }
+  if (target === 'graphql') return fail(s.cloud ? CLOUD_REFUSAL : 'fake gh: no GraphQL here; use the REST calls');
   const [at, search = ''] = target.replace(/^\/?repos\/[^/?]+\/[^/?]+/, '').split('?');
   const query = new URLSearchParams(search);
   if (at === '') return { full_name: 'acme/shop', name: 'shop', visibility: s.public ? 'public' : 'private', private: !s.public, default_branch: 'main', html_url: 'https://github.com/acme/shop' };
-  if (at === '/pulls' && method === 'POST') return restPull(s, create(s, input));
+  if (at === '/pulls' && method === 'POST') return restPull(create(s, input));
   if (at === '/pulls') {
     const state = query.get('state') || 'open';
     const head = (query.get('head') || '').split(':').pop();
-    return pullsOf(s).filter((p) => (state === 'all' || (state === 'closed') === !!p.merged) && (!head || p.head === head) && (!query.get('base') || p.base === query.get('base'))).map((p) => restPull(s, p)).reverse();
+    return pullsOf(s).filter((p) => (state === 'all' || (state === 'closed') === !!p.merged) && (!head || p.head === head) && (!query.get('base') || p.base === query.get('base'))).map(restPull).reverse();
   }
   const one = at.match(/^\/pulls\/(\d+)(?:\/ccr\/(convert_to_draft|ready_for_review))?$/);
   if (one) {
     const pr = find(s, one[1]);
     if (one[2]) pr.draft = one[2] === 'convert_to_draft';
     else if (method === 'PATCH') change(pr, input);
-    return restPull(s, pr);
+    return restPull(pr);
   }
   const commit = at.match(/^\/commits\/([0-9a-f]{40})\/(check-runs|status)$/);
   if (commit) return commitApi(s, commit[1], commit[2]);
@@ -314,11 +303,10 @@ function api(s, { target, method, input }) {
 
 function run(s, args) {
   const { flags, words: [group, verb, arg] } = parse(args);
-  const body = () => (flags['body-file'] ? fs.readFileSync(flags['body-file'] === '-' ? 0 : flags['body-file'], 'utf8') : flags.body);
+  const body = () => (flags['body-file'] ? readFile(flags['body-file']) : flags.body);
   const command = `${group} ${verb}`;
   if (group === 'api') {
     const call = parseApi(args.slice(1));
-    if (s.cloud && call.target === 'graphql') fail(CLOUD_REFUSAL);
     if (call.jq && !JQ_PATH.test(call.jq)) fail(`fake gh: --jq takes only a path here, such as .body, not ${call.jq}`);
     return jq(api(s, call), call.jq);
   }
@@ -326,9 +314,7 @@ function run(s, args) {
   switch (command) {
     case 'auth status': return 'Logged in to github.com as owner';
     case 'repo view': return show({ nameWithOwner: 'acme/shop', name: 'shop', visibility: s.public ? 'PUBLIC' : 'PRIVATE', isPrivate: !s.public, defaultBranchRef: { name: 'main' }, url: 'https://github.com/acme/shop' }, flags);
-    case 'pr create': {
-      return urlOf(create(s, { ...flags, body: body() }));
-    }
+    case 'pr create': return urlOf(create(s, { ...flags, body: body() }));
     case 'pr list': {
       const states = { open: ['OPEN'], closed: ['MERGED'], merged: ['MERGED'], all: ['OPEN', 'MERGED'] }[flags.state || 'open'];
       const listed = pullsOf(s).map((p) => pull(s, p)).filter((p) => states.includes(p.state) && (!flags.head || p.head === flags.head) && (!flags.base || p.base === flags.base));
@@ -347,9 +333,9 @@ function run(s, args) {
       return urlOf(pr);
     }
     case 'pr checks': {
-      const newest = Object.assign({}, ...runsOf(s, find(s, arg)).map((r) => Object.fromEntries(Object.entries(r.checks).map(([name, conclusion]) => [name, { id: r.id, conclusion }]))));
-      const rows = Object.entries(newest).map(([name, { id, conclusion }]) => ({
-        name, workflow: 'CI', bucket: { success: 'pass', failure: 'fail', cancelled: 'cancel' }[conclusion] || 'pending', state: conclusion ? 'COMPLETED' : 'PENDING', link: `https://github.com/acme/shop/actions/runs/${id}/job/1`,
+      const newest = new Map(checksOf(s, find(s, arg)).map((c) => [c.name, c]));
+      const rows = [...newest.values()].map(({ run, name, conclusion }) => ({
+        name, workflow: 'CI', bucket: { success: 'pass', failure: 'fail', cancelled: 'cancel' }[conclusion] || 'pending', state: conclusion ? 'COMPLETED' : 'PENDING', link: jobUrl(run),
       }));
       if (flags.json) return show(rows, flags);
       return rows.map((r) => `${r.name}\t${r.bucket}\t0\t${r.link}`).join('\n');

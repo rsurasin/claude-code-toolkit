@@ -186,13 +186,13 @@ test('wait never decides on a review from an older run, or before every required
   s.open();
   assert.strictEqual((await s.wait(sha)).next, 'done');
   // The body was edited: `check` is done in the new run, whose review isn't listed yet.
-  s.set({ old_review: 1 });
+  s.set({ earlier_runs: [{ review: 'failure' }], late: { review: 1 } });
   const early = await s.run('wait', '--pr', 5, '--sha', sha, '--minutes', 0);
   assert.deepStrictEqual([early.code, /the review of the newest run has not started/.test(early.out)], [3, true]);
-  s.set({ old_review: 2 });
+  s.set({ late: { review: 2 } });
   assert.strictEqual((await s.wait(sha)).next, 'done');
-  assert.strictEqual(s.read().old_review, 0);
-  s.set({ required: ['check', 'pr-body', 'review', 'lint'], late: { lint: 1 } });
+  assert.strictEqual(s.read().late.review, 0);
+  s.set({ required: ['check', 'pr-body', 'review', 'lint'], earlier_runs: [], late: { lint: 1 } });
   const late = await s.run('wait', '--pr', 5, '--sha', sha, '--minutes', 0);
   assert.deepStrictEqual([late.code, /not started: lint/.test(late.out)], [3, true]);
   assert.strictEqual((await s.wait(sha)).next, 'done');
