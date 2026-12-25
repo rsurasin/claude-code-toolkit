@@ -193,7 +193,8 @@ What differs:
   `context.md` and nowhere else.
 - **Unattended is defined; doubt means attended.** Only a headless run, or one
   told up front not to stop and ask, is unattended; it never proceeds for the
-  user, lowers a severity, or makes a one-way-door change.
+  user, lowers a severity, or makes a one-way-door change. Told to use its best
+  judgment, it settles what is easy to undo, and lists each decision in the PR.
 - **Dependabot's PRs pass by script, and a person merges them.** They get no
   secrets, and a model review of a moved pin is wasted tokens. `review` passes
   one only if every changed line is an action's SHA and its version comment
