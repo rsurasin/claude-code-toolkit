@@ -1,6 +1,6 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'pr-loop\.js[^&;|]*check-body'
+input_match: 'check-body [^&;|]*--body-file'
 min: 1
 ---
