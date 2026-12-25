@@ -139,7 +139,10 @@ only the phases that merged into a release.
   reconcile every PR its Session Log names in one `gh pr list --state all
   --limit 100 --json number,state,mergedAt,mergeCommit,baseRefName` call and
   propose closeout for any merged release PR (or PR merged straight into
-  default), for the released phases only while others remain. To
+  default), for the released phases only while others remain. Where `gh pr` is
+  refused, as in a cloud session, the call is `gh api
+  'repos/{owner}/{repo}/pulls?state=all&per_page=100' --jq
+  '.[] | {number, state, merged_at, merge_commit_sha, base: .base.ref}'`. To
   resume a task, glob `.claude/dev/*/*-gh-<N>-*/` or
   `.claude/dev/*/*<slug>*/`, read all three files, and flag drift vs code.
 - **Session end:** update `tasks.md` (items, release steps, `Status:`), append

@@ -32,6 +32,19 @@ run never asks and never decides for the user: it leaves the change out and
 puts the question under "Needs human review", or reports it at the end if the
 PR is already open.
 
+**Where `gh pr` is refused:** a Claude Code cloud session answers `gh pr`,
+`gh issue` and `gh repo` with a 403 about GraphQL. That is no missing `gh` and
+no hard stop: `<loop>` works there, and `gh api` does the rest (type
+`{owner}/{repo}` as it stands, `gh` fills it in):
+
+- open: `gh api repos/{owner}/{repo}/pulls -f title='<title>' -f head=<branch>
+  -f base=<base> -F body=@<file>`, with `-F draft=true` for a draft;
+- the body: `gh api repos/{owner}/{repo}/pulls/<N> --jq .body > <file>`, and
+  back with `gh api -X PATCH repos/{owner}/{repo}/pulls/<N> -F body=@<file>`
+  (its title: `-f title='<title>'`);
+- make an open PR a draft: `gh api -X POST
+  repos/{owner}/{repo}/pulls/<N>/ccr/convert_to_draft`.
+
 ## 1. Prepare
 
 1. **Base branch:** the one the user named, else the one `AGENTS.md` names,
@@ -171,7 +184,8 @@ change, then "Re-run jobs" on the review.
 
 ## Never
 
-- Merge, force-push, or push to the base or default branch.
+- Merge, turn on auto-merge, force-push, or push to the base or default branch,
+  by any route.
 - Close a private security report without the user's yes for that report
   (`release-mode.md`, "After it merges").
 - Post `/accept`, `/two-way` or `/verified`, unless the user tells you to in so

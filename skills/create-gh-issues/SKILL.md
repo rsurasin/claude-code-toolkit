@@ -33,6 +33,16 @@ Where it says nothing, use the current repo
 (`gh repo view --json nameWithOwner`) and the labels it already has
 (`gh label list`).
 
+A Claude Code cloud session refuses `gh issue`, `gh repo` and `gh label` with a
+403 about GraphQL. Take the same steps with `gh api` there: `repos/<owner/repo>`
+gives the visibility in lower case, `…/labels` the labels, `…/issues -f
+title='<title>' -f 'labels[]=<a>' -f 'labels[]=<b>' -F body=@<file>` files an
+issue, and `…/issues/<N>/comments -F body=@<file>` posts an update. For
+duplicates, read every issue, since a page holds only the newest, and leave out
+the PRs GitHub lists with them: `gh api --paginate
+'repos/<owner/repo>/issues?state=all&per_page=100' --jq '.[] |
+select(.pull_request | not) | {number, state, title}'`.
+
 ## Steps
 
 1. **Collect.** For a request, ask only for what you can't infer. For notes,

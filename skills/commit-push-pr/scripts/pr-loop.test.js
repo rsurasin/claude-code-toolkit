@@ -186,16 +186,46 @@ test('wait never decides on a review from an older run, or before every required
   s.open();
   assert.strictEqual((await s.wait(sha)).next, 'done');
   // The body was edited: `check` is done in the new run, whose review isn't listed yet.
-  s.set({ old_review: 1 });
+  s.set({ earlier_runs: [{ review: 'failure' }], late: { review: 1 } });
   const early = await s.run('wait', '--pr', 5, '--sha', sha, '--minutes', 0);
   assert.deepStrictEqual([early.code, /the review of the newest run has not started/.test(early.out)], [3, true]);
-  s.set({ old_review: 2 });
+  s.set({ late: { review: 2 } });
   assert.strictEqual((await s.wait(sha)).next, 'done');
-  assert.strictEqual(s.read().old_review, 0);
-  s.set({ required: ['check', 'pr-body', 'review', 'lint'], late: { lint: 1 } });
+  assert.strictEqual(s.read().late.review, 0);
+  s.set({ required: ['check', 'pr-body', 'review', 'lint'], earlier_runs: [], late: { lint: 1 } });
   const late = await s.run('wait', '--pr', 5, '--sha', sha, '--minutes', 0);
   assert.deepStrictEqual([late.code, /not started: lint/.test(late.out)], [3, true]);
   assert.strictEqual((await s.wait(sha)).next, 'done');
+});
+
+test('a failure left by an older run of the same commit is not this run\'s', async (t) => {
+  const s = setup(t, { reviews: [[]], earlier_runs: [{ 'pr-body': 'failure', review: 'failure' }, { check: 'cancelled' }] });
+  const sha = s.push('one\ntwo\n');
+  s.open();
+  const r = await s.wait(sha);
+  assert.deepStrictEqual([r.next, r.failing_checks], ['done', []]);
+});
+
+test('the whole loop works where GitHub refuses GraphQL, as in a cloud session', async (t) => {
+  const s = setup(t, { cloud: true, reviews: [[finding()], [resolved()]] });
+  const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  assert.strictEqual((await s.run('gate', '--base', 'main')).code, 0);
+  const first = s.push('two\ntotal = price\n');
+  assert.throws(s.open, /GitHub GraphQL is not available from Claude Code sessions/);
+  fs.writeFileSync('../body.md', BODY);
+  const open = ['api', 'repos/{owner}/{repo}/pulls', '-f', 'title=feat: cart', '-f', 'head=feat/cart', '-f', 'base=main', '-F', 'body=@../body.md'];
+  assert.strictEqual(gh(...open, '--jq', '.number'), '5');
+  assert.strictEqual(s.read().pr.body, BODY);
+  assert.strictEqual((await s.wait(first)).next, 'fix');
+  assert.strictEqual(gh('api', 'repos/{owner}/{repo}/pulls/5', '--jq', '.body'), BODY.trim());
+  gh('api', '-X', 'PATCH', 'repos/{owner}/{repo}/pulls/5', '-f', 'title=[BLOCKED] feat: cart');
+  gh('api', '-X', 'POST', 'repos/{owner}/{repo}/pulls/5/ccr/convert_to_draft');
+  assert.deepStrictEqual([s.read().pr.title, s.read().pr.draft], ['[BLOCKED] feat: cart', true]);
+  assert.strictEqual((await s.wait(s.push('two\ntotal = price * quantity\n'))).next, 'done');
+  fs.writeFileSync('../context.md', '# C\n');
+  gh('api', 'repos/{owner}/{repo}/issues/5/comments', '-f', 'body=/two-way easy to undo');
+  assert.match((await s.run('capture', '--pr', 5, '--context', '../context.md')).out, /recorded 1, already there 0/);
+  assert.match(fs.readFileSync('../context.md', 'utf8'), /\/two-way easy to undo/);
 });
 
 test('wait gives up after its minutes, and says to run again', async (t) => {

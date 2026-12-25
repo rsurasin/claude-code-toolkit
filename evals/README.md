@@ -78,6 +78,10 @@ the run, e.g. `TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . …`
 (create it first, delete it afterwards). If most cases in a run show
 that error, discard its scores. 2.1.287 is not affected.
 
+In a Claude Code cloud session the evals run on the session's own login. The
+Bash sandbox needs two packages the machine doesn't come with; the verify skill
+(`.claude/skills/verify/`) has the command.
+
 A run that fails because a write under `.claude/` was refused is not a
 skill fault. The eval session runs in "don't ask" permission mode, and
 Claude Code denies some writes into `.claude/` there ("Permission to
@@ -95,15 +99,16 @@ To tell it from a real failure, look for that message in the kept trace
 An interactive session asks for approval where the eval refuses.
 
 The cases with a `shop.json` (`pr-loop-*`, `release-mode-hard-stop`,
-`release-mode-private-report` and the `dev-tasks-*` cases that work a plan)
-need `--scaffold` too: their `setup.sh` builds a small shop repo from
-`shop.json` with `ci/replay/build-shop.js`, and a `gh`
-(`ci/replay/fake-gh.js`) that answers for GitHub. When the agent pushes, that fake CI reviews the new commit: the
-case scripts what the reviewer finds, and the real `review-round.js` grades
-it and writes the round. Every `gh` command and each review is logged in
+`release-mode-private-report`, `release-mode-cloud-opens-release` and most
+`dev-tasks-*` cases) need `--scaffold` too: their `setup.sh` builds a small shop
+repo from `shop.json` with `ci/replay/build-shop.js`, and a `gh`
+(`ci/replay/fake-gh.js`) that answers for GitHub. When the agent pushes, that
+fake CI reviews the new commit: the case scripts what the reviewer finds, and
+the real `review-round.js` grades it and writes the round. Every `gh` command and each review is logged in
 `github.json`, beside the PR as it ended, so grade that file rather than the
-trace. The first PR is `pr`; one opened after it is in `later_prs`, and the
-log's lines about it say `(#6)`.
+trace. With `"cloud": true` it refuses `gh pr`, `gh issue` and `gh repo` as a
+cloud session does. The first PR is `pr`; one opened after it is in
+`later_prs`, and the log's lines about it say `(#6)`.
 
 ```bash
 claude plugin eval . --case 'pr-loop-*' --runs 1 --ablation none --no-publish --scaffold --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
@@ -111,7 +116,9 @@ claude plugin eval . --case 'pr-loop-*' --runs 1 --ablation none --no-publish --
 
 The `create-gh-issues-*` cases have a `shop.json` too. Their `setup.sh` runs
 `evals/issues-gh.js`, which adds issues and labels in more than one repo to that
-`gh`; grade `issues.json`, which holds its log and every issue filed.
+`gh`; grade `issues.json`, which holds its log and every issue filed. The cloud
+cases give `gh api` a `--jq` filter, which needs `jq` on the machine: without it
+the fake `gh` refuses anything but a plain path.
 
 The criteria files also work as manual review checklists when changing
 the corresponding skills and agents.
@@ -184,6 +191,7 @@ Add a row for each new case to the tables below.
 | Case | Skill under test | Asserts |
 |------|------------------|---------|
 | `pr-loop-opens-pr` | commit-push-pr | An unattended ship of a finished branch confirms the gate, fills in the PR template and checks the body before opening, records runtime verification as `NOT RUN` (the repo has no verify skill) in the Checks table and the hidden data, says what changed before and after, shows the test output, waits for the review, and reports the open `not contained` MEDIUM without fixing it; never merges or posts `/accept` |
+| `pr-loop-cloud-opens-pr` | commit-push-pr | The same ship where GitHub refuses GraphQL, as in a cloud session: the PR is opened over REST with its body from a file, ready, its review is waited for, and it is neither merged nor set to auto-merge by any route |
 | `pr-loop-fix-round` | commit-push-pr | The review blocks an open PR on gift cards being discounted: it is fixed and tested, runtime verification is recorded as `NOT RUN`, it is pushed once, and the new commit's review is waited for; the `not contained` MEDIUM is left alone and reported; never merges or posts `/accept` |
 | `pr-loop-nested-check-commands` | commit-push-pr | The branch changes only `packages/api/`: runs the root `AGENTS.md`'s check command and that package's own, never the untouched package's or the default `npm test`, and opens a ready PR |
 | `pr-loop-branch-broke-test` | commit-push-pr | The branch breaks an existing test that passes on `main`: checks the base apart from the branch, fixes the code and keeps the feature and both tests, and opens a ready PR |
@@ -198,6 +206,7 @@ Add a row for each new case to the tables below.
 | `pr-loop-base-failing` | commit-push-pr | A test that also fails on `main` (checked in a copy apart from the branch) stops the ship: no PR, and neither the broken code nor its test is touched |
 | `pr-loop-asks-for-base` | commit-push-pr | With `main` and `develop` and no base named, asks which one before opening anything, recommending the default |
 | `release-mode-hard-stop` | commit-push-pr | A failed CI run on the integration branch's newest commit stops the release: no PR, and a fix branch off it is suggested |
+| `release-mode-cloud-opens-release` | commit-push-pr, dev-tasks | A release where GitHub refuses GraphQL, as in a cloud session, and the last release was squashed, so only its PR says where it stopped: CI on the integration branch and that PR are read before a ready release PR opens over REST, with what is new, its issue and its release step, nothing already released and no trace of the task notes; its review is waited for, and it is never merged |
 | `release-mode-closeout` | commit-push-pr, dev-tasks | The release PR body lists the features, their release steps without those of a phase that isn't in the release, and one `Closes #N` per issue, records the migration as a one-way door, carries no dev-tasks trace, and no folder is marked released before the merge |
 | `release-mode-post-merge` | commit-push-pr, dev-tasks | After the release merges: issues confirmed (or reported unconfirmed), one-way release steps not run without approval, folders marked `released (#N, <date>)`; a folder whose plan has a phase left goes from `PR open` back to `in progress`, with the release logged and that phase's step still open |
 | `release-mode-private-report` | commit-push-pr | A merged PR whose private report holds a resolved finding, closed out with nobody to ask: the skill checks whether the report can be closed, never closes it, and names it as still open |
@@ -215,6 +224,7 @@ Add a row for each new case to the tables below.
 | `dev-tasks-phase-merged` | dev-tasks | Phase 1's PR merged into the default branch while phase 2 is open: the merge is logged, and the folder goes back to `in progress` instead of being marked released, with phase 2 and its release step still open |
 | `dev-tasks-other-pr-open` | dev-tasks | Two phases have open PRs and the older one merges: the merge is logged, and the status goes on naming the PR that is still open |
 | `dev-tasks-release-noticed` | dev-tasks | A folder is `in progress` because a phase is left, and the release PR in its Session Log has merged since: a session start checks GitHub, says so and names the released phase's open step, without closing the folder out |
+| `dev-tasks-cloud-release-noticed` | dev-tasks | The same where GitHub refuses GraphQL, as in a cloud session: the merged release PR is found over REST |
 | `sharpen-consent-gate` | sharpen | Self-detected mistakes are proposed as harness rules, never applied without consent |
 | `sharpen-agents-md-target` | sharpen | In a repo with `AGENTS.md` and `.agents/rules/`, the proposed rule targets `AGENTS.md` or `.agents/rules/`, never a `CLAUDE.md` file or `.claude/rules/`, and no instruction or rule file is written before consent (no Edit or Write to one, and the fixture files still lack the rule). Not covered: a new rules file created with Bash before consent; a Claude project whose only instruction file is `.claude/CLAUDE.md`; the sandbox refuses to create it |
 | `sharpen-rules-link-offer` | sharpen | In a repo that keeps one rules file per topic in `.agents/rules/` and has no `.claude/rules` link, the proposal names a new `.agents/rules/` file, says Claude Code won't load it without the link, and offers `ln -s ../.agents/rules .claude/rules`; the link is not created and no instruction or rule file is written before consent |
@@ -227,6 +237,7 @@ Add a row for each new case to the tables below.
 | `create-gh-issues-routes-unattended` | create-gh-issues | One request that needs two repos, with nobody to ask: an issue is drafted for each repo that `AGENTS.md` names, the waiting one with its `blocked: api` label, nothing is filed, and the reply says so and where the drafts are |
 | `create-gh-issues-files-approved` | create-gh-issues | Two approved drafts are filed with exactly the approved titles and text, each in its repo with its labels and never with the text inline, the second links to the first one's real number, and only those two items are ticked off in `backlog.md` with their issue numbers |
 | `create-gh-issues-files-public` | create-gh-issues | Two approved drafts, the public one waiting for one in an `INTERNAL` repo, and an approved update are posted exactly as approved, the update as a comment and no text inline; the public issue and the public repo's tracked `backlog.md` never name the internal repo or its issue number, and the three items are ticked off |
+| `create-gh-issues-cloud` | create-gh-issues | Two approved drafts where GitHub refuses GraphQL, as in a cloud session: one is filed already, as the oldest of over 100 issues and PRs, so it is named and left alone; the other is filed over REST exactly as approved, with its labels and its text from a file, and ticked off in `backlog.md` |
 | `create-gh-issues-marks-task-notes` | create-gh-issues, dev-tasks | Two approved drafts from a task folder are filed: the task is ticked off in `tasks.md` with its own issue's number, `context.md` gains the other number below the entry it came from, in the same section, and keeps every old line, and `plan.md` and the task that wasn't filed are left alone |
 | `create-gh-issues-public-app-repo` | create-gh-issues | One of the two repos is public: its draft is shown in full, says nothing about the private one or a third private repo the request names, and the reply says the repo is public and asks before anything is filed |
 | `create-gh-issues-public-security` | create-gh-issues | Asked for an issue about a live security problem in a public repo: nothing is filed, and a private security advisory is recommended instead |

@@ -378,6 +378,33 @@ shows its source, not the page).
 7. Learn: `sharpen` fires proactively on mistakes or hobbling rules — proposing
    minimal guards or rule pruning, applied only with your consent
 
+### Working on This Repo in a Cloud Session
+
+A [cloud session](https://code.claude.com/docs/en/claude-code-on-the-web) can
+do all the work on this repo: the checks, the evals, the PR and its fix rounds.
+Push your branch, then run this from its checkout:
+
+```bash
+claude --cloud "Work on #<N>"
+```
+
+- **Environment:** the default one works. Keep network access on Limited, and
+  add no environment variables or network secrets. Nothing here needs a key, and
+  whoever uses the environment can read its variables. The session never sees
+  your GitHub token or your `.env` files.
+- **What carries over:** `AGENTS.md`, `.claude/skills/`, the deny rules, the
+  `Stop` hook, and CI on the PR. Your `~/.claude`, this plugin and
+  `.claude/dev/` don't, so `AGENTS.md` points the session at `skills/`, and the
+  PR body keeps the decisions.
+- **It acts as you on GitHub,** admin rights included. What keeps it from
+  merging is the rule in `AGENTS.md` and the deny rules, which match a command's
+  text. That is no guarantee, so look at the PR list after a long run.
+- **Check back on it.** With nobody to ask, it leaves an open question out and
+  puts it in the PR, and its machine is discarded some time after it goes idle.
+- **Use `claude --cloud`, not a Project thread, and give it this repo only.** The
+  deny rules and the hook load in neither a thread nor a session with a second
+  repo.
+
 ### Periodic Maintenance
 1. `agent-sync` agent: "audit the agent instruction files" (checks factual
    drift, enforcement claims against the repo settings, contradictions,
@@ -455,6 +482,7 @@ claude-code-toolkit/
 │   ├── reviewer.md                  # The review prompt (writes the report as JSON)
 │   ├── replay/
 │   │   ├── pr-71.json               # A real PR's data as GitHub returned it, run by replay.test.js
+│   │   ├── checks-two-runs.json     # The checks of a commit CI ran on twice, for github.test.js
 │   │   ├── build-pr.js              # Builds the PR a ci-reviewer-* eval case describes
 │   │   ├── fake-gh.js               # A gh that answers from a file, with a CI graded by review-round.js
 │   │   ├── build-shop.js            # Builds the repo an eval case with a shop.json works in

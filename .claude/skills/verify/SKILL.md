@@ -40,6 +40,10 @@ mkdir -p ~/.cache/eval-tmp
 TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case '<case or glob>' --runs 1 --ablation none --no-publish --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 ```
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`), install what the sandbox that
+runs the cases needs first: `apt-get update && apt-get install -y bubblewrap
+socat`.
+
 Add `--scaffold` for every case with a `scaffold_script` in its `case.yaml`
 (`grep -l scaffold_script evals/*/case.yaml`). The `ci-reviewer-*` graders need
 no judge. If a case fails, read its transcript before anything else: a broken
@@ -58,7 +62,8 @@ node ci/scripts/pr-data.js --body-file <body.md> --runtime PASS --ran "<cases an
 
 Run it on the body before `gh pr create`. For an open PR, fetch the body with
 `gh pr view <N> --json body -q .body`, run it, and send it back with
-`gh pr edit <N> --body-file`. Use `--runtime "NOT RUN"` with the reason
+`gh pr edit <N> --body-file` (in a cloud session, the `gh api` calls that
+commit-push-pr names). Use `--runtime "NOT RUN"` with the reason
 otherwise.
 
 For a workflow change, tell the user what to look at in the PR's own run

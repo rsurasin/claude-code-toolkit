@@ -2,9 +2,9 @@
 
 /**
  * The GitHub calls the CI jobs and the PR loop (commit-push-pr's pr-loop.js)
- * make: plain fetch, no dependency. Reads
- * are retried once on a server error; writes never are, since a write that
- * timed out may have gone through.
+ * make: plain fetch, no dependency. The PR loop uses only the REST ones, since
+ * a cloud session may not use GraphQL. Reads are retried once on a server
+ * error; writes never are, since a write that timed out may have gone through.
  */
 
 const COMMENTS = `query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){
@@ -19,9 +19,12 @@ const RESOLVE = 'mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thr
 const UPDATE = 'mutation($id:ID!,$body:String!){updateIssueComment(input:{id:$id,body:$body}){issueComment{url}}}';
 
 /** A REST user and dates, in the shape GraphQL gives comments (untrusted.js reads that one). */
-const restComment = ({ user, body, created_at: created, updated_at: updated }) => ({
-  author: user && { __typename: user.type, login: user.login }, body, createdAt: created, lastEditedAt: updated === created ? null : updated,
+const restComment = ({ node_id: id, html_url: url, user, body, created_at: created, updated_at: updated }) => ({
+  id, url, author: user && { __typename: user.type, login: user.login }, body, createdAt: created, lastEditedAt: updated === created ? null : updated,
 });
+
+/** A check's result in `gh pr checks`' words. */
+const bucketOf = (result) => ({ success: 'pass', neutral: 'skipping', skipped: 'skipping', cancelled: 'cancel', failure: 'fail', error: 'fail', timed_out: 'fail', action_required: 'fail', startup_failure: 'fail' }[result] || 'pending');
 
 function client({ token, repo, api = 'https://api.github.com', fetch = globalThis.fetch }) {
   const [owner, name] = repo.split('/');
@@ -41,6 +44,16 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
     }
   }
   const rest = (method, path, body) => send(method, `${api}/repos/${repo}${path}`, body);
+
+  /** Every page of a REST list; `pick` finds the list in a page. */
+  async function all(path, pick = (page) => page) {
+    const items = [];
+    for (let page = 1; ; page++) {
+      const got = pick(await rest('GET', `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`));
+      items.push(...got);
+      if (got.length < 100) return items;
+    }
+  }
 
   async function graphql(query, variables) {
     const { data, errors } = await send('POST', `${api}/graphql`, { query, variables }, { read: query.startsWith('query') });
@@ -68,14 +81,32 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
       return isPull ? null : { number, title, body };
     },
     comments: (pr) => pages(COMMENTS, { pr }, (d) => d.repository.pullRequest.comments),
-    async files(pr) {
-      const files = [];
-      for (let page = 1; ; page++) {
-        const got = await rest('GET', `/pulls/${pr}/files?per_page=100&page=${page}`);
-        files.push(...got.map(({ filename, previous_filename, patch }) => ({ filename, previous_filename, patch })));
-        if (got.length < 100) return files;
-      }
+    /** What the PR loop needs of a PR, over REST. */
+    async pullState(pr) {
+      const { state, merged, head, base } = await rest('GET', `/pulls/${pr}`);
+      return { state: merged ? 'MERGED' : state.toUpperCase(), headRefOid: head.sha, baseRefName: base.ref };
     },
+    /** The same comments, over REST: an edit shows as a later update. */
+    issueComments: async (pr) => (await all(`/issues/${pr}/comments`)).map(restComment),
+    /**
+     * A commit's checks, `[{ name, workflow, bucket, link }]`, as `gh pr
+     * checks` lists them: GitHub keeps the checks of older runs (before a body
+     * edit, say), and only the newest of each name, workflow and event counts.
+     */
+    async checks(sha) {
+      const ran = await all(`/commits/${sha}/check-runs`, (page) => page.check_runs);
+      const runs = new Map((await all(`/actions/runs?head_sha=${sha}`, (page) => page.workflow_runs)).map((r) => [r.check_suite_id, r]));
+      const statuses = await all(`/commits/${sha}/status`, (page) => page.statuses);
+      const newest = new Map();
+      // One that hasn't started has no date, and is the newest.
+      const startOf = (c) => c.started_at || '9';
+      for (const c of ran.sort((a, b) => startOf(a).localeCompare(startOf(b)) || a.id - b.id)) {
+        const { name: workflow = '', event = '' } = runs.get(c.check_suite.id) || {};
+        newest.set(JSON.stringify([c.name, workflow, event]), { name: c.name, workflow, bucket: bucketOf(c.status === 'completed' && c.conclusion), link: c.html_url });
+      }
+      return [...newest.values(), ...statuses.map((s) => ({ name: s.context, workflow: '', bucket: bucketOf(s.state), link: s.target_url || '' }))];
+    },
+    files: async (pr) => (await all(`/pulls/${pr}/files`)).map(({ filename, previous_filename, patch }) => ({ filename, previous_filename, patch })),
     /** The first of `paths` that exists on `ref`, as text, or null. */
     async file(paths, ref) {
       for (const p of paths) {

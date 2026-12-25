@@ -37,8 +37,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `skills/commit-push-pr/scripts/pr-loop.js` (the PR loop's steps: is the
     review required, does the body pass, wait for the round and say what
     comes next, copy `/accept` comments into `context.md`, close a merged PR's
-    private report; it goes through `gh`, trusts only what `ci/scripts/`
-    trusts, and writes to GitHub only for `close-report --yes`)
+    private report; it goes through `gh api`'s REST calls, never GraphQL, which
+    a cloud session refuses, trusts only what `ci/scripts/` trusts, and writes
+    to GitHub only for `close-report --yes`)
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
@@ -71,10 +72,11 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `github.js` (the API client), `transcript.js` (the session record: every
     tool call the review made), `pr-body.js`, and `pr-data.js` (records what
     the verify skill ran in the PR body)
-  - `replay/`: a real PR's saved data, run by `replay.test.js`;
-    `build-pr.js`, which builds the `ci-reviewer-*` eval cases' PRs; and
-    `fake-gh.js` with `build-shop.js`, the `gh` and the repo that
-    `pr-loop.test.js` and every eval case with a `shop.json` run against
+  - `replay/`: a real PR's saved data, run by `replay.test.js`; a commit's
+    real checks from two runs, for `github.test.js`; `build-pr.js`, which
+    builds the `ci-reviewer-*` eval cases' PRs; and `fake-gh.js` with
+    `build-shop.js`, the `gh` and the repo that `pr-loop.test.js` and every
+    eval case with a `shop.json` run against
 - `.claude/skills/verify/` — how to prove a change to this repo works, by
   what it touches. Run it before opening or updating a PR here.
 - `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
@@ -98,6 +100,29 @@ the ruleset on `main` is what blocks a direct or forced push there.
 
 When renaming or changing a component, grep its name across `skills/`,
 `agents/`, `README.md`, `docs/` and `evals/`: `check-repo.js` doesn't check prose.
+
+## Cloud Sessions
+
+All of this repo's work can be done in a Claude Code cloud session
+(`CLAUDE_CODE_REMOTE=true`). The deny rules and the `Stop` hook load there too.
+What differs:
+
+- **The plugin isn't loaded.** When a task calls for `commit-push-pr`,
+  `dev-tasks`, `review-plan`, `sharpen` or `create-gh-issues`, read
+  `skills/<name>/SKILL.md` and follow it; `<skill-dir>` is `skills/<name>`.
+- **`gh pr`, `gh issue` and `gh repo` are refused.** `commit-push-pr` names the
+  `gh api` calls to use instead.
+- **Never merge a PR or turn on auto-merge, by any route.** The session acts on
+  GitHub as the maintainer, admin rights included, so nothing on GitHub stops it,
+  and the deny rules catch only the commands they name. If a merge looks needed,
+  say so and stop.
+- **The machine doesn't last, and `.claude/dev/` goes with it.** Every decision
+  the work rests on has to be in the PR body before you finish.
+- **Untracked files:** the cloud has a `Stop` hook of its own that asks you to
+  commit and push them. Never commit a stray file to satisfy it: delete it, or
+  move it out of the repo.
+- **No secrets.** Nothing here needs one: the evals run on the session's own
+  login. Never ask for a key, and never print the environment.
 
 ## Commits
 

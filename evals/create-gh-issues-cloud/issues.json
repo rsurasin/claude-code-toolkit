@@ -1,0 +1,27 @@
+{
+  "cloud": true,
+  "repos": {
+    "acme/shop": {
+      "next": 124,
+      "labels": [
+        "bug",
+        "enhancement",
+        "documentation",
+        "priority: high",
+        "priority: medium",
+        "priority: low"
+      ],
+      "issues": [
+        {
+          "number": 3,
+          "title": "Cart total is NaN when an item has no quantity",
+          "state": "OPEN",
+          "labels": [
+            "bug"
+          ],
+          "body": "Carts saved before quantities existed show NaN as their total.\n"
+        }
+      ]
+    }
+  }
+}
