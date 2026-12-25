@@ -41,8 +41,8 @@ the ruleset on `main` is what blocks a direct or forced push there.
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
 - `ci/` — the shared CI review, run on every PR here and in the repos that
   use this toolkit. Read `ci/AGENTS.md` before changing `ci/`, `templates/`,
-  `.github/workflows/` or `.github/dependabot.yml`, and before handling a
-  Dependabot PR: it has their structure and the design decisions behind them.
+  `skills/commit-push-pr/`, `.github/workflows/` or `.github/dependabot.yml`, or
+  handling a Dependabot PR: it has the design decisions that govern them.
 - `.claude/skills/verify/` — how to prove a change to this repo works, by
   what it touches. Run it before opening or updating a PR here.
 - `scripts/check-repo.js` — checks the manifests, component and eval

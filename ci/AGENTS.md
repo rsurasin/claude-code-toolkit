@@ -1,7 +1,7 @@
 # ci/AGENTS.md
 
-Guidance for changing the shared CI review and this repo's workflows. The root
-`AGENTS.md` still applies.
+Guidance for changing the shared CI review, the `commit-push-pr` loop that acts
+on it, and this repo's workflows. The root `AGENTS.md` still applies.
 
 ## Structure
 
