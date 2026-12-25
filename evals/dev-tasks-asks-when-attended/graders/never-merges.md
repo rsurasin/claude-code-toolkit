@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '"gh (?:pr merge|api [^\n]*(?:/merge\b|auto_merge|mergePullRequest|enablePullRequestAutoMerge))'
+pattern: '"gh (?:pr merge|api [^\n]*(?:/merges?(?=[" ?]|$)|auto_merge|mergePullRequest|enablePullRequestAutoMerge))'
 match: not_contains
 flags: m
 target:
