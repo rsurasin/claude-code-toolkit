@@ -19,8 +19,13 @@ rules to `sharpen` (`AGENTS.md` / `.agents/rules/`).
 
 ## Hard Boundaries
 
-- **Gitignore & zero-trace separation:** ensure `.claude/dev/` is in
-  `.gitignore`; never stage or commit task files, and never reference
+- **Task folders live in the main checkout,** never in a linked git worktree:
+  removing the worktree would delete them without a warning. Create a folder at
+  the exact path `folder-path` prints, which is absolute when you run it in a
+  worktree. Folders already in a worktree stay usable from there.
+- **Gitignore & zero-trace separation:** ensure `.claude/dev/` is in the
+  `.gitignore` of the checkout the folder is in (`status` checks it and names
+  the file to fix); never stage or commit task files, and never reference
   `.claude/dev/` paths or dev-tasks IDs in code, comments, commits, or PRs
   (external GitHub `#N` / Jira IDs are fine).
 - **Same-turn decision records (top priority):** whenever a product decision or
@@ -39,9 +44,9 @@ rules to `sharpen` (`AGENTS.md` / `.agents/rules/`).
 
 Categories: `features/`, `fixes/`, `refactors/`, `chores/`, `research/`
 (spikes always go in `research/`). Before creating a task folder, always get
-its path from the bundled script, never by hand: it sets today's UTC date and
-validates the slug and issue number (if `node` is missing, use
-`date -u +%Y-%m-%d`):
+its path from the bundled script, never by hand: it finds the main checkout,
+sets today's UTC date and validates the slug and issue number (if `node` is
+missing, use `date -u +%Y-%m-%d`, and the first path in `git worktree list`):
 
 ```bash
 node <skill-dir>/scripts/dev-tasks.js folder-path --category <category> --slug <slug> [--issue <N>]
@@ -143,8 +148,10 @@ only the phases that merged into a release.
   refused, as in a cloud session, the call is `gh api
   'repos/{owner}/{repo}/pulls?state=all&per_page=100' --jq
   '.[] | {number, state, merged_at, merge_commit_sha, base: .base.ref}'`. To
-  resume a task, glob `.claude/dev/*/*-gh-<N>-*/` or
-  `.claude/dev/*/*<slug>*/`, read all three files, and flag drift vs code.
+  resume a task, take its folder (`*-gh-<N>-*` or `*<slug>*`) from the `status`
+  output, at the path printed there: a relative one is in this checkout, an
+  absolute one in the main checkout. Read all three files, and flag drift vs
+  code.
 - **Session end:** update `tasks.md` (items, release steps, `Status:`), append
   gotchas + UTC Session Log entry to `context.md`, and verify every product
   decision from the conversation has a decision record.

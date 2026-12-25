@@ -521,7 +521,9 @@ claude-code-toolkit/
 ```
 
 The `dev-tasks` skill maintains its own working notes at runtime under a
-gitignored `.claude/dev/` tree, organized by category and date:
+gitignored `.claude/dev/` tree, organized by category and date. The tree is
+always in the main checkout, also when you work in a linked git worktree, so
+removing the worktree doesn't delete it:
 
 ```
 .claude/dev/<category>/<YYYY-MM-DD>-[gh-<N>-]<slug>/   # e.g. refactors/2026-06-28-datetime-package/
