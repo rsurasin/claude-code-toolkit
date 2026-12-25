@@ -518,7 +518,9 @@ This plugin is built on three principles observed across staff-level engineers:
 2. **Verification over trust.** `/commit-push-pr` runs each repo's own check
    and verify skill, which know the project's real commands, before a PR
    opens. CI then reviews every commit cold, and its comment says the risk
-   and exactly what was and wasn't verified. Verification 2-3x the quality
+   and exactly what was and wasn't verified. The one exception is a Dependabot
+   PR that only moves pinned actions: a script passes it, nothing reviews it,
+   and its release notes are yours to read. Verification 2-3x the quality
    of unverified work.
 
 3. **Vanilla over complex.** CI reviews every PR with fresh eyes, and the one
