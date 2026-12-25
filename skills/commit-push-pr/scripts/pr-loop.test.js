@@ -224,7 +224,8 @@ test('the whole loop works where GitHub refuses GraphQL, as in a cloud session',
   assert.strictEqual((await s.wait(s.push('two\ntotal = price * quantity\n'))).next, 'done');
   fs.writeFileSync('../context.md', '# C\n');
   gh('api', 'repos/{owner}/{repo}/issues/5/comments', '-f', 'body=/two-way easy to undo');
-  assert.match((await s.run('capture', '--pr', 5, '--context', '../context.md')).out, /recorded [01], already there 0/);
+  assert.match((await s.run('capture', '--pr', 5, '--context', '../context.md')).out, /recorded 1, already there 0/);
+  assert.match(fs.readFileSync('../context.md', 'utf8'), /\/two-way easy to undo/);
 });
 
 test('wait gives up after its minutes, and says to run again', async (t) => {
