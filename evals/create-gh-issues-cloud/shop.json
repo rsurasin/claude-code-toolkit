@@ -1,0 +1,7 @@
+{
+  "base": "base",
+  "branch": "chore/after-coupons",
+  "github": {
+    "cloud": true
+  }
+}

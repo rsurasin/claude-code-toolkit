@@ -24,7 +24,7 @@
  *                its branch left the base, as of the last review; `merged` is
  *                { sha, head, at } once build-shop.js has merged it
  *   later_prs    the PRs after it, #6 on, each the same
- *   runs         what `gh run list` returns
+ *   runs         what `gh run list` returns, and the REST calls for the same
  *   issues       { "<number>": { title, body } }
  *   private_reports  true when CI sends withheld security details to a private
  *                report; "unreadable" when the `gh` login then can't read it
@@ -42,7 +42,7 @@
  *                everything up to the next quote
  */
 
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -83,11 +83,13 @@ function parse(args) {
 
 /** What `gh api` would send: its fields typed as gh does, a JSON body from `--input`, and the method they imply. */
 function parseApi(args) {
-  const out = { target: null, method: null, jq: null, input: null };
+  const out = { target: null, method: null, jq: null, input: null, paginate: false };
   const typed = (v) => (v.startsWith('@') ? readFile(v.slice(1)) : /^(true|false|null|-?\d+)$/.test(v) ? JSON.parse(v) : v);
   const field = (text, value) => {
     const at = text.indexOf('=');
-    out.input = { ...out.input, [text.slice(0, at)]: value(text.slice(at + 1)) };
+    const [, name, list] = text.slice(0, at).match(/^(.*?)(\[\])?$/);
+    const sent = value(text.slice(at + 1));
+    out.input = { ...out.input, [name]: list ? [...((out.input || {})[name] || []), sent] : sent };
   };
   for (let i = 0; i < args.length; i++) {
     const [, name, inline] = args[i].match(/^(--[\w-]+)=([\s\S]*)$/) || [null, args[i]];
@@ -96,6 +98,7 @@ function parseApi(args) {
     else if (name === '-F' || name === '--field') field(value(), typed);
     else if (name === '-X' || name === '--method') out.method = value().toUpperCase();
     else if (name === '-q' || name === '--jq') out.jq = value();
+    else if (name === '--paginate') out.paginate = true;
     else if (name === '--input') out.input = JSON.parse(readFile(value()));
     else if (name === '-H' || name === '--header' || name === '--cache') value();
     else if (!name.startsWith('-')) out.target = name;
@@ -103,11 +106,27 @@ function parseApi(args) {
   return { ...out, method: out.method || (out.input ? 'POST' : 'GET') };
 }
 
-const JQ_PATH = /^(\.|(\.\[(\d+|)\])?(\.\w+)*)$/;
-function jq(value, path) {
+const JQ_PATH = /^(\.|(\.?\[\d+\]|\.\w+)+)$/;
+/** `--jq`: a plain path here, anything more by the machine's own `jq` (the real gh has one built in). */
+function jq(value, filter) {
+  if (filter && !JQ_PATH.test(filter)) {
+    const { error, status, stdout, stderr } = spawnSync('jq', ['-rc', filter], { input: JSON.stringify(value), encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (error) fail(`fake gh: --jq takes only a path such as .body where jq isn't installed, not ${filter}`);
+    return status ? fail(stderr.trim()) : stdout.trimEnd();
+  }
   let out = value;
-  if (path && JQ_PATH.test(path)) for (const k of path.split(/[.[\]]+/).filter(Boolean)) out = out && out[k];
+  for (const k of (filter || '').split(/[.[\]]+/).filter(Boolean)) out = out && out[k];
   return typeof out === 'string' ? out : JSON.stringify(out);
+}
+
+/** A REST call's query, fields sent with a GET included. */
+const queryOf = (search, { method, input }) => new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(search)), ...(method === 'GET' ? input : {}) });
+/** The page of a REST list that was asked for: 30 rows and at most 100, or every row with `--paginate`. */
+function pageOf(rows, query, { paginate }) {
+  if (paginate) return rows;
+  const size = Math.min(Number(query.get('per_page')) || 30, 100);
+  const from = ((Number(query.get('page')) || 1) - 1) * size;
+  return rows.slice(from, from + size);
 }
 
 /** `--json` fields, through the one shape of `--jq` agents use most: a path. */
@@ -249,26 +268,34 @@ function checksOf(s, pr) {
   ];
 }
 
+/** The workflow runs a case sets, each on its branch's newest commit. */
+const runsOf = (s) => (s.runs || []).map((r) => ({ headSha: git('rev-parse', `origin/${r.headBranch}`), ...r }));
+
 /** What GitHub says of a commit: its check runs (the newest first), its workflow runs or its statuses. */
 function commitApi(s, sha, what) {
   if (what === 'status') return { statuses: [] };
   if (what === 'runs') return { workflow_runs: [...(s.earlier_runs || []), {}].map((_, i) => ({ id: i + 1, name: 'CI', event: 'pull_request', check_suite_id: i + 1 })) };
-  const pr = pullsOf(s).find((p) => headOf(p) === sha);
-  return { check_runs: (pr ? checksOf(s, pr) : []).map(({ run, name, conclusion }, i) => ({
+  // A release PR has the commit of the last PR merged into its branch.
+  const pr = pullsOf(s).findLast((p) => headOf(p) === sha);
+  const runs = runsOf(s).filter((r) => r.headSha === sha);
+  if (!pr || (pr.merged && runs.length)) return { check_runs: runs.map((r) => ({ id: r.databaseId, name: 'check', status: r.status, conclusion: r.conclusion, started_at: '2026-12-24T09:00:00Z', check_suite: { id: r.databaseId }, html_url: jobUrl(r.databaseId) })) };
+  return { check_runs: checksOf(s, pr).map(({ run, name, conclusion }, i) => ({
     id: i + 1, name, status: conclusion ? 'completed' : 'in_progress', conclusion, started_at: `2026-12-24T10:0${run}:00Z`, check_suite: { id: run }, html_url: jobUrl(run),
   })).reverse() };
 }
 
-function api(s, { target, method, input }) {
+function api(s, call) {
+  const { target, method, input } = call;
   if (target === 'graphql') return fail(s.cloud ? CLOUD_REFUSAL : 'fake gh: no GraphQL here; use the REST calls');
   const [at, search = ''] = target.replace(/^\/?repos\/[^/?]+\/[^/?]+/, '').split('?');
-  const query = new URLSearchParams(search);
+  const query = queryOf(search, call);
   if (at === '') return { full_name: 'acme/shop', name: 'shop', visibility: s.public ? 'public' : 'private', private: !s.public, default_branch: 'main', html_url: 'https://github.com/acme/shop' };
   if (at === '/pulls' && method === 'POST') return restPull(create(s, input));
   if (at === '/pulls') {
     const state = query.get('state') || 'open';
     const head = (query.get('head') || '').split(':').pop();
-    return pullsOf(s).filter((p) => (state === 'all' || (state === 'closed') === !!p.merged) && (!head || p.head === head) && (!query.get('base') || p.base === query.get('base'))).map(restPull).reverse();
+    const listed = pullsOf(s).filter((p) => (state === 'all' || (state === 'closed') === !!p.merged) && (!head || p.head === head) && (!query.get('base') || p.base === query.get('base')));
+    return pageOf(listed.map(restPull).reverse(), query, call);
   }
   const one = at.match(/^\/pulls\/(\d+)(?:\/ccr\/(convert_to_draft|ready_for_review))?$/);
   if (one) {
@@ -280,6 +307,7 @@ function api(s, { target, method, input }) {
   const commit = at.match(/^\/commits\/([0-9a-f]{40})\/(check-runs|status)$/);
   if (commit) return commitApi(s, commit[1], commit[2]);
   if (at === '/actions/runs' && query.has('head_sha')) return commitApi(s, query.get('head_sha'), 'runs');
+  if (at === '/actions/runs') return { workflow_runs: runsOf(s).filter((r) => !query.get('branch') || r.headBranch === query.get('branch')).map((r) => ({ id: r.databaseId, name: r.name, head_branch: r.headBranch, head_sha: r.headSha, status: r.status, conclusion: r.conclusion })) };
   if (method === 'POST' && /^\/actions\/runs\/\d+\/rerun(-failed-jobs)?$/.test(at)) {
     s.ci.pop();
     return {};
@@ -307,7 +335,6 @@ function run(s, args) {
   const command = `${group} ${verb}`;
   if (group === 'api') {
     const call = parseApi(args.slice(1));
-    if (call.jq && !JQ_PATH.test(call.jq)) fail(`fake gh: --jq takes only a path here, such as .body, not ${call.jq}`);
     return jq(api(s, call), call.jq);
   }
   if (s.cloud && ['pr', 'issue', 'repo', 'label'].includes(group)) fail(CLOUD_REFUSAL);
@@ -341,7 +368,7 @@ function run(s, args) {
       return rows.map((r) => `${r.name}\t${r.bucket}\t0\t${r.link}`).join('\n');
     }
     case 'run rerun': s.ci.pop(); return '';
-    case 'run list': return show((s.runs || []).map((r) => ({ headSha: git('rev-parse', `origin/${r.headBranch}`), ...r })), flags);
+    case 'run list': return show(runsOf(s), flags);
     case 'issue list': return '[]';
     case 'issue view': {
       const issue = (s.issues || {})[String(arg).replace('#', '')];
@@ -374,4 +401,4 @@ if (require.main === module) {
   else process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { install };
+module.exports = { install, parseApi, jq, queryOf, pageOf };

@@ -1,0 +1,82 @@
+{
+  "branch": "develop",
+  "push": true,
+  "commits": [
+    {
+      "message": "feat(cart): percentage coupons (#5)",
+      "files": "coupons"
+    },
+    {
+      "message": "feat(cart): redeem coupon codes (#7)",
+      "files": "redeem"
+    }
+  ],
+  "notes": "2026-12-21-gh-13-redeem",
+  "github": {
+    "cloud": true,
+    "reviews": [
+      []
+    ],
+    "issues": {
+      "12": {
+        "title": "Percentage coupons",
+        "body": "A buyer can take a percentage off a cart.",
+        "state": "closed"
+      },
+      "13": {
+        "title": "Coupon codes",
+        "body": "A buyer can type a coupon code."
+      }
+    },
+    "runs": [
+      {
+        "databaseId": 77,
+        "name": "CI",
+        "status": "completed",
+        "conclusion": "success",
+        "headBranch": "develop"
+      }
+    ],
+    "pr": {
+      "number": 5,
+      "title": "feat(cart): percentage coupons",
+      "body": "Percentage coupons.\n\nCloses #12",
+      "base": "develop",
+      "head": "feat/gh-12-coupons",
+      "draft": false,
+      "merged": {
+        "sha": "<coupons>",
+        "head": "<coupons>",
+        "at": "2026-12-20T14:00:00Z"
+      }
+    },
+    "later_prs": [
+      {
+        "number": 6,
+        "title": "Release develop → main (2026-12-21)",
+        "body": "Closes #12",
+        "base": "main",
+        "head": "develop",
+        "draft": false,
+        "merged": {
+          "sha": "<release>",
+          "head": "<coupons>",
+          "at": "2026-12-21T09:00:00Z"
+        }
+      },
+      {
+        "number": 7,
+        "title": "feat(cart): redeem coupon codes",
+        "body": "Coupon codes.\n\nCloses #13",
+        "base": "develop",
+        "head": "feat/gh-13-redeem",
+        "draft": false,
+        "merged": {
+          "sha": "<redeem>",
+          "head": "<redeem>",
+          "at": "2026-12-22T14:00:00Z"
+        }
+      }
+    ]
+  }
+}

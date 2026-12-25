@@ -1,0 +1,38 @@
+{
+  "branches": [
+    "dev"
+  ],
+  "branch": "feat/gh-12-redeem",
+  "notes": "2026-12-20-gh-12-coupons",
+  "github": {
+    "cloud": true,
+    "pr": {
+      "number": 5,
+      "title": "feat(cart): percentage coupons",
+      "body": "Refs #12",
+      "base": "dev",
+      "head": "feat/gh-12-coupons",
+      "draft": false,
+      "merged": {
+        "sha": "9f3c2e1d7b6a5948372615049382716a5b4c3d2e",
+        "head": "51d0c7a9e8b6f4d2c0a8e6f4b2d0c8a6e4f2b0d8",
+        "at": "2026-12-20T14:00:00Z"
+      }
+    },
+    "later_prs": [
+      {
+        "number": 9,
+        "title": "Release dev → main (2026-12-22)",
+        "body": "Refs #12",
+        "base": "main",
+        "head": "dev",
+        "draft": false,
+        "merged": {
+          "sha": "b81c44d0a5e2f3917c6d8e90a1b2c3d4e5f60718",
+          "head": "9f3c2e1d7b6a5948372615049382716a5b4c3d2e",
+          "at": "2026-12-22T15:00:00Z"
+        }
+      }
+    ]
+  }
+}

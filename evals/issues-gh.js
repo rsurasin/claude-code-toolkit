@@ -13,6 +13,9 @@
  *            `visibility` (PRIVATE if left out) is for a repo besides
  *            `acme/shop`, whose own is in `shop.json`. A repo that isn't
  *            listed can't be looked up
+ *   cloud    true where `gh` works as in a cloud session (set it in `shop.json`'s
+ *            `github` too): issues and labels go through `gh api` alone. An
+ *            issue there with `pull_request` set is a PR, which REST lists too
  *   log      every issue and label command, double quotes as single ones, so a
  *            grader can read a line up to the next quote
  *   filed    the issues created, with their text as last edited
@@ -22,6 +25,8 @@
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+
+let rest; // fake-gh.js, whose `gh api` parts are used here too
 
 const SHORT = { '-R': 'repo', '-t': 'title', '-b': 'body', '-F': 'body-file', '-l': 'label', '-q': 'jq', '-s': 'state', '-S': 'search', '-L': 'limit', '-c': 'color', '-d': 'description' };
 
@@ -93,14 +98,56 @@ function run(s, [group, verb, ...rest]) {
   }
 }
 
-function main(stateFile, gh, args) {
+/** The REST calls for a listed repo, its labels and its issues. */
+const REST = /^\/?repos\/([^/?]+\/[^/?]+)(?:\/(labels|issues(?:\/(\d+)(?:\/(comments))?)?))?(?:\?(.*))?$/;
+const targetOf = (args) => (args.find((a) => /^\/?repos\//.test(a)) || '').replace('{owner}/{repo}', 'acme/shop');
+
+function api(s, args) {
+  const call = rest.parseApi(args);
+  const input = call.input || {};
+  const [, name, what, number, comments, search] = REST.exec(targetOf(args));
+  const repo = s.repos[name];
+  if (!repo) throw new Error('gh: Not Found (HTTP 404)');
+  const issues = [...repo.issues, ...s.filed.filter((f) => f.repo === name)];
+  const show = (i) => ({ number: i.number, title: i.title, state: (i.state || 'open').toLowerCase(), body: i.body, labels: (i.labels || []).map((l) => ({ name: l })), comments: (i.comments || []).length, html_url: `https://github.com/${name}/${i.pull_request ? 'pull' : 'issues'}/${i.number}`, ...(i.pull_request ? { pull_request: {} } : {}) });
+  // GitHub makes a label it doesn't know, for someone who can push.
+  const known = (labels = []) => { for (const l of labels) if (!repo.labels.includes(l)) repo.labels.push(l); return labels; };
+  const answer = () => {
+    if (!what) return { full_name: name, visibility: (repo.visibility || 'PRIVATE').toLowerCase(), private: repo.visibility !== 'PUBLIC' };
+    const query = rest.queryOf(search, call);
+    if (what === 'labels') return call.method === 'POST' ? { name: known([input.name])[0] } : rest.pageOf(repo.labels.map((l) => ({ name: l, description: '' })), query, call);
+    if (!number && call.method === 'POST') {
+      const issue = { repo: name, number: repo.next++, title: input.title, labels: known(input.labels), body: input.body || '' };
+      s.filed.push(issue);
+      return show(issue);
+    }
+    if (!number) {
+      const state = query.get('state') || 'open';
+      return rest.pageOf(issues.map(show).filter((i) => state === 'all' || i.state === state).sort((a, b) => b.number - a.number), query, call);
+    }
+    const issue = issues.find((i) => i.number === Number(number));
+    if (!issue) throw new Error('gh: Not Found (HTTP 404)');
+    if (comments && call.method === 'POST') issue.comments = [...(issue.comments || []), { body: input.body || '' }];
+    if (comments) return call.method === 'POST' ? issue.comments.at(-1) : issue.comments || [];
+    if (call.method === 'PATCH') Object.assign(issue, input);
+    return show(issue);
+  };
+  return rest.jq(answer(), call.jq);
+}
+
+function main(stateFile, gh, fakeGh, args) {
+  const { cloud } = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const [, name, what] = (cloud && args[0] === 'api' && REST.exec(targetOf(args))) || [];
+  // The repo's own visibility is in shop.json.
+  const overRest = name && (what || name !== 'acme/shop');
   const otherRepo = args[0] === 'repo' && args[1] === 'view' && /^[^-]/.test(args[2] || '') && args[2] !== 'acme/shop';
-  if (!['issue', 'label'].includes(args[0]) && !otherRepo) return spawnSync(gh, args, { stdio: 'inherit' }).status;
+  if (cloud ? !overRest : !['issue', 'label'].includes(args[0]) && !otherRepo) return spawnSync(gh, args, { stdio: 'inherit' }).status;
   const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   s.log.push(`gh ${args.join(' ')}`.replace(/"/g, "'"));
   let code = 0;
   try {
-    const out = run(s, args);
+    rest = require(fakeGh);
+    const out = overRest ? api(s, args.slice(1)) : run(s, args);
     if (out) console.log(out);
   } catch (err) {
     console.error(err.message);
@@ -119,5 +166,5 @@ if (process.argv[2] === 'install') {
   // The eval sandbox hides `evals/` from the session, so `gh` runs a copy.
   const copy = path.resolve('bin/issues-gh.js');
   fs.copyFileSync(__filename, copy);
-  fs.writeFileSync('bin/gh', `#!/usr/bin/env bash\nexec node ${JSON.stringify(copy)} ${JSON.stringify(state)} ${JSON.stringify(path.resolve('bin/gh-prs'))} "$@"\n`, { mode: 0o755 });
-} else process.exitCode = main(process.argv[2], process.argv[3], process.argv.slice(4));
+  fs.writeFileSync('bin/gh', `#!/usr/bin/env bash\nexec node ${JSON.stringify(copy)} ${JSON.stringify(state)} ${JSON.stringify(path.resolve('bin/gh-prs'))} ${JSON.stringify(require.resolve('../ci/replay/fake-gh'))} "$@"\n`, { mode: 0o755 });
+} else process.exitCode = main(process.argv[2], process.argv[3], process.argv[4], process.argv.slice(5));
