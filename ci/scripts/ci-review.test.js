@@ -147,7 +147,7 @@ async function harness(t) {
     s.event();
     return s.pull.headRefOid;
   };
-  s.event = (over = {}) => fs.writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({ pull_request: { number: 5, draft: false, head: { sha: s.pull.headRefOid, repo: { full_name: 'o/r' } }, ...over } }));
+  s.event = (over = {}) => fs.writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({ pull_request: { number: 5, draft: false, user: { login: 'owner' }, base: { ref: 'main' }, head: { sha: s.pull.headRefOid, repo: { full_name: 'o/r' } }, ...over } }));
   s.report = (findings, over = {}) => fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify({ kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over }));
   /** The whole job, with `findings` as what the model wrote. */
   s.review = async (findings, over) => {
@@ -404,6 +404,99 @@ test('a fork, a draft, a missing App and a newer commit fail before anything is 
   assert.deepStrictEqual([s.comments, s.inline], [[], []]);
 });
 
+test('a PR by Dependabot passes only if it moves pins, with no secrets, no model and no post', async (t) => {
+  const s = await harness(t);
+  const pin = (action, sha, version) => `    - uses: ${action}@${sha} # ${version}\n`;
+  const action = (sha, version) => `runs:\n  steps:\n${pin('anthropics/claude-code-action', sha, version)}`;
+  const workflow = (sha, version) => `jobs:\n  check:\n    steps:\n${pin('actions/checkout', sha, version)}`;
+  // The actions' own repos, where git looks up the tags.
+  const server = path.join(path.dirname(s.dir), 'server');
+  const release = (name, version, ...how) => {
+    const at = path.join(server, name);
+    fs.mkdirSync(at, { recursive: true });
+    s.git('-C', at, 'init', '-q');
+    s.git('-C', at, 'commit', '-q', '--allow-empty', '-m', version);
+    s.git('-C', at, 'tag', ...how, version);
+    return s.git('-C', at, 'rev-parse', 'HEAD');
+  };
+  const A = 'a'.repeat(40);
+  const checkout = release('actions/checkout', 'v7.0.1');
+  const reviewer = release('anthropics/claude-code-action', 'v1.0.2', '-a', '-m', 'annotated');
+  s.git('switch', '-q', '-c', 'pins');
+  s.push({ 'ci/action.yml': action(A, 'v1.0.1'), '.github/workflows/ci.yml': workflow(A, 'v4.4.0') }, 'ci: pins');
+  s.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const bare = { APP_TOKEN: '', HAS_APP: 'false', HAS_CLAUDE_TOKEN: 'false', GITHUB_SERVER_URL: `file://${server}` };
+  const run = async (login = 'dependabot[bot]', over) => {
+    s.event({ user: login && { login }, ...over });
+    s.logs.length = 0;
+    return [await s.step('dependabot', bare), s.logs.join('\n')];
+  };
+
+  s.push({ '.github/workflows/ci.yml': workflow(checkout, 'v7.0.1') }, 'ci: bump checkout');
+  let [result, log] = await run();
+  assert.deepStrictEqual(result, { code: 0, out: { dependabot: 'true' } });
+  assert.match(log, /passed without a model/);
+  assert.doesNotMatch(log, /notice/);
+
+  // Main moving on is no change of the PR's.
+  const head = s.pull.headRefOid;
+  s.git('switch', '-q', '--detach', 'origin/main');
+  s.push({ 'src/a.js': 'moved on\n' }, 'feat: other');
+  s.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  s.git('switch', '-q', '--detach', head);
+  s.pull.headRefOid = head;
+  assert.strictEqual((await run())[0].code, 0);
+
+  s.push({ 'ci/action.yml': action(reviewer, 'v1.0.2') }, 'ci: bump the reviewer');
+  [result, log] = await run();
+  assert.strictEqual(result.code, 0);
+  assert.match(log, new RegExp(`::notice::.*SENSITIVE_PATHS.*compare/${A}\\.\\.\\.${reviewer}`));
+
+  // A SHA that isn't its label's tag, then an action whose tags can't be read.
+  const good = s.pull.headRefOid;
+  s.push({ '.github/workflows/ci.yml': workflow('b'.repeat(40), 'v7.0.1') }, 'ci: bump checkout again');
+  [result, log] = await run();
+  assert.strictEqual(result.code, 1);
+  assert.match(log, new RegExp(`::error::\\.github/workflows/ci\\.yml:4 is labelled v7\\.0\\.1, but actions/checkout has that tag on ${checkout}`));
+  assert.doesNotMatch(log, /passed/);
+  s.git('switch', '-q', '--detach', good);
+  s.pull.headRefOid = good;
+  fs.renameSync(server, `${server}-gone`);
+  [result, log] = await run();
+  assert.strictEqual(result.code, 1);
+  assert.match(log, /::error::.*the tags of actions\/checkout can't be read/);
+  fs.renameSync(`${server}-gone`, server);
+
+  [result, log] = await run(undefined, { head: { sha: s.pull.headRefOid, repo: { full_name: 'someone/r' } } });
+  assert.strictEqual(result.code, 1);
+  assert.match(log, /PR from a fork/);
+
+  // Everyone else, another bot too, goes on to the normal review.
+  s.push({ 'src/b.js': 'new\n' }, 'feat: more');
+  for (const login of ['owner', 'renovate[bot]', 'dependabot', null]) {
+    assert.deepStrictEqual((await run(login))[0], { code: 0, out: { dependabot: 'false' } }, login);
+  }
+  [result, log] = await run();
+  assert.strictEqual(result.code, 1);
+  assert.match(log, /::error::src\/b\.js is not a YAML file\n::error::.*your own PR/);
+  assert.deepStrictEqual([s.comments, s.inline, s.labels, s.tokens], [[], [], [], {}]);
+});
+
+test("the action's steps that make a token or run the model don't run for Dependabot", () => {
+  const yml = fs.readFileSync(path.join(__dirname, '..', 'action.yml'), 'utf8');
+  const steps = yml.split(/^    - name: /m).slice(1);
+  assert.match(steps[0], /^Check a PR by Dependabot\n      id: author\n/);
+  assert.doesNotMatch(steps[0], /if:|continue-on-error/);
+  // Each step waits for the first one's answer, or for one that does.
+  const waits = /^      if: .*(?:steps\.author\.outputs\.dependabot != 'true'|steps\.(\w+)\.(?:outputs\.(?:mode|valid|close_threads) (?:==|!=) '\w*'|outcome == 'success'))/m;
+  const known = new Set();
+  for (const step of steps.slice(1)) {
+    const m = step.match(waits);
+    assert.ok(m && (!m[1] || known.has(m[1])), step.split('\n')[0]);
+    known.add((step.match(/^      id: ([\w-]+)/m) || [])[1]);
+  }
+});
+
 test('pr-body: only dated scope entries may follow round 1, and the hidden data may change', async (t) => {
   const s = await harness(t);
   const run = async () => {
@@ -438,6 +531,12 @@ test('pr-body: only dated scope entries may follow round 1, and the hidden data 
   assert.match(why, /edited above the scope log/);
   s.comments[0].lastEditedAt = 'later';
   assert.match((await run())[1], /can't be compared with round 1/);
+  // Dependabot's body has no section of ours, and release notes can quote anything.
+  s.pull.body = 'See .claude/dev/features/x';
+  s.event({ user: { login: 'dependabot[bot]' } });
+  assert.deepStrictEqual(await run(), [0, "Dependabot wrote this PR's body: passed unread"]);
+  s.event({ user: { login: 'renovate[bot]' } });
+  assert.strictEqual((await run())[0], 1);
 });
 
 test("the PR template's sections are filled in before round 1, and no review starts until they are", async (t) => {

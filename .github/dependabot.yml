@@ -1,0 +1,29 @@
+# Keeps the pinned GitHub Actions current. The review job passes a PR from here
+# without a model if it only moves pins (ci/scripts/pins.js); a person merges it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    # "/" covers .github/workflows/ only.
+    directories: ["/", "/ci", "/templates"]
+    schedule:
+      interval: weekly
+    # A week for a bad or hijacked release to be noticed and pulled.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    ignore:
+      # templates/ci.yml has <TOOLKIT_SHA> there, for the repo that copies it.
+      - dependency-name: "rsurasin/claude-code-toolkit*"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        # Always its own PR: the new version first runs after the merge, so
+        # its notice in the review job must not get lost among others.
+        exclude-patterns: ["anthropics/claude-code-action"]
+        update-types: [minor, patch]
+      # Pinned in two of the directories; other majors get a PR each. Not
+      # `group-by`: such a PR can't be rebased (dependabot/dependabot-core#14780).
+      checkout-major:
+        patterns: ["actions/checkout"]
+        update-types: [major]

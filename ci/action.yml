@@ -7,6 +7,9 @@ description: >-
 # `uses: rsurasin/claude-code-toolkit/ci@<commit SHA>` in every other
 # (templates/ci.yml), so a PR there can't change its own reviewer. The job
 # checks out the PR's head commit with full history first.
+#
+# A PR by Dependabot gets no secrets and no model: the first step passes it
+# only if it changes nothing but pinned actions, and the rest don't run.
 
 inputs:
   claude_code_oauth_token:
@@ -38,6 +41,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Check a PR by Dependabot
+      id: author
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/scripts/ci-review.js" dependabot
+
     # The only App token that exists before the model runs. It can read the
     # repo's private reports and nothing else, and `prepare` revokes it: no
     # `mode` is set, so no model starts, until GitHub refuses it. The step
@@ -48,7 +56,7 @@ runs:
     # skip-token-revoke: this is the backup if `prepare` dies first.
     - name: Get a token to read the private report
       id: advisories-read
-      if: inputs.private_security_reports == 'true'
+      if: inputs.private_security_reports == 'true' && steps.author.outputs.dependabot != 'true'
       continue-on-error: true
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
@@ -64,6 +72,8 @@ runs:
 
     - name: Prepare the review
       id: prepare
+      # Without its mode output, none of the steps below run.
+      if: steps.author.outputs.dependabot != 'true'
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}

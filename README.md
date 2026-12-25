@@ -425,6 +425,7 @@ claude-code-toolkit/
 ├── .github/
 │   ├── pull_request_template.md     # The PR format every agent fills in
 │   ├── CODEOWNERS                   # The maintainer owns every path
+│   ├── dependabot.yml               # Weekly PRs that move the pinned actions to new versions
 │   └── workflows/
 │       └── ci.yml                   # CI: check (consistency + unit tests), pr-body and review jobs
 ├── agents/
@@ -462,6 +463,7 @@ claude-code-toolkit/
 │       ├── docs-only.js             # Is a diff only docs? Then runtime verification isn't asked for
 │       ├── github.js                # The few GitHub API calls the jobs and the PR loop make
 │       ├── overview.js              # The one comment that follows a PR across its rounds
+│       ├── pins.js                  # Does a Dependabot PR change nothing but pinned actions?
 │       ├── pr-body.js               # The pr-body job
 │       ├── pr-data.js               # Records in the PR body what the verify skill ran
 │       ├── private-report.js        # Withheld security details as a private vulnerability report, there and back
@@ -516,7 +518,9 @@ This plugin is built on three principles observed across staff-level engineers:
 2. **Verification over trust.** `/commit-push-pr` runs each repo's own check
    and verify skill, which know the project's real commands, before a PR
    opens. CI then reviews every commit cold, and its comment says the risk
-   and exactly what was and wasn't verified. Verification 2-3x the quality
+   and exactly what was and wasn't verified. The one exception is a Dependabot
+   PR that only moves pinned actions: a script passes it, nothing reviews it,
+   and its release notes are yours to read. Verification 2-3x the quality
    of unverified work.
 
 3. **Vanilla over complex.** CI reviews every PR with fresh eyes, and the one
