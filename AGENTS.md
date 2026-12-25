@@ -46,9 +46,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
 - `.claude/skills/verify/` — how to prove a change to this repo works, by
   what it touches. Run it before opening or updating a PR here.
 - `scripts/check-repo.js` — checks the manifests, component and eval
-  frontmatter, and that `README.md` and `evals/README.md` list what exists.
-  Update `docs/agentic-loop.html` by hand when changing workflow, risk rubric,
-  fix-loop bounds, or hard stops.
+  frontmatter, and that `README.md` lists every agent and skill (nothing else in
+  its tree) and `evals/README.md` every eval case. Update `docs/agentic-loop.html`
+  by hand when changing workflow, risk rubric, fix-loop bounds, or hard stops.
 - `.github/workflows/ci.yml` — the required `check`, `pr-body` and `review`
   jobs: never rename one, or move the triggers off `pull_request`.
 
