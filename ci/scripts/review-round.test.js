@@ -62,6 +62,7 @@ function input(over = {}) {
     comments: [],
     report: report(),
     new_threads: {},
+    private_report: null,
     ...over,
   };
   return { changed_files_total: (i.changed_files || []).length, comments_total: (i.comments || []).length, ...i };

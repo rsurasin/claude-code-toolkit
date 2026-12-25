@@ -338,6 +338,9 @@ function isWithheld(f, { publicRepo } = {}) {
   return !!f.security && (publicRepo !== false || f.status === 'existing');
 }
 
+/** The findings still open whose details are withheld. */
+const openWithheld = (findings, { publicRepo }) => findings.filter((f) => f.status !== 'resolved' && isWithheld(f, { publicRepo }));
+
 /** The finding as it may be shown. */
 function withhold(f, { publicRepo }) {
   if (!isWithheld(f, { publicRepo })) return f;
@@ -462,6 +465,12 @@ function harnessLine(paths) {
   return `${paths.length} harness file${paths.length === 1 ? '' : 's'} changed: ${[...shown, ...folders].join(', ')}`;
 }
 
+/** Where a withheld finding's details are, when the private report is on. */
+function withheldLine(f, { id, sent, failed }) {
+  if (sent[f.id]) return `${f.id}: details in private report ${id}`;
+  return `${f.id}: details withheld and not in a private report${failed ? ` (${failed})` : ''}: run a security review locally`;
+}
+
 /**
  * What the human must look at before merging, most important first, so a
  * summary that runs out of room cuts from the end: findings, the one-way
@@ -469,7 +478,7 @@ function harnessLine(paths) {
  * harness files on one line, the author's scope entries, and ignored commands, one line per author and reason with a
  * count. `scope` is null on round 1.
  */
-function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scope, ignored, fixRounds, publicRepo }) {
+function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scope, ignored, fixRounds, publicRepo, privateReport = null }) {
   const items = [];
   const open = findings.filter((f) => f.status === 'introduced' && RANK[f.severity] >= RANK.MEDIUM);
   for (const f of open) {
@@ -481,8 +490,9 @@ function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scop
   if (oneWay.override) items.push(`one-way door overridden by @${oneWay.override.author}: ${oneWay.override.reason}`);
   for (const gap of gaps) items.push(gap);
   if (scope) for (const flag of scope.flags) items.push(flag);
-  const withheld = findings.filter((f) => f.status !== 'resolved' && isWithheld(f, { publicRepo })).length;
-  if (withheld) items.push(`${withheld} security finding${withheld === 1 ? '' : 's'} with details withheld: run a security review locally`);
+  const withheld = openWithheld(findings, { publicRepo });
+  if (privateReport) for (const f of withheld) items.push(withheldLine(f, privateReport));
+  else if (withheld.length) items.push(`${withheld.length} security finding${withheld.length === 1 ? '' : 's'} with details withheld: run a security review locally`);
   if (fixRounds > 0) items.push(`agent fix rounds so far: ${fixRounds}`);
   const harness = changedPaths.filter((p) => HARNESS_RE.test(p));
   if (harness.length) items.push(harnessLine(harness));
@@ -497,7 +507,7 @@ function needsHumanReview({ findings, accepted, oneWay, gaps, changedPaths, scop
 }
 
 /** The state stored in the round comment: IDs and grades only, never a finding's text. */
-function stateOf({ round, headSha, findings, accepted, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }) {
+function stateOf({ round, headSha, findings, accepted, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps, privateReport }) {
   return {
     round,
     head_sha: headSha,
@@ -525,12 +535,17 @@ function stateOf({ round, headSha, findings, accepted, needs, threads, scope, st
     ...(oneWay.keys.length ? { door: oneWay.keys } : {}),
     ...(scope ? { scope } : {}),
     ...(publicRepo ? { public_repo: true } : {}),
+    // { id, sent: { finding ID: comment ID }, failed }: private-report.js.
+    ...(privateReport ? { private_report: privateReport } : {}),
   };
 }
 
+/** Where a finding is, as a code span after a space, or ''. */
+const whereSpan = (f) => (f.file ? ` ${codeSpan(`${f.file}${f.line ? `:${f.line}` : ''}`)}` : '');
+
 function bullet(f, { publicRepo, detail }) {
   const shown = withhold(f, { publicRepo });
-  const where = shown.withheld || !f.file ? '' : ` ${codeSpan(`${f.file}${f.line ? `:${f.line}` : ''}`)}`;
+  const where = shown.withheld ? '' : whereSpan(f);
   const raised = f.severity_reported ? ` (first graded ${f.severity}; this round said ${f.severity_reported})` : '';
   const perf = shown.perf_regression ? ' (serious performance regression)' : '';
   const head = `- **[${shown.severity}]** ${shown.id}${where}${perf} — ${shown.what}${raised}`;
@@ -613,8 +628,8 @@ function fitSection(section, budget) {
  * sections share the rest (SECTION_SHARES), so no list can push another out.
  * Every string is already clean (untrusted.js).
  */
-function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope, runtime, baseRef, reviewedIn = round, reviewerGaps = 0 }, limit = COMMENT_LIMIT) {
-  const state = encodeState(stateOf({ round, headSha, findings, accepted, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps }));
+function renderSummary({ round, headSha, status, risk, oneWay, findings, needs, gaps, accepted, publicRepo, threads, scope, runtime, baseRef, reviewedIn = round, reviewerGaps = 0, privateReport = null }, limit = COMMENT_LIMIT) {
+  const state = encodeState(stateOf({ round, headSha, findings, accepted, needs, threads, scope, status, risk, oneWay, publicRepo, baseRef, reviewedIn, reviewerGaps, privateReport }));
   const line = (text) => ({ full: `- ${text}`, short: `- ${text}` });
   const item = (detail) => (finding) => {
     const by = accepted.get(finding.id);
@@ -678,11 +693,14 @@ function needsReview(rounds, { headSha, baseRef, rerun, commands }) {
 /** One finding as a line of the overview comment (overview.js). */
 function overviewLine(f, { publicRepo }) {
   const shown = withhold(f, { publicRepo });
-  const where = shown.withheld || !f.file ? '' : ` ${codeSpan(`${f.file}${f.line ? `:${f.line}` : ''}`)}`;
+  const where = shown.withheld ? '' : whereSpan(f);
   return `- **${shown.id}** [${shown.severity}]${shown.status === 'existing' ? ' existing' : ''}${where} — ${shown.what}`;
 }
 
 module.exports = {
+  detailLines,
+  whereSpan,
+  openWithheld,
   isToFix,
   readBullet,
   needsReview,

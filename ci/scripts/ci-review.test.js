@@ -36,7 +36,7 @@ async function harness(t) {
 
   const s = {
     pull: { id: 'PR_1', body: BODY, isDraft: false, headRefOid: null, baseRefName: 'main', changedFiles: 1, closingIssuesReferences: { nodes: [] } },
-    comments: [], inline: [], resolved: [], labels: [], labeled: [], edits: 0, clock: 0, tokens: {},
+    comments: [], inline: [], resolved: [], labels: [], labeled: [], edits: 0, clock: 0, tokens: {}, private: true, reports: [], revoked: [], refuse: {},
   };
   const now = () => new Date(Date.UTC(2026, 11, 24, 10, s.clock++)).toISOString();
   const add = (type, login, body) => {
@@ -46,7 +46,25 @@ async function harness(t) {
   };
   s.say = (body, login = 'owner') => add('User', login, body);
   s.label = (type, login, name = 'needs-human-review') => s.labeled.push({ actor: { __typename: type, login }, label: { name } });
-  const routes = (method, url, body) => {
+  // Private reports as GitHub answers for them: a read-only token gets an
+  // empty comment list, but any comment by its ID.
+  const advisories = (method, at, body, token) => {
+    const [, id, , comment] = at.split('?')[0].slice(1).split('/');
+    const app = { login: 'claude-reborn[bot]', type: 'Bot' };
+    if (id === 'reports') {
+      const r = { ghsa_id: `GHSA-${s.reports.length + 1}`, state: 'triage', author: app, comments: [], ...body };
+      return s.reports.push(r), r;
+    }
+    if (!id) return s.reports.filter((r) => r.state === 'triage');
+    const r = s.reports.find((x) => x.ghsa_id === id);
+    if (comment) return r.comments.find((c) => c.id === Number(comment)) || null;
+    if (method === 'GET') return token.includes('adv-read') ? [] : r.comments;
+    const c = { id: 900 + s.reports.flatMap((x) => x.comments).length, user: app, body: body.body, created_at: now(), updated_at: null };
+    return r.comments.push(Object.assign(c, { updated_at: c.created_at })), c;
+  };
+  const routes = (method, url, body, token) => {
+    if (url === '/installation/token') return s.refuse.revoke || s.revoked.push(token), {};
+    if (url.startsWith('/installation/repositories')) return { total_count: 1 };
     if (url === '/graphql') {
       const v = body.variables;
       if (body.query.includes('resolveReviewThread')) return s.resolved.push(v.id), {};
@@ -60,9 +78,10 @@ async function harness(t) {
       const pr = body.query.includes('LABELED_EVENT') ? { timelineItems: { nodes: s.labeled } }
         : body.query.includes('reviewThreads') ? { reviewThreads: page(s.inline.map((c) => ({ id: `PRRT_${c.id}`, isResolved: s.resolved.includes(`PRRT_${c.id}`), comments: { totalCount: 1 + (c.replies || 0), nodes: [{ databaseId: c.id }] } }))) }
         : body.query.includes('comments(') ? { comments: page(s.comments) } : s.pull;
-      return { data: { repository: { isPrivate: true, pullRequest: pr } } };
+      return { data: { repository: { isPrivate: s.private, pullRequest: pr } } };
     }
     const at = url.replace('/repos/o/r', '');
+    if (at.startsWith('/security-advisories')) return advisories(method, at, body, token);
     if (at.startsWith('/pulls/5/files')) return [{ filename: 'src/a.js', patch: '@@ -1 +1,2 @@\n one\n+two' }];
     if (at.startsWith('/contents/.github/pull_request_template.md') && s.template) return { content: Buffer.from(s.template).toString('base64') };
     if (at === '/issues/7') return { title: 'Retries', body: null };
@@ -87,7 +106,12 @@ async function harness(t) {
         res.writeHead(502).end('{}');
         return;
       }
-      const out = routes(req.method, req.url, text ? JSON.parse(text) : undefined);
+      const refused = s.revoked.includes(req.headers.authorization) ? 401 : Object.entries(s.refuse).find(([part, code]) => Number.isInteger(code) && `${req.method} ${req.url}`.includes(part));
+      if (refused) {
+        res.writeHead(refused === 401 ? 401 : refused[1]).end('{"message":"words of GitHub\'s own"}');
+        return;
+      }
+      const out = routes(req.method, req.url, text ? JSON.parse(text) : undefined, req.headers.authorization);
       res.writeHead(out === null ? 404 : 200, { 'content-type': 'application/json' }).end(JSON.stringify(out === null ? { message: 'Not Found' } : out));
     });
   });
@@ -447,4 +471,174 @@ test("the PR template's sections are filled in before round 1, and no review sta
   s.pull.body = `${filled}\n## Scope changes\n- 2026-12-24 also Y\n`;
   s.template = `${template}\n## New\n`;
   assert.strictEqual(await prBody.main(s.env), 0);
+});
+
+const SECRET = { ...HIGH, security: true, what: 'SQL built from input', failure: 'a quote → another query' };
+const ON = { PRIVATE_SECURITY_REPORTS: 'true' };
+/** The job with the private report on: a read token before the model, a write token after it. */
+const privately = (s) => {
+  let n = 0;
+  return async (findings, over = {}) => {
+    const { out } = await s.step('prepare', { ADVISORIES_TOKEN: `adv-read-${++n}`, ...over });
+    if (out.mode === 'review') {
+      s.report(findings, over.report);
+      fs.writeFileSync(s.env.EXECUTION_FILE, JSON.stringify([{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Grep', input: { pattern: 'db.query', path: 'src/hush.js' } }] } }, { type: 'result' }]));
+      await s.step('check');
+    }
+    return { mode: out.mode, ...(await s.step('publish', { ...ON, ADVISORIES_TOKEN: 'adv-write', ...over })) };
+  };
+};
+const state = (s) => pub.decodeState(s.comments.filter((c) => c.body.startsWith('## Claude review — round')).pop().body);
+/** Everything a stranger can see of the PR and its jobs. */
+const isPublic = (s) => JSON.stringify([s.comments, s.inline, s.logs]);
+const HUSH = /SQL built|another query|charged twice|src\/a\.js|hush|db\.query/;
+
+test('withheld details go to one private report, and come back to the next round', async (t) => {
+  const s = await harness(t);
+  s.private = false;
+  const review = privately(s);
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  const r1 = await review([SECRET], { report: { gaps: ['src/a.js:2 has no test'], one_way_door: true, one_way_reason: 'opens src/a.js' } });
+  assert.strictEqual(r1.code, 1);
+  assert.strictEqual(s.reports.length, 1);
+  assert.doesNotMatch(s.reports[0].summary + s.reports[0].description, HUSH);
+  assert.match(s.reports[0].comments[0].body, /SQL built from input[\s\S]*Gap:\*\* src\/a\.js:2[\s\S]*db\.query in src\/hush\.js/);
+  assert.match(s.comments[0].body, /- F1: details in private report GHSA-1/);
+  assert.match(s.comments[1].body, /1 tool call, 0 refused, 0 failed\. What they read is withheld/);
+  assert.deepStrictEqual(state(s).private_report, { id: 'GHSA-1', sent: { F1: 900 } });
+
+  // An edit to the body grades the round again: nothing is sent, nothing changes.
+  s.pull.body += '\n';
+  assert.deepStrictEqual(await review(null), { mode: 'regrade', code: 1, out: {} });
+  assert.strictEqual(s.reports[0].comments.length, 1);
+
+  // Round 2: the reviewer reads what F1 was, with a token that is dead before the model starts.
+  const fix = s.push({ 'src/a.js': 'one\nbound\n' }, 'fix: bind');
+  await s.step('prepare', { ADVISORIES_TOKEN: 'adv-read-x' });
+  assert.match(fs.readFileSync(path.join(s.dir, 'private-findings.md'), 'utf8'), /### F1 \[HIGH\][\s\S]*SQL built from input/);
+  assert.ok(s.revoked.includes('Bearer adv-read-x'));
+  assert.deepStrictEqual([...s.tokens['Bearer adv-read-x']], ['read', 'write'], 'the one write is the revoke');
+  const gone = { id: 'F1', status: 'resolved', severity: 'HIGH', security: true, what: 'SQL built from input', fix_commit: fix.slice(0, 7) };
+  assert.strictEqual((await review([gone])).code, 0);
+  assert.strictEqual(s.reports.length, 1);
+  assert.match(s.reports[0].comments[1].body, /## Round 2 of PR #5[\s\S]*resolved/);
+
+  // Round 3 leaves F1 out. Its gaps and its record can still describe it.
+  s.push({ 'src/a.js': 'one\nmore\n' }, 'feat: more');
+  assert.strictEqual((await review([], { report: { gaps: ['src/a.js:2 is bound now'] } })).code, 0);
+  assert.match(s.reports[0].comments[2].body, /No security finding was reported[\s\S]*is bound now/);
+  assert.doesNotMatch(isPublic(s), HUSH);
+});
+
+test("a report that can't be sent leaves the review's result alone, and a later round sends it", async (t) => {
+  const s = await harness(t);
+  s.private = false;
+  const review = privately(s);
+  const failsWith = async (why, over, refuse = {}) => {
+    s.comments.length = 0;
+    s.refuse = refuse;
+    const { code } = await review([SECRET], over);
+    s.refuse = {};
+    assert.strictEqual(code, 1, 'blocked by its severity, as without a report');
+    assert.match(s.comments[0].body, new RegExp(`- F1: details withheld and not in a private report \\(${why}\\): run a security review locally`));
+    assert.match(s.logs.join('\n'), new RegExp(`::warning::the withheld details were not sent to a private report: ${why}`));
+    assert.doesNotMatch(isPublic(s), HUSH);
+    assert.doesNotMatch(isPublic(s), /words of GitHub/);
+  };
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  await failsWith('the review App has no access to security advisories', { ADVISORIES_TOKEN: '' });
+  await failsWith('GitHub answered 403', {}, { 'POST /repos/o/r/security-advisories/reports': 403 });
+  assert.strictEqual(s.reports.length, 0);
+  // The report was opened, but its comment failed: the next round uses it.
+  await failsWith('GitHub answered 502', {}, { 'POST /repos/o/r/security-advisories/GHSA-1/comments': 502 });
+  assert.deepStrictEqual(state(s).private_report, { id: 'GHSA-1', sent: {}, failed: 'GitHub answered 502' });
+  s.push({ 'src/a.js': 'one\nstill\n' }, 'feat: more');
+  await review([SECRET]);
+  assert.strictEqual(s.reports.length, 1);
+  assert.deepStrictEqual(state(s).private_report, { id: 'GHSA-1', sent: { F1: 900 } });
+  assert.match(s.comments[2].body, /- F1: details in private report GHSA-1/);
+});
+
+test('a run that died after opening the report does not open a second one', async (t) => {
+  const s = await harness(t);
+  s.private = false;
+  const review = privately(s);
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  s.failNext = (body, url) => url.endsWith('/issues/5/comments');
+  assert.strictEqual((await review([SECRET])).code, 1);
+  assert.deepStrictEqual([s.comments.length, s.reports.length], [0, 1]);
+  await review([{ ...SECRET, what: 'the second review says it otherwise' }]);
+  assert.strictEqual(s.reports.length, 1);
+  assert.deepStrictEqual(state(s).private_report, { id: 'GHSA-1', sent: { F1: 901 } }, 'the state names the comment of the review it posts');
+});
+
+test("the model never starts while the read token could be alive, and starts without details it can't read", async (t) => {
+  const s = await harness(t);
+  s.private = false;
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  s.refuse = { revoke: true };
+  assert.deepStrictEqual(await s.step('prepare', { ADVISORIES_TOKEN: 'adv-read-1' }), { code: 1, out: {} });
+  assert.match(s.logs.join('\n'), /could not be confirmed revoked/);
+  // A run that stops early revokes it too.
+  s.refuse = {};
+  s.event({ draft: true });
+  assert.strictEqual((await s.step('prepare', { ADVISORIES_TOKEN: 'adv-read-2' })).code, 1);
+  assert.deepStrictEqual(s.revoked, ['Bearer adv-read-2']);
+
+  s.event();
+  await privately(s)([SECRET]);
+  s.push({ 'src/a.js': 'one\nmore\n' }, 'feat: more');
+  const without = async (over = {}) => {
+    const { out } = await s.step('prepare', { ADVISORIES_TOKEN: `adv-read-${s.revoked.length + 9}`, ...over });
+    assert.strictEqual(out.mode, 'review');
+    assert.ok(!fs.existsSync(path.join(s.dir, 'private-findings.md')));
+    return s.logs.join('\n');
+  };
+  assert.match(await without({ ADVISORIES_TOKEN: '' }), /was not read: the review App has no access/);
+  s.reports[0].comments[0].updated_at = 'later';
+  assert.match(await without(), /F1's details were not read: its comment in the private report was edited/);
+  s.reports[0].comments.length = 0;
+  assert.match(await without(), /can't be read: GitHub answered 404/);
+  assert.doesNotMatch(isPublic(s), HUSH);
+});
+
+test('what the report never gets: existing findings alone, a secret, a failed review; and nothing when it is off', async (t) => {
+  const s = await harness(t);
+  s.private = false;
+  const review = privately(s);
+  const old = { ...SECRET, id: 'F2', status: 'existing', line: 1, perf_regression: undefined };
+  s.push({ 'src/a.js': 'one\ntwo\n' }, 'feat: retry');
+  await review([old]);
+  assert.strictEqual(s.reports.length, 0);
+  assert.match(s.comments[0].body, /- F2: details withheld and not in a private report: run a security review locally/);
+  // One that joins an introduced finding goes along.
+  s.push({ 'src/a.js': 'one\nthree\n' }, 'feat: more');
+  await review([old, SECRET]);
+  assert.deepStrictEqual(state(s).private_report, { id: 'GHSA-1', sent: { F1: 900, F2: 900 } });
+
+  // The reviewer's report failed its check: only counts are public.
+  s.push({ 'src/a.js': 'one\nfour\n' }, 'feat: four');
+  await review([{ ...SECRET, evidence: 'reproduced' }]);
+  assert.match(s.comments[s.comments.length - 1].body, /review-failed[\s\S]*1 tool call/);
+  assert.strictEqual(s.reports[0].comments.length, 1);
+  assert.doesNotMatch(isPublic(s), HUSH);
+
+  // `check` rejects a report that quotes a secret; what is sent is scanned again.
+  s.comments.length = s.reports.length = 0;
+  await s.step('prepare');
+  s.report([SECRET]);
+  await s.step('check');
+  s.report([{ ...SECRET, fix: `drop ghp_${'a1B2'.repeat(9)}` }]);
+  await s.step('publish', { ...ON, ADVISORIES_TOKEN: 'adv-write' });
+  assert.strictEqual(s.reports.length, 0);
+  assert.match(s.comments[0].body, /not in a private report \(they hold what looks like a secret\)/);
+  assert.doesNotMatch(isPublic(s), /a1B2/);
+
+  // Off, everything is as it was: no call, no key in the state, the record in full.
+  s.comments.length = s.reports.length = 0;
+  await s.review([SECRET]);
+  assert.strictEqual(s.reports.length, 0);
+  assert.ok(!('private_report' in state(s)));
+  assert.match(s.comments[0].body, /1 security finding with details withheld: run a security review locally/);
+  assert.match(s.comments[1].body, /Read {2}src\/a\.js/);
 });
