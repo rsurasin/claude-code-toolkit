@@ -370,7 +370,8 @@ shows its source, not the page).
    for this PR to fix, and pushes again, at most twice. On a hard stop (no
    required review on the base, a base that fails its own check, a review that
    failed twice, or something still blocking after 2 rounds) it asks you, or
-   leaves a `[BLOCKED]` draft PR when unattended
+   leaves a `[BLOCKED]` draft PR when unattended (no PR when the base fails its
+   own check)
 6. Merge: read the review's "Needs human review" list. A code owner settles an
    item with a comment (`/accept F1 <reason>`, `/two-way <reason>`,
    `/verified <what ran>`) and re-runs the review; `commit-push-pr` copies those
@@ -397,7 +398,9 @@ promote it to the default branch later:
    CI is green on the integration branch, and opens the release PR with the
    feature list, each feature's release steps (deploy pairings,
    migrations, flags; only those of the phases in this release), and a
-   `Closes #N` per issue. It carries no `.claude/dev/` paths or task IDs.
+   `Closes #N` per issue. It carries no `.claude/dev/` paths or task IDs. If
+   that CI failed or never ran, it opens no PR, not even a draft, and suggests
+   a fix branch.
 2. "The release PR merged": release mode confirms every `Closes #N` issue
    closed, does the release steps you approve or hands them off, and marks
    each task folder `released (<release PR #N>, <date>)`. A folder whose plan
