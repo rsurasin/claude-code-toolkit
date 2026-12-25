@@ -486,6 +486,7 @@ claude-code-toolkit/
 │   └── create-gh-issues/
 │       └── SKILL.md                 # Drafts issues from a request or notes, files them once approved
 ├── ci/
+│   ├── AGENTS.md                    # Guidance for changing the CI review: its structure and design decisions
 │   ├── action.yml                   # The shared CI review: one round, from the PR's data to the posted comments
 │   ├── pr-body/action.yml           # PR body check: secrets, working notes, template sections, append-only scope
 │   ├── reviewer.md                  # The review prompt (writes the report as JSON)

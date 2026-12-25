@@ -34,69 +34,23 @@ the ruleset on `main` is what blocks a direct or forced push there.
   are Claude Code-only, and the same skills run in Antigravity and pi.
 - `skills/<name>/scripts/*.js` — zero-dependency CommonJS validators +
   `node:test` suites (`*.test.js`):
-  - `skills/commit-push-pr/scripts/pr-loop.js` (the PR loop's steps: is the
-    review required, does the body pass, wait for the round and say what
-    comes next, copy `/accept` comments into `context.md`, close a merged PR's
-    private report; it goes through `gh api`'s REST calls, never GraphQL, which
-    a cloud session refuses, trusts only what `ci/scripts/` trusts, and writes
-    to GitHub only for `close-report --yes`)
+  - `skills/commit-push-pr/scripts/pr-loop.js` (the PR loop's steps; its header
+    says what it may call, trust and write)
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
 - `ci/` — the shared CI review, run on every PR here and in the repos that
-  use this toolkit (`templates/ci.yml` is their starter workflow; they pin
-  a commit SHA). `action.yml` runs one round: `ci-review.js prepare` writes
-  what the reviewer reads as files, the model follows `reviewer.md` with no
-  shell and writes a JSON report, `check` sends a bad report
-  back once, and `publish` grades and posts it. `close-threads` closes the
-  threads of resolved findings. The App's tokens that write exist only after
-  the model is done: the one that posts can't write the repo's contents, and
-  the one that can, which GitHub requires, only closes threads. With
-  `private_security_reports` (on here, off by default) two more cover security
-  advisories alone. The one that reads them is the only App token before the
-  model, which doesn't start until it is revoked. `pr-body/` is the PR body
-  check. Zero-dependency `scripts/*.js` with `node:test` suites:
-  - `review-round.js` grades a round: all of GitHub's data in, everything to
-    post out. It uses `risk.js` (the rubric, one-way doors, and the code
-    owners' `/accept`, `/two-way` and `/verified` comments), `publish.js`
-    (the round comment and its hidden state, the scope log, threads),
-    `untrusted.js` (cleans outside text) and `overview.js` (the one comment
-    that follows the PR across rounds)
-  - `review-report.js` (the report's format, and its findings against the
-    diff), `docs-only.js` (is a diff only docs?) and `secrets.js` (the scan of
-    everything about to be public)
-  - `pins.js` (does a PR by Dependabot change nothing but pinned actions, each to
-    the commit its version tag names?)
-  - `private-report.js` (the details a PR withholds, to and from one private
-    vulnerability report per PR)
-  - `github.js` (the API client), `transcript.js` (the session record: every
-    tool call the review made), `pr-body.js`, and `pr-data.js` (records what
-    the verify skill ran in the PR body)
-  - `replay/`: a real PR's saved data, run by `replay.test.js`; a commit's
-    real checks from two runs, for `github.test.js`; `build-pr.js`, which
-    builds the `ci-reviewer-*` eval cases' PRs; and `fake-gh.js` with
-    `build-shop.js`, the `gh` and the repo that `pr-loop.test.js` and every
-    eval case with a `shop.json` run against
+  use this toolkit. Read `ci/AGENTS.md` before changing `ci/`, `templates/`,
+  `.github/workflows/` or `.github/dependabot.yml`, and before handling a
+  Dependabot PR: it has their structure and the design decisions behind them.
 - `.claude/skills/verify/` — how to prove a change to this repo works, by
   what it touches. Run it before opening or updating a PR here.
-- `scripts/check-repo.js` — checks `.claude-plugin/` manifests (JSON, version
-  sync, `"source": "./"`), component frontmatter, eval frontmatter +
-  `evals/README.md` parity, and `README.md` roster/tree parity. Also update
-  `docs/agentic-loop.html` when changing workflow, risk rubric, fix-loop
-  bounds, or hard stops.
-- `.github/workflows/ci.yml` — three jobs, matched by name in `main`'s
-  ruleset, so never rename one: `check` (`check-repo.js` and all unit
-  tests), `pr-body`, and `review`, which runs the PR's own copy of `ci/` and
-  follows `REVIEW.md` from the base branch. `review` needs `check` and
-  runs even when it fails. On a fork's PR or a draft it fails rather than
-  skips, since GitHub counts a skipped required check as passed. After an
-  `/accept`, `/two-way` or `/verified` comment, re-run the job: it grades
-  the last round again without calling the model. Triggers stay on
-  `pull_request`: `pull_request_target`, `issue_comment` and `workflow_run`
-  would give a fork's PR the secrets.
-- `.github/workflows/new-model.yml` runs `scripts/new-model.js` weekly: it opens
-  an issue when Anthropic's public SDK lists a newer Opus than `ci/action.yml`
-  reviews with. Changing the model stays a normal PR, which that model reviews.
+- `scripts/check-repo.js` — checks the manifests, component and eval
+  frontmatter, and that `README.md` and `evals/README.md` list what exists.
+  Update `docs/agentic-loop.html` by hand when changing workflow, risk rubric,
+  fix-loop bounds, or hard stops.
+- `.github/workflows/ci.yml` — the required `check`, `pr-body` and `review`
+  jobs: never rename one, or move the triggers off `pull_request`.
 
 When renaming or changing a component, grep its name across `skills/`,
 `agents/`, `README.md`, `docs/` and `evals/`: `check-repo.js` doesn't check prose.
@@ -140,18 +94,11 @@ What differs:
 
 - **Minimal harness, deterministic boundaries.** Avoid multi-hundred-line
   generic checklists and multi-agent specialist org charts (which raise cost
-  and hurt frontier models). Keep prompts lean; enforce hard invariants in
-  Node.js scripts (`review-report.js`,
-  `review-round.js`, `pr-body.js`, `pr-loop.js`, `dev-tasks.js`,
-  `check-repo.js`).
+  and hurt frontier models). Keep prompts lean; enforce hard rules in scripts.
 - **The model supplies data, scripts decide.** CI's reviewer writes a JSON
-  report and scripts check it, grade the round, compute the risk and write
-  the comments; `pr-loop.js` reads the round's hidden state, never its
-  prose. Parsing model-written markdown with regexes rejected correct
-  reviews over formatting, and fixing one parsing rule kept opening another
-  (#43). Keep the rules in `review-report.js`, in one copy. The authoring
-  session never writes or edits a report: in the #43 evals, sessions given a
-  rejected report patched it by script.
+  report; scripts check it, grade the round, compute the risk and write the
+  comments. Never parse model-written markdown, and never write or edit a
+  report from the authoring session. The full decision is in `ci/AGENTS.md`.
 - **No generic test/verify agents.** Consuming repos define their own
   `.claude/` qa/verify skills or documented test commands; missing ones record
   `NOT RUN` and raise PR risk.
@@ -166,9 +113,7 @@ What differs:
   check: it edits code, so the review has to see its result.
 - **Fresh-context independence & bounded fix loop.** Never review or grade your
   own branch inline: the authoring session has a stake in how much work the
-  findings create. CI's reviewer grades cold, and scripts hold each finding's
-  first grade: a later round may raise it, never lower it or re-tag it
-  existing; a disagreement reaches the human as `disputed`. The loop makes at
+  findings create, and scripts hold each finding's first grade. The loop makes at
   most 2 fix rounds, counted by `pr-loop.js` from the commits CI reviewed.
   Unbounded rounds did not converge: every fix raised new minor findings.
   Don't raise the round count. A round needs an open introduced CRITICAL or
@@ -177,34 +122,18 @@ What differs:
   check, the review fails twice, or after 2 rounds something still blocks.
   Attended asks; unattended leaves a `[BLOCKED]` draft PR, or no PR at all when
   the base fails its check or a release's integration branch isn't green. A hard
-  stop never proceeds on its own. Existing problems never block a PR, since that would
-  block every ship until they were patched.
+  stop never proceeds on its own. Existing problems never block a PR, since that
+  would block every ship until they were patched.
 - **Withheld security findings go to a private report, else are found again
-  locally.** On a public repo CI says on the PR only that there is one. Where
-  `private_security_reports` is on, the details go to a private vulnerability
-  report: the loop reads them through the user's `gh` login, and the next round's
-  reviewer gets them back, so an ID always means one problem. Without them
-  (off, not sent, not readable) the loop runs `/security-review` in a
-  subagent to find it, and stops for the user if it can't. A failed send never
-  changes the review's result. Existing findings join a report but never open
-  one, since every PR reports them again and GitHub allows few reports a day.
-  A person closes the report: `commit-push-pr` offers to after the merge, and
-  does it only on a yes. Beyond the report, the details go in the gitignored
-  `context.md` and nowhere else.
+  locally.** On a public repo the PR says only that there is one. The details
+  go in the private report and the gitignored `context.md`, and nowhere else.
+  A person closes the report. The full decision is in `ci/AGENTS.md`.
 - **Unattended is defined; doubt means attended.** Only a headless run, or one
   told up front not to stop and ask, is unattended; it never proceeds for the
   user, lowers a severity, or makes a one-way-door change. Told to use its best
   judgment, it settles what is easy to undo, and lists each decision in the PR.
-- **Dependabot's PRs pass by script, and a person merges them.** They get no
-  secrets, and a model review of a moved pin is wasted tokens. `review` passes
-  one only if every changed line is an action's SHA and its version comment
-  (`pins.js`, in any YAML file: most pins are in `ci/action.yml`) and the SHA
-  is the commit that version's tag names in the action's own repo, and
-  `pr-body` passes it unread. An update that needs another edit goes in a
-  person's own PR, with the normal review. Never auto-merge one: read the
-  release notes it links. A green `claude-code-action` PR hasn't run the new
-  version; the next PR on top of it does. Its review job says what to compare
-  first. Alerts are off: GitHub makes none for an action pinned by SHA.
+- **Dependabot's PRs pass by script, and a person merges them.** Never
+  auto-merge one. The full decision is in `ci/AGENTS.md`.
 - **No stacked PRs.** `dev-tasks` works an accepted plan's tasks and opens one
   PR per phase without asking. CI and the ruleset cover only PRs into the base,
   so a phase that needs an open PR's code stays local and unpushed until that
@@ -212,51 +141,42 @@ What differs:
   before any work starts on it.
 - **The PR tells the human what to look at,** so the human only merges. CI's
   round comment lists the risk, the unresolved findings and what needs a
-  person; the PR body's `Needs human review` holds only what the author
-  knows. The body carries no risk level and no findings: it is written before
-  the review and append-only after round 1, so they would go stale. Don't cut
-  either list as noise.
+  person; the PR body's `Needs human review` holds only what the author knows.
+  The body carries no risk level and no findings, which would go stale: it is
+  append-only after round 1. Don't cut either list as noise.
 - **Never weaken tests to pass a gate.** Never delete, skip, or loosen a test.
 - **Dev-tasks separation.** `.claude/dev/` is gitignored working state,
   invisible to other contributors — zero trace in commits or PRs. `plan.md` is
   fixed once accepted; later decisions and `## Plan Changes` go in append-only
   `context.md`. CI's reviewer can't see any of it: the PR body and the linked
   issue as they were on round 1 are the scope, plus dated `## Scope changes`
-  entries, so copy the decisions a PR rests on into its body. A code owner's
-  `/accept`, `/two-way` and `/verified` comments are copied back into
-  `context.md` by `pr-loop.js capture`.
+  entries, so copy the decisions a PR rests on into its body.
 - **Consent-gated harness edits & `AGENTS.md` source of truth.** `sharpen` and
   `agent-sync` never edit harness files without explicit user consent in that
-  conversation. `AGENTS.md` + `.agents/rules/` is the source of
-  truth because nearly every harness reads `AGENTS.md` and Antigravity reads
-  `.agents/rules/`; rule files need `trigger:` headers (Antigravity drops a
-  rule without one) and `.claude/rules -> ../.agents/rules` (Claude Code reads
-  no `.agents/` path). Repos with no `AGENTS.md` use `CLAUDE.md` +
-  `.claude/rules/`. Always edit real paths, never through symlinks: Claude
-  Code's Edit tool refuses links, and a tool that saves by replacing the file
-  turns a link into a copy that drifts.
+  conversation. `AGENTS.md` + `.agents/rules/` is the source of truth because
+  nearly every harness reads `AGENTS.md` and Antigravity reads `.agents/rules/`;
+  the README's "AGENTS.md project" section has the `trigger:` header and
+  `.claude/rules` link that setup needs. Repos with no `AGENTS.md` use
+  `CLAUDE.md` + `.claude/rules/`. Always edit real paths, never through symlinks.
 - **Style is the linter's job.** Style-only preferences without a project rule
   or linter config are not findings.
 
 ## Pull Requests
 
 Every PR body follows `.github/pull_request_template.md`, whichever agent
-writes it: Summary (before and after), Decisions, Changes, Testing, Output,
-Evidence, Checks, and Needs human review. Fill each section from what actually
-ran, and pass the body to `gh pr create --body-file`. The `pr-body` job fails
-on a section that is missing or left as the template has it, and the review
-doesn't start until it passes. Once CI's review has posted its first round,
-never replace an open PR's body: the job fails on any edit but dated entries
-under `## Scope changes` and `ci/scripts/pr-data.js`'s hidden data. Security
-details depend on the repo's visibility: withheld on a public repo; on a
-private one, given in full except for existing findings, which are withheld
-everywhere.
+writes it. Fill each section from what actually ran, and pass the body to
+`gh pr create --body-file`. The `pr-body` job fails on a section that is
+missing or left as the template has it, and the review doesn't start until it
+passes. Once CI's review has posted its first round, never replace an open PR's
+body: the job fails on any edit but dated entries under `## Scope changes` and
+`ci/scripts/pr-data.js`'s hidden data. Security details are withheld on a public
+repo; on a private one, give them in full except for existing findings, which
+are withheld everywhere.
 
 ## Working Tree vs Installed Plugin
 
-The installed plugin (`claude-code-toolkit@rahul-claude-code-toolkit`) serves
-from `~/.claude/plugins/` (pulled from GitHub). Local edits have no effect on
-live sessions until committed, pushed, and updated.
+The installed plugin serves from `~/.claude/plugins/` (pulled from GitHub).
+Local edits don't reach live sessions until committed, pushed, and updated.
 
 ## Behavioral Evals (`evals/`)
 
@@ -267,30 +187,13 @@ Run against the working tree (no push needed) with `claude plugin eval`
 TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case <case> --runs 1 --ablation none --no-publish --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 ```
 
-- `--allow-tools Bash Write Edit` is required for scratch-repo setup.
-- Set `TMPDIR` outside `/tmp` on Linux/WSL: Claude Code 2.1.304 through at
-  least 2.1.322 mounts `/tmp` scratch dirs read-only, so every case fails at
-  `git init` (anthropics/claude-code#106687).
-- Use `--judge-model claude-opus-5-5`: replaying three correct replies a
-  Sonnet judge had failed, it failed one every time and flipped on another,
-  while an Opus judge passed all three every time (the default Haiku judge
-  fails such runs too).
-- Prefer deterministic `regex`/`tool_used`/`file_exists` graders, and give an
-  LLM grader one check: a judge failed a multi-item rubric 3–0 on a reply that
-  passed every item alone.
+- Keep every flag, and `TMPDIR` outside `/tmp`: `evals/README.md` says why.
+- Prefer deterministic graders, and give an LLM grader one check.
 - Read `evals/README.md` before running or writing cases, and keep it in sync.
   Change a skill's contract and its eval case in the same commit.
 
 ## Releasing a New Version
 
-1. Bump `version` in **both** `.claude-plugin/plugin.json` and
-   `.claude-plugin/marketplace.json` as the final commit (major bump for
-   removed/renamed components). Keep `"source": "./"` in `marketplace.json`.
-2. Run `node scripts/check-repo.js && node --test 'skills/*/scripts/*.test.js' 'scripts/*.test.js' 'ci/scripts/*.test.js'`.
-3. Open the bump as its own PR to `main`; the maintainer merges it once CI
-   passes. `main` takes no direct pushes.
-4. After the merge, refresh marketplace first, then update plugin and restart Claude Code:
-   ```bash
-   claude plugin marketplace update rahul-claude-code-toolkit
-   claude plugin update claude-code-toolkit@rahul-claude-code-toolkit
-   ```
+Follow the README's "Updating" steps. Bump `version` in **both**
+`.claude-plugin/` manifests, as the final commit and in its own PR to `main`
+(major bump for removed or renamed components). `main` takes no direct pushes.
