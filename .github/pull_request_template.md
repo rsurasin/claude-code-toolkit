@@ -5,9 +5,9 @@ format applies whichever agent (or person) opens the PR. Delete these comments
 as you fill each section in.
 Never include secrets, tokens, or `.claude/dev/` paths or dev-tasks IDs.
 Security details depend on the repo's visibility
-(`gh repo view --json visibility -q .visibility`): on a PUBLIC repo, never
-include a security finding's location or exploit path. On a PRIVATE or
-INTERNAL repo, include them, except for existing findings (not introduced by
+(`gh api repos/{owner}/{repo} --jq .visibility`): on a public repo, never
+include a security finding's location or exploit path. On a private or
+internal repo, include them, except for existing findings (not introduced by
 this PR), which are withheld everywhere. Making a private repo public
 publishes every past PR body, so scrub security details first.
 -->

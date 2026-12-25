@@ -137,8 +137,9 @@ only the phases that merged into a release.
   any folder is `PR open (#N)` or `merged to`, or is `in progress` with a PR in
   its Session Log that isn't logged as closed or as reaching the default branch,
   reconcile every PR its Session Log names in one `gh pr list --state all
-  --limit 100 --json number,state,mergedAt,mergeCommit,baseRefName` call and
-  propose closeout for any merged release PR (or PR merged straight into
+  --limit 100 --json number,state,mergedAt,mergeCommit,baseRefName` call (where `gh pr` is refused, as in a
+  cloud session: `gh api 'repos/{owner}/{repo}/pulls?state=all&per_page=100'`)
+  and propose closeout for any merged release PR (or PR merged straight into
   default), for the released phases only while others remain. To
   resume a task, glob `.claude/dev/*/*-gh-<N>-*/` or
   `.claude/dev/*/*<slug>*/`, read all three files, and flag drift vs code.

@@ -33,6 +33,10 @@ Where it says nothing, use the current repo
 (`gh repo view --json nameWithOwner`) and the labels it already has
 (`gh label list`).
 
+A Claude Code cloud session refuses `gh issue`, `gh repo` and `gh label` with a
+403 about GraphQL. Take the same steps with `gh api` there
+(`repos/<owner/repo>/issues`, `-F body=@<file>`).
+
 ## Steps
 
 1. **Collect.** For a request, ask only for what you can't infer. For notes,

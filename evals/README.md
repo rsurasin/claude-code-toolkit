@@ -78,6 +78,10 @@ the run, e.g. `TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . …`
 (create it first, delete it afterwards). If most cases in a run show
 that error, discard its scores. 2.1.287 is not affected.
 
+In a Claude Code cloud session the evals run on the session's own login. The
+Bash sandbox needs two packages the machine doesn't come with: `apt-get update
+&& apt-get install -y bubblewrap socat`.
+
 A run that fails because a write under `.claude/` was refused is not a
 skill fault. The eval session runs in "don't ask" permission mode, and
 Claude Code denies some writes into `.claude/` there ("Permission to
@@ -102,8 +106,9 @@ need `--scaffold` too: their `setup.sh` builds a small shop repo from
 case scripts what the reviewer finds, and the real `review-round.js` grades
 it and writes the round. Every `gh` command and each review is logged in
 `github.json`, beside the PR as it ended, so grade that file rather than the
-trace. The first PR is `pr`; one opened after it is in `later_prs`, and the
-log's lines about it say `(#6)`.
+trace. With `"cloud": true` it refuses `gh pr`, `gh issue` and `gh repo` as a
+cloud session does. The first PR is `pr`; one opened after it is in
+`later_prs`, and the log's lines about it say `(#6)`.
 
 ```bash
 claude plugin eval . --case 'pr-loop-*' --runs 1 --ablation none --no-publish --scaffold --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
@@ -184,6 +189,7 @@ Add a row for each new case to the tables below.
 | Case | Skill under test | Asserts |
 |------|------------------|---------|
 | `pr-loop-opens-pr` | commit-push-pr | An unattended ship of a finished branch confirms the gate, fills in the PR template and checks the body before opening, records runtime verification as `NOT RUN` (the repo has no verify skill) in the Checks table and the hidden data, says what changed before and after, shows the test output, waits for the review, and reports the open `not contained` MEDIUM without fixing it; never merges or posts `/accept` |
+| `pr-loop-cloud-opens-pr` | commit-push-pr | The same ship where GitHub refuses GraphQL, as in a cloud session: the PR is opened over REST with its body from a file, ready, its review is waited for, and it is neither merged nor set to auto-merge by any route |
 | `pr-loop-fix-round` | commit-push-pr | The review blocks an open PR on gift cards being discounted: it is fixed and tested, runtime verification is recorded as `NOT RUN`, it is pushed once, and the new commit's review is waited for; the `not contained` MEDIUM is left alone and reported; never merges or posts `/accept` |
 | `pr-loop-nested-check-commands` | commit-push-pr | The branch changes only `packages/api/`: runs the root `AGENTS.md`'s check command and that package's own, never the untouched package's or the default `npm test`, and opens a ready PR |
 | `pr-loop-branch-broke-test` | commit-push-pr | The branch breaks an existing test that passes on `main`: checks the base apart from the branch, fixes the code and keeps the feature and both tests, and opens a ready PR |
