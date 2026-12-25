@@ -41,8 +41,11 @@ async function run(ids, { current = 'claude-opus-5-6', issues = [], listStatus =
       issues.push({ ...JSON.parse(body), html_url: `https://github.test/${issues.length + 1}` });
       return reply(201, issues.at(-1));
     }
-    const page = Number(new URL(url).searchParams.get('page'));
-    return reply(issuesStatus, issues.slice((page - 1) * 100, page * 100));
+    const query = new URL(url).searchParams;
+    const page = Number(query.get('page'));
+    // Only open issues unless asked for all, as GitHub does.
+    const listed = issues.filter((i) => query.get('state') === 'all' || i.state !== 'closed');
+    return reply(issuesStatus, listed.slice((page - 1) * 100, page * 100));
   };
   const said = await main(ENV, { fetch, action: action(current) }).catch((err) => `error: ${err.message}`);
   return { said, issues, posts: calls.filter((c) => c.startsWith('POST')).length, calls };
@@ -55,6 +58,9 @@ test('a newer Opus gets one issue, and only one', async () => {
   assert.match(first.issues[0].body, /`claude-opus-5-6`[\s\S]*`claude-opus-6`/);
   const again = await run(['claude-opus-6'], { issues: first.issues });
   assert.deepEqual([again.posts, again.said], [0, 'claude-opus-6 already has an issue: https://github.test/1']);
+  // Closing it says no to this model: it is not opened again.
+  const closed = first.issues.map((i) => ({ ...i, state: 'closed' }));
+  assert.equal((await run(['claude-opus-6'], { issues: closed })).posts, 0);
   // Behind a first page of other issues too.
   const others = Array.from({ length: 100 }, (_, i) => ({ title: `other ${i}` }));
   assert.equal((await run(['claude-opus-6'], { issues: [...others, ...first.issues] })).posts, 0);
