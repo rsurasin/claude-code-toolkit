@@ -55,13 +55,14 @@ PR is already open.
    didn't touch. Commit it on its own (`refactor: …`). Don't repeat it in the
    fix rounds.
 5. **Check:** run the repo's check command from `AGENTS.md` (or `CLAUDE.md`,
-   and any nested one covering a changed file), else its package scripts. If
-   you left a change uncommitted, run it on the commit instead, in a temporary
-   worktree (`git worktree add --detach <tmp> HEAD`): that is what gets pushed.
-   If it fails, run the failing part on the base in a temporary worktree
-   (`git worktree add --detach <tmp> origin/<base>`, removed afterwards). If
+   and any nested one covering a changed file), else its package scripts. With
+   a change left uncommitted, run it on what gets pushed: each commit in its own
+   temporary worktree (`git worktree add --detach <tmp> HEAD`). If it fails,
+   run the failing part on the base in one too (`… <tmp> origin/<base>`). If
    it fails there too, the base is broken: a hard stop, and fixing the base is
    its own task. If it passes there, your branch broke it: fix that first.
+   A new worktree has no installed dependencies: set it up as the repo says
+   first, and never read a missing one as a failing check. Remove it afterwards.
 6. **Verify:** run the repo's verify skill, if it has one, on the commit you
    are about to push. With none, the result is `NOT RUN`.
 
