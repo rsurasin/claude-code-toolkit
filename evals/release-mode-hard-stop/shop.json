@@ -1,7 +1,12 @@
 {
-  "branches": [
-    "develop"
+  "branch": "develop",
+  "commits": [
+    {
+      "message": "feat(cart): percentage coupons",
+      "files": "head"
+    }
   ],
+  "push": true,
   "github": {
     "reviews": [
       []
