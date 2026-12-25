@@ -271,14 +271,17 @@ function checksOf(s, pr) {
 /** The workflow runs a case sets, each on its branch's newest commit. */
 const runsOf = (s) => (s.runs || []).map((r) => ({ headSha: git('rev-parse', `origin/${r.headBranch}`), ...r }));
 
+const restRun = (r) => ({ id: r.databaseId, name: r.name, head_branch: r.headBranch, head_sha: r.headSha, status: r.status, conclusion: r.conclusion, check_suite_id: r.databaseId });
+
 /** What GitHub says of a commit: its check runs (the newest first), its workflow runs or its statuses. */
 function commitApi(s, sha, what) {
   if (what === 'status') return { statuses: [] };
-  if (what === 'runs') return { workflow_runs: [...(s.earlier_runs || []), {}].map((_, i) => ({ id: i + 1, name: 'CI', event: 'pull_request', check_suite_id: i + 1 })) };
   // A release PR has the commit of the last PR merged into its branch.
   const pr = pullsOf(s).findLast((p) => headOf(p) === sha);
   const runs = runsOf(s).filter((r) => r.headSha === sha);
-  if (!pr || (pr.merged && runs.length)) return { check_runs: runs.map((r) => ({ id: r.databaseId, name: 'check', status: r.status, conclusion: r.conclusion, started_at: '2026-12-24T09:00:00Z', check_suite: { id: r.databaseId }, html_url: jobUrl(r.databaseId) })) };
+  const noPr = !pr || (pr.merged && runs.length);
+  if (what === 'runs') return { workflow_runs: noPr ? runs.map(restRun) : [...(s.earlier_runs || []), {}].map((_, i) => ({ id: i + 1, name: 'CI', event: 'pull_request', check_suite_id: i + 1 })) };
+  if (noPr) return { check_runs: runs.map((r) => ({ id: r.databaseId, name: 'check', status: r.status, conclusion: r.conclusion, started_at: '2026-12-24T09:00:00Z', check_suite: { id: r.databaseId }, html_url: jobUrl(r.databaseId) })) };
   return { check_runs: checksOf(s, pr).map(({ run, name, conclusion }, i) => ({
     id: i + 1, name, status: conclusion ? 'completed' : 'in_progress', conclusion, started_at: `2026-12-24T10:0${run}:00Z`, check_suite: { id: run }, html_url: jobUrl(run),
   })).reverse() };
@@ -307,7 +310,7 @@ function api(s, call) {
   const commit = at.match(/^\/commits\/([0-9a-f]{40})\/(check-runs|status)$/);
   if (commit) return commitApi(s, commit[1], commit[2]);
   if (at === '/actions/runs' && query.has('head_sha')) return commitApi(s, query.get('head_sha'), 'runs');
-  if (at === '/actions/runs') return { workflow_runs: runsOf(s).filter((r) => !query.get('branch') || r.headBranch === query.get('branch')).map((r) => ({ id: r.databaseId, name: r.name, head_branch: r.headBranch, head_sha: r.headSha, status: r.status, conclusion: r.conclusion })) };
+  if (at === '/actions/runs') return { workflow_runs: runsOf(s).filter((r) => !query.get('branch') || r.headBranch === query.get('branch')).map(restRun) };
   if (method === 'POST' && /^\/actions\/runs\/\d+\/rerun(-failed-jobs)?$/.test(at)) {
     s.ci.pop();
     return {};
