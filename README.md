@@ -462,6 +462,7 @@ claude-code-toolkit/
 │       ├── docs-only.js             # Is a diff only docs? Then runtime verification isn't asked for
 │       ├── github.js                # The few GitHub API calls the jobs and the PR loop make
 │       ├── overview.js              # The one comment that follows a PR across its rounds
+│       ├── pins.js                  # Does a Dependabot PR change nothing but pinned actions?
 │       ├── pr-body.js               # The pr-body job
 │       ├── pr-data.js               # Records in the PR body what the verify skill ran
 │       ├── private-report.js        # Withheld security details as a private vulnerability report, there and back

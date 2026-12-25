@@ -12,11 +12,15 @@
  * The sections are checked only before round 1: after it a missing one could
  * no longer be added. The review doesn't start on a body that fails
  * (ci-review.js prepare).
+ *
+ * Dependabot's own body passes unread: it is a new version's release notes,
+ * and the check of its PRs (pins.js) doesn't use it.
  */
 
 const fs = require('node:fs');
 const { client } = require('./github');
 const pub = require('./publish');
+const { isDependabot } = require('./pins');
 const { scanForSecrets } = require('./secrets');
 
 const NOTES_RE = /\.claude\/dev(?:\/|(?=$|[\s"'`),.:;!?\]}]))/;
@@ -95,7 +99,12 @@ function bodyErrors(body, { rounds, stateErrors = [], template = null, repoDir =
 
 async function main(env = process.env) {
   try {
-    const { pull_request: { number } } = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+    const { pull_request: pr } = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+    if (isDependabot(pr)) {
+      console.log("Dependabot wrote this PR's body: passed unread");
+      return 0;
+    }
+    const { number } = pr;
     const gh = client({ token: env.GITHUB_TOKEN, repo: env.GITHUB_REPOSITORY, api: env.GITHUB_API_URL });
     const [pull, comments] = await Promise.all([gh.pull(number), gh.comments(number)]);
     const { rounds, errors: stateErrors } = pub.readRounds(comments.nodes, { botLogin: env.BOT_LOGIN });

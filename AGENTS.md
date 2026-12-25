@@ -64,6 +64,7 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `review-report.js` (the report's format, and its findings against the
     diff), `docs-only.js` (is a diff only docs?) and `secrets.js` (the scan of
     everything about to be public)
+  - `pins.js` (does a PR by Dependabot change nothing but pinned actions?)
   - `private-report.js` (the details a PR withholds, to and from one private
     vulnerability report per PR)
   - `github.js` (the API client), `transcript.js` (the session record: every
@@ -163,6 +164,15 @@ When renaming or changing a component, grep its name across `skills/`,
 - **Unattended is defined; doubt means attended.** Only a headless run, or one
   told up front not to stop and ask, is unattended; it never proceeds for the
   user, lowers a severity, or makes a one-way-door change.
+- **Dependabot's PRs pass by script, and a person merges them.** They get no
+  secrets, and a model review of a moved pin is wasted tokens. `review` passes
+  one only if every changed line is an action's SHA and its version comment
+  (`pins.js`, in any YAML file: most pins are in `ci/action.yml`), and
+  `pr-body` passes it unread. An update that needs another edit goes in a
+  person's own PR, with the normal review. Never auto-merge one: read the
+  release notes it links. A green `claude-code-action` PR hasn't run the new
+  version; the next PR on top of it does. Its review job says what to compare
+  first. Alerts are off: GitHub makes none for an action pinned by SHA.
 - **No stacked PRs.** `dev-tasks` works an accepted plan's tasks and opens one
   PR per phase without asking. CI and the ruleset cover only PRs into the base,
   so a phase that needs an open PR's code stays local and unpushed until that

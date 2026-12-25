@@ -4,6 +4,8 @@
 /**
  * The review job's steps around the model (ci/action.yml):
  *
+ *   dependabot   pass or fail a PR by Dependabot (pins.js), which gets no
+ *             secrets: the steps after this one run only for everyone else
  *   prepare   decide whether this run needs the model, and write what the
  *             reviewer reads: it has no shell, so the diff, the base branch
  *             and the scope are files
@@ -35,6 +37,7 @@ const { findOverview, renderOverview } = require('./overview');
 const { summarize, render } = require('./transcript');
 const { readDetails, send, withheldIn } = require('./private-report');
 const { parseRawDiff, findMdAsCodeConfigs, isDocsOnlyDiff } = require('./docs-only');
+const { isDependabot, pinErrors } = require('./pins');
 const { checkReport, validateReport } = require('./review-report');
 const { scanForSecrets } = require('./secrets');
 
@@ -76,6 +79,8 @@ function contextOf(env) {
     headSha: pr.head.sha,
     headRepo: pr.head.repo && pr.head.repo.full_name,
     draft: pr.draft,
+    dependabot: isDependabot(pr),
+    eventBase: pr.base.ref,
     rerun: Number(env.GITHUB_RUN_ATTEMPT) > 1,
     api: env.GITHUB_API_URL,
     botLogin: env.BOT_LOGIN,
@@ -218,6 +223,35 @@ async function earlierDetails(rounds, ctx, github) {
   const { details, problems } = await readDetails(last, { ...ctx, github });
   for (const [id, problem] of Object.entries(problems)) console.log(`::warning::${id}'s details were not read: ${problem}`);
   return details;
+}
+
+/**
+ * The whole review of a PR by Dependabot: its diff may only move pins. No
+ * token is made and no model runs, so a new claude-code-action first runs on
+ * the next PR.
+ */
+async function dependabot(env) {
+  const ctx = contextOf(env);
+  output(env, { dependabot: ctx.dependabot });
+  if (!ctx.dependabot) return 0;
+  if (ctx.headRepo !== ctx.repo) throw new Stop(`PR from a fork (${ctx.headRepo}): review it by hand.`);
+  const base = git('merge-base', `origin/${ctx.eventBase}`, ctx.headSha).trim();
+  // As bytes: decoding could make two different lines look the same.
+  const textAt = (sha, file) => execFileSync('git', ['cat-file', 'blob', `${sha}:${file}`], { encoding: 'latin1', maxBuffer: 256 * 1024 * 1024 });
+  const read = (file) => [base, ctx.headSha].map((sha) => textAt(sha, file));
+  const entries = parseRawDiff(git(...DIFF, '--raw', '--no-renames', '-z', base, ctx.headSha));
+  const errors = pinErrors(entries, read);
+  for (const e of errors) console.log(`::error::${e}`);
+  if (errors.length) {
+    console.log('::error::A Dependabot PR passes only if all it changes is pinned actions. If this update needs another edit, make the update and the edit in your own PR, which gets the normal review.');
+    return 1;
+  }
+  console.log('Only pinned actions changed: passed without a model.');
+  const [was, is] = entries.some((e) => e.path === 'ci/action.yml') ? read('ci/action.yml').map((text) => (text.match(/anthropics\/claude-code-action@([0-9a-f]{40})/) || [])[1]) : [];
+  if (was !== is) {
+    console.log(`::notice::This claude-code-action has not run yet. Before merging, compare SENSITIVE_PATHS in its src/github/operations/restore-config.ts with RESTORED in ci/scripts/ci-review.js. If they differ, make both changes in your own PR. https://github.com/anthropics/claude-code-action/compare/${was}...${is}`);
+  }
+  return 0;
 }
 
 async function prepare(env, dir, gh, app, advisories) {
@@ -440,7 +474,7 @@ function done(result) {
   return result.status === 'clean' ? 0 : 1;
 }
 
-const COMMANDS = { prepare, check, publish, 'close-threads': closeThreads };
+const COMMANDS = { dependabot, prepare, check, publish, 'close-threads': closeThreads };
 
 async function main([command], env = process.env) {
   if (!Object.hasOwn(COMMANDS, command)) {

@@ -147,7 +147,7 @@ async function harness(t) {
     s.event();
     return s.pull.headRefOid;
   };
-  s.event = (over = {}) => fs.writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({ pull_request: { number: 5, draft: false, head: { sha: s.pull.headRefOid, repo: { full_name: 'o/r' } }, ...over } }));
+  s.event = (over = {}) => fs.writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({ pull_request: { number: 5, draft: false, user: { login: 'owner' }, base: { ref: 'main' }, head: { sha: s.pull.headRefOid, repo: { full_name: 'o/r' } }, ...over } }));
   s.report = (findings, over = {}) => fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify({ kind: 'review', range: 'a...b', one_way_door: false, findings, gaps: [], ...over }));
   /** The whole job, with `findings` as what the model wrote. */
   s.review = async (findings, over) => {
@@ -404,6 +404,77 @@ test('a fork, a draft, a missing App and a newer commit fail before anything is 
   assert.deepStrictEqual([s.comments, s.inline], [[], []]);
 });
 
+test('a PR by Dependabot passes only if it moves pins, with no secrets, no model and no post', async (t) => {
+  const s = await harness(t);
+  const pin = (action, c, version) => `    - uses: ${action}@${c.repeat(40)} # ${version}\n`;
+  const action = (c, version) => `runs:\n  steps:\n${pin('anthropics/claude-code-action', c, version)}`;
+  const workflow = (c, version) => `jobs:\n  check:\n    steps:\n${pin('actions/checkout', c, version)}`;
+  s.git('switch', '-q', '-c', 'pins');
+  s.push({ 'ci/action.yml': action('a', 'v1.0.1'), '.github/workflows/ci.yml': workflow('a', 'v4.4.0') }, 'ci: pins');
+  s.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const bare = { APP_TOKEN: '', HAS_APP: 'false', HAS_CLAUDE_TOKEN: 'false' };
+  const by = (login, over) => s.event({ user: login && { login }, ...over });
+  const run = async () => {
+    s.logs.length = 0;
+    return [await s.step('dependabot', bare), s.logs.join('\n')];
+  };
+
+  s.push({ '.github/workflows/ci.yml': workflow('b', 'v7.0.1') }, 'ci: bump checkout');
+  by('dependabot[bot]');
+  let [result, log] = await run();
+  assert.deepStrictEqual(result, { code: 0, out: { dependabot: 'true' } });
+  assert.match(log, /passed without a model/);
+  assert.doesNotMatch(log, /notice/);
+
+  // Main moving on is no change of the PR's.
+  const head = s.pull.headRefOid;
+  s.git('switch', '-q', '--detach', 'origin/main');
+  s.push({ 'src/a.js': 'moved on\n' }, 'feat: other');
+  s.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  s.git('switch', '-q', '--detach', head);
+  s.pull.headRefOid = head;
+  by('dependabot[bot]');
+  assert.strictEqual((await run())[0].code, 0);
+
+  s.push({ 'ci/action.yml': action('b', 'v1.0.2') }, 'ci: bump the reviewer');
+  by('dependabot[bot]');
+  [result, log] = await run();
+  assert.strictEqual(result.code, 0);
+  assert.match(log, new RegExp(`::notice::.*SENSITIVE_PATHS.*compare/${'a'.repeat(40)}\\.\\.\\.${'b'.repeat(40)}`));
+
+  by('dependabot[bot]', { head: { sha: s.pull.headRefOid, repo: { full_name: 'someone/r' } } });
+  [result, log] = await run();
+  assert.strictEqual(result.code, 1);
+  assert.match(log, /PR from a fork/);
+
+  // Everyone else, another bot too, goes on to the normal review.
+  s.push({ 'src/b.js': 'new\n' }, 'feat: more');
+  for (const login of ['owner', 'renovate[bot]', 'dependabot', null]) {
+    by(login);
+    assert.deepStrictEqual((await run())[0], { code: 0, out: { dependabot: 'false' } }, login);
+  }
+  by('dependabot[bot]');
+  [result, log] = await run();
+  assert.strictEqual(result.code, 1);
+  assert.match(log, /::error::src\/b\.js is not a YAML file\n::error::.*your own PR/);
+  assert.deepStrictEqual([s.comments, s.inline, s.labels, s.tokens], [[], [], [], {}]);
+});
+
+test("the action's steps that make a token or run the model don't run for Dependabot", () => {
+  const yml = fs.readFileSync(path.join(__dirname, '..', 'action.yml'), 'utf8');
+  const steps = yml.split(/^    - name: /m).slice(1);
+  assert.match(steps[0], /^Check a PR by Dependabot\n      id: author\n/);
+  assert.doesNotMatch(steps[0], /if:|continue-on-error/);
+  // Each step waits for the first one's answer, or for one that does.
+  const waits = /^      if: .*(?:steps\.author\.outputs\.dependabot != 'true'|steps\.(\w+)\.(?:outputs\.(?:mode|valid|close_threads) (?:==|!=) '\w*'|outcome == 'success'))/m;
+  const known = new Set();
+  for (const step of steps.slice(1)) {
+    const m = step.match(waits);
+    assert.ok(m && (!m[1] || known.has(m[1])), step.split('\n')[0]);
+    known.add((step.match(/^      id: ([\w-]+)/m) || [])[1]);
+  }
+});
+
 test('pr-body: only dated scope entries may follow round 1, and the hidden data may change', async (t) => {
   const s = await harness(t);
   const run = async () => {
@@ -438,6 +509,12 @@ test('pr-body: only dated scope entries may follow round 1, and the hidden data 
   assert.match(why, /edited above the scope log/);
   s.comments[0].lastEditedAt = 'later';
   assert.match((await run())[1], /can't be compared with round 1/);
+  // Dependabot's body has no section of ours, and release notes can quote anything.
+  s.pull.body = 'See .claude/dev/features/x';
+  s.event({ user: { login: 'dependabot[bot]' } });
+  assert.deepStrictEqual(await run(), [0, "Dependabot wrote this PR's body: passed unread"]);
+  s.event({ user: { login: 'renovate[bot]' } });
+  assert.strictEqual((await run())[0], 1);
 });
 
 test("the PR template's sections are filled in before round 1, and no review starts until they are", async (t) => {
