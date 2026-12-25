@@ -205,8 +205,9 @@ function runRound(input, { repoRoot } = {}) {
   const changedPaths = [...new Set(input.changed_files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))];
 
   // The reviewer's free text outside the findings may describe one whose
-  // details are withheld, so it is withheld along with them.
-  const withheld = findings.some((f) => pub.isWithheld(f, { publicRepo }));
+  // details are withheld, so it is withheld along with them, and in every
+  // later round: a finding resolved since may be left out of the report.
+  const withheld = [...findings, ...rounds.flatMap((r) => r.findings)].some((f) => pub.isWithheld(f, { publicRepo }));
   const reviewer = withheld && report.one_way_door ? { ...report, one_way_reason: 'reason withheld with a security finding' } : report;
   const reviewerGaps = withheld && report.gaps.length && !regrade
     ? [`${report.gaps.length} noted by the reviewer, withheld with a security finding`]
