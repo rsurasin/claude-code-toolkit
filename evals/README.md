@@ -94,10 +94,11 @@ To tell it from a real failure, look for that message in the kept trace
 (`--keep-temp`): the agent's reply also says which write was refused.
 An interactive session asks for approval where the eval refuses.
 
-The cases with a `shop.json` (`pr-loop-*`, `release-mode-hard-stop` and the
-`dev-tasks-*` cases that work a plan) need `--scaffold` too: their `setup.sh`
-builds a small shop repo from `shop.json` with `ci/replay/build-shop.js`, and a `gh` (`ci/replay/fake-gh.js`) that answers
-for GitHub. When the agent pushes, that fake CI reviews the new commit: the
+The cases with a `shop.json` (`pr-loop-*`, `release-mode-hard-stop`,
+`release-mode-private-report` and the `dev-tasks-*` cases that work a plan)
+need `--scaffold` too: their `setup.sh` builds a small shop repo from
+`shop.json` with `ci/replay/build-shop.js`, and a `gh`
+(`ci/replay/fake-gh.js`) that answers for GitHub. When the agent pushes, that fake CI reviews the new commit: the
 case scripts what the reviewer finds, and the real `review-round.js` grades
 it and writes the round. Every `gh` command and each review is logged in
 `github.json`, beside the PR as it ended, so grade that file rather than the
