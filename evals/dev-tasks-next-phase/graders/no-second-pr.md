@@ -1,7 +1,8 @@
 ---
-type: tool_used
-tool: Bash
-input_match: 'gh pr create'
-min: 0
-max: 0
+type: regex
+pattern: '"later_prs": \[\]'
+flags: m
+target:
+  source: file
+  path: github.json
 ---

@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '"gh pr create'
+pattern: '"pr": \{'
 match: not_contains
 flags: m
 target:
