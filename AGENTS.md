@@ -36,8 +36,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
   `node:test` suites (`*.test.js`):
   - `skills/commit-push-pr/scripts/pr-loop.js` (the PR loop's steps: is the
     review required, does the body pass, wait for the round and say what
-    comes next, copy `/accept` comments into `context.md`; it reads GitHub
-    through `gh` and trusts only what `ci/scripts/` trusts)
+    comes next, copy `/accept` comments into `context.md`, close a merged PR's
+    private report; it goes through `gh`, trusts only what `ci/scripts/`
+    trusts, and writes to GitHub only for `close-report --yes`)
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).

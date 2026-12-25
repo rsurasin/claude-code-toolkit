@@ -434,7 +434,7 @@ claude-code-toolkit/
 │   │   ├── SKILL.md                 # The PR loop: check, open, wait for CI's review, bounded fixes, hard stops
 │   │   ├── release-mode.md          # Release PR + post-merge closeout (read in release mode)
 │   │   └── scripts/
-│   │       ├── pr-loop.js           # The loop's steps: gate, check-body, wait, capture
+│   │       ├── pr-loop.js           # The loop's steps: gate, check-body, wait, capture, close-report
 │   │       └── pr-loop.test.js      # Unit tests for pr-loop.js, against a fake gh
 │   ├── dev-tasks/
 │   │   ├── SKILL.md                 # Task-specific cross-session context
