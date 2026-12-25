@@ -46,7 +46,8 @@ Categories: `features/`, `fixes/`, `refactors/`, `chores/`, `research/`
 (spikes always go in `research/`). Before creating a task folder, always get
 its path from the bundled script, never by hand: it finds the main checkout,
 sets today's UTC date and validates the slug and issue number (if `node` is
-missing, use `date -u +%Y-%m-%d`, and the first path in `git worktree list`):
+missing, use `date -u +%Y-%m-%d`, and the first path in `git worktree list`, or
+the current checkout if that one is marked `(bare)`):
 
 ```bash
 node <skill-dir>/scripts/dev-tasks.js folder-path --category <category> --slug <slug> [--issue <N>]
