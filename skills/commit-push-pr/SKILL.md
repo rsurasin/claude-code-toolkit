@@ -1,14 +1,14 @@
 ---
 name: commit-push-pr
 description: >
-  Ship a branch as a pull request, or open and close out a release. Use
-  whenever the user asks to ship, open or update a PR, or when a task's work
-  is done; never run `gh pr create` directly. Runs the repo's own checks,
-  opens the PR from its template, waits for the CI review of the pushed
-  commit, fixes what it found in at most 2 rounds, and stops; it never
-  merges. Release mode (release-mode.md) promotes an integration branch to
-  the default branch. For a plain commit, follow the repo's commit rules
-  instead.
+  Ship a branch as a pull request, open a release, or close out a release or a
+  PR that has just merged. Use whenever the user asks to ship, open or update
+  a PR, or when a task's work is done; never run `gh pr create` directly. Runs
+  the repo's own checks, opens the PR from its template, waits for the CI
+  review of the pushed commit, fixes what it found in at most 2 rounds, and
+  stops; it never merges. Release mode (release-mode.md) promotes an
+  integration branch to the default branch. For a plain commit, follow the
+  repo's commit rules instead.
 ---
 
 # Commit, Push, PR
@@ -18,7 +18,7 @@ required `review` job reviews and grades it. Your part is to hand it finished
 work, fix what it finds, and stop. The human merges.
 
 If the PR promotes an integration branch (`dev`, `staging`) to the default
-branch, or a release was just merged, follow
+branch, or a release or a PR into the default branch was just merged, follow
 [`release-mode.md`](release-mode.md) instead.
 
 `<loop>` below is `node <skill-dir>/scripts/pr-loop.js`, and `<ci>` is

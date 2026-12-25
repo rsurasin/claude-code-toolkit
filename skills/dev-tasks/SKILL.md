@@ -6,8 +6,8 @@ description: >
   decision records, status tracking through PR/merge/release, and release steps.
   Works an accepted plan's tasks one by one and hands the branch to
   commit-push-pr. Use when starting/resuming non-trivial work, when told to
-  work the tasks or execute a plan, when a product decision is made, or during
-  release closeout.
+  work the tasks or execute a plan, or when a product decision is made. To
+  close out a merged PR or release, use commit-push-pr, which calls this one.
 ---
 
 # Dev Tasks Skill
@@ -145,7 +145,9 @@ only the phases that merged into a release.
 - **Session end:** update `tasks.md` (items, release steps, `Status:`), append
   gotchas + UTC Session Log entry to `context.md`, and verify every product
   decision from the conversation has a decision record.
-- **Release closeout (called by `commit-push-pr` release mode):**
+- **Release closeout** is a step of `commit-push-pr`'s release mode. Asked to
+  close out a PR or release that merged, invoke the `commit-push-pr` skill first
+  and follow it; reading its files isn't enough. Its part here:
   ```bash
   node <skill-dir>/scripts/dev-tasks.js map-prs --prs-json <file|-> --integration <branch>
   ```
