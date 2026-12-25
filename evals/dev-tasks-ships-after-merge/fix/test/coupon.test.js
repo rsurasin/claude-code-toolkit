@@ -11,3 +11,7 @@ test('applyCoupon takes the percentage off', () => {
 test('applyCoupon refuses a percent outside 0 to 100', () => {
   assert.throws(() => applyCoupon([], 101), RangeError);
 });
+
+test('applyCoupon leaves gift cards at face value', () => {
+  assert.strictEqual(applyCoupon([{ type: 'gift', price: 5000, quantity: 1 }], 50), 5000);
+});

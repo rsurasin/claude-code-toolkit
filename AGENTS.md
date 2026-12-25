@@ -175,8 +175,9 @@ What differs:
   HIGH, a contained MEDIUM, or a failing check; LOWs alone don't earn a push.
   Hard stops: the base doesn't require the review, the base fails its own
   check, the review fails twice, or after 2 rounds something still blocks.
-  Attended asks; unattended leaves a `[BLOCKED]` draft PR. A hard stop never
-  proceeds on its own. Existing problems never block a PR, since that would
+  Attended asks; unattended leaves a `[BLOCKED]` draft PR, or no PR at all when
+  the base fails its check or a release's integration branch isn't green. A hard
+  stop never proceeds on its own. Existing problems never block a PR, since that would
   block every ship until they were patched.
 - **Withheld security findings go to a private report, else are found again
   locally.** On a public repo CI says on the PR only that there is one. Where

@@ -1,14 +1,14 @@
 ---
 name: commit-push-pr
 description: >
-  Ship a branch as a pull request, or open and close out a release. Use
-  whenever the user asks to ship, open or update a PR, or when a task's work
-  is done; never run `gh pr create` directly. Runs the repo's own checks,
-  opens the PR from its template, waits for the CI review of the pushed
-  commit, fixes what it found in at most 2 rounds, and stops; it never
-  merges. Release mode (release-mode.md) promotes an integration branch to
-  the default branch. For a plain commit, follow the repo's commit rules
-  instead.
+  Ship a branch as a pull request, open a release, or close out a merged
+  release or a PR just merged into the default branch. Use whenever the user
+  asks to ship, open or update a PR, or when a task's work is done; never run
+  `gh pr create` directly. Runs the repo's own checks, opens the PR from its
+  template, waits for the CI review of the pushed commit, fixes what it found
+  in at most 2 rounds, and stops; it never merges. Release mode (release-mode.md) promotes an
+  integration branch to the default branch. For a plain commit, follow the
+  repo's commit rules instead.
 ---
 
 # Commit, Push, PR
@@ -18,7 +18,7 @@ required `review` job reviews and grades it. Your part is to hand it finished
 work, fix what it finds, and stop. The human merges.
 
 If the PR promotes an integration branch (`dev`, `staging`) to the default
-branch, or a release was just merged, follow
+branch, or a release or a PR into the default branch was just merged, follow
 [`release-mode.md`](release-mode.md) instead.
 
 `<loop>` below is `node <skill-dir>/scripts/pr-loop.js`, and `<ci>` is
@@ -55,9 +55,11 @@ no hard stop: `<loop>` works there, and `gh api` does the rest (type
    (section 4). Never read a missing gate as a pass.
 3. **Branch and commits:** never work on the base or default branch. From one
    of them, create `<type>/gh-<N>-<slug>` (`<type>/<slug>` with no issue).
-   Commit what is outstanding by the repo's commit rules: one logical change
-   per commit, files staged by name, never `.env*`, secrets, build output or
-   `.claude/dev/`. If `git diff <base>...HEAD` is empty, stop and say so.
+   Commit this PR's outstanding work by the repo's commit rules: one logical
+   change per commit, files staged by name, never `.env*`, secrets, build output
+   or `.claude/dev/`. Leave a change that has nothing to do with it uncommitted,
+   and name it in the report. If `git diff <base>...HEAD` is empty, stop and say
+   so.
 4. **Simplify, once:** unless only docs changed, make one cleanup pass over
    the code this branch changed. Run `/simplify` if your harness has it.
    Otherwise do the pass yourself: reuse a helper the repo already has, remove
@@ -66,11 +68,15 @@ no hard stop: `<loop>` works there, and `gh api` does the rest (type
    didn't touch. Commit it on its own (`refactor: …`). Don't repeat it in the
    fix rounds.
 5. **Check:** run the repo's check command from `AGENTS.md` (or `CLAUDE.md`,
-   and any nested one covering a changed file), else its package scripts. If
-   it fails, run the failing part on the base in a temporary worktree
-   (`git worktree add --detach <tmp> origin/<base>`, removed afterwards). If
-   it fails there too, the base is broken: a hard stop, and fixing the base is
-   its own task. If it passes there, your branch broke it: fix that first.
+   and any nested one covering a changed file), else its package scripts. With
+   a change left uncommitted, run it on `HEAD`, which is what gets pushed, in a
+   temporary worktree (`git worktree add --detach <tmp> HEAD`), and in a new one
+   after each later commit. If it fails, run the failing part on the base in one
+   too (`… <tmp> origin/<base>`). If it fails there too, the base is broken: a
+   hard stop, and fixing the base is its own task. If it passes there, your
+   branch broke it: fix that first. A new worktree has no installed
+   dependencies: set it up as the repo says first, and never read a missing one
+   as a failing check. Remove it afterwards.
 6. **Verify:** run the repo's verify skill, if it has one, on the commit you
    are about to push. With none, the result is `NOT RUN`.
 
