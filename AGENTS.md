@@ -195,5 +195,5 @@ TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case <case> --runs 1 --ablat
 ## Releasing a New Version
 
 Follow the README's "Updating" steps. Bump `version` in **both**
-`.claude-plugin/` manifests, as the final commit and in its own PR to `main`
-(major bump for removed or renamed components). `main` takes no direct pushes.
+`.claude-plugin/` manifests (major bump for removed or renamed components) in its
+own PR to `main`. The maintainer merges it once CI passes, never you.

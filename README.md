@@ -763,8 +763,8 @@ Releasing a new version:
 
 1. Bump `version` in `.claude-plugin/plugin.json` **and**
    `.claude-plugin/marketplace.json`
-2. Open the bump as its own PR to `main` and merge it once CI passes (`main`
-   takes no direct pushes). The marketplace serves the plugin from the GitHub
+2. Open the bump as its own PR to `main`. The maintainer merges it once CI
+   passes, never an agent (`main` takes no direct pushes). The marketplace serves the plugin from the GitHub
    repo, so changes that aren't merged are never picked up
 
 Then update the installed copy from the CLI — the marketplace refresh
