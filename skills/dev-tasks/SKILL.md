@@ -146,8 +146,9 @@ only the phases that merged into a release.
 - **Session end:** update `tasks.md` (items, release steps, `Status:`), append
   gotchas + UTC Session Log entry to `context.md`, and verify every product
   decision from the conversation has a decision record.
-- **A PR merged into an integration branch** isn't released: set `Status: merged
-  to <base> (<sha>), not released` and leave its release steps open.
+- **A PR merged into an integration branch** isn't released: leave its release
+  steps open and set `Status: merged to <base> (<sha>), not released`, or with
+  phases left, only log the merge ("A plan with several phases", above).
 - **Release closeout** is a step of `commit-push-pr`'s release mode. Asked to
   close out a release, or a PR merged into the default branch, invoke the
   `commit-push-pr` skill first and follow it; reading its files isn't enough.
