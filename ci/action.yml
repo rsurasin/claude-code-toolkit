@@ -43,6 +43,9 @@ runs:
     # `mode` is set, so no model starts, until GitHub refuses it. The step
     # fails when the App lacks the permission; the review then runs without
     # the earlier details.
+    # When the job ends, the action revokes the token again and warns "Token
+    # revocation failed: Bad credentials". That is expected. Don't set
+    # skip-token-revoke: this is the backup if `prepare` dies first.
     - name: Get a token to read the private report
       id: advisories-read
       if: inputs.private_security_reports == 'true'
