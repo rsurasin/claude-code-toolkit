@@ -393,7 +393,7 @@ test('a fork, a draft, a missing App and a newer commit fail before anything is 
   s.event({ draft: true });
   await fails(/draft PR/);
   s.event();
-  await fails(/App's ID or private key/, { HAS_APP: 'false' });
+  await fails(/App's client ID or private key/, { HAS_APP: 'false' });
   // A push while the model runs: nothing is posted for the old commit.
   await s.step('prepare');
   s.report([HIGH]);

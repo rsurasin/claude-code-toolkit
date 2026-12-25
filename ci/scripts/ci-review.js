@@ -241,7 +241,7 @@ async function prepareFiles(env, dir, gh, advisories) {
   // counts a skipped required check as passed.
   if (ctx.headRepo !== ctx.repo) throw new Stop(`PR from a fork (${ctx.headRepo}): not reviewed with this repo's secrets. Review it by hand.`);
   if (ctx.draft) throw new Stop('draft PR: the review runs when it is marked ready for review.');
-  if (env.HAS_APP !== 'true') throw new Stop("the review App's ID or private key secret is missing, so nothing can be posted.");
+  if (env.HAS_APP !== 'true') throw new Stop("the review App's client ID or private key is missing, so nothing can be posted.");
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   if (env.HAS_CLAUDE_TOKEN !== 'true') {

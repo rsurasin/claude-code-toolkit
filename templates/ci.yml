@@ -6,10 +6,12 @@ name: CI
 #    release, and `main` with your base branch.
 # 2. Fill in the check job: its tests and linters, with no deploy secrets. A
 #    missing test dependency must fail it.
-# 3. Install the review App on the repo, and add the secrets
-#    CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), CLAUDE_REBORN_APP_ID
-#    and CLAUDE_REBORN_APP_PRIVATE_KEY. The App needs read and write on pull
-#    requests and contents; contents is used only to close review threads.
+# 3. Install the review App on the repo. Add the secrets
+#    CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) and
+#    CLAUDE_REBORN_APP_PRIVATE_KEY, and the variable CLAUDE_REBORN_CLIENT_ID
+#    (the App's client ID, not its App ID; it isn't a secret). The App needs
+#    read and write on pull requests and contents; contents is used only to
+#    close review threads.
 # 4. Add REVIEW.md (the repo's review rules, with a `## One-way-door paths`
 #    list) and .github/CODEOWNERS (whose /accept, /two-way and /verified
 #    comments count).
@@ -91,6 +93,6 @@ jobs:
       - uses: rsurasin/claude-code-toolkit/ci@<TOOLKIT_SHA>
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          app_id: ${{ secrets.CLAUDE_REBORN_APP_ID }}
+          client_id: ${{ vars.CLAUDE_REBORN_CLIENT_ID }}
           app_private_key: ${{ secrets.CLAUDE_REBORN_APP_PRIVATE_KEY }}
           check_result: ${{ needs.check.result }}
