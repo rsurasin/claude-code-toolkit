@@ -20,8 +20,28 @@ rules to `sharpen` (`AGENTS.md` / `.agents/rules/`).
 
 ## Hard Boundaries
 
-- **Gitignore & zero-trace separation:** ensure `.claude/dev/` is in
-  `.gitignore`; never stage or commit task files, and never reference
+- **Task folders live in the main checkout,** never in a linked git worktree:
+  removing the worktree would delete them without a warning. Create a folder at
+  the exact path `folder-path` prints. Folders already in a worktree stay usable
+  from there.
+- **Asked for a worktree, run `git worktree add` and work in it by path.** Never
+  use Claude Code's `EnterWorktree` tool: it isolates the session, and edits to
+  the main checkout are then refused.
+- **Already isolated** (only if started with `claude --worktree`, or if
+  `EnterWorktree` ran; a `cd` into a worktree doesn't count): the one exception
+  to the main checkout. Keep the task folder in this worktree's `.claude/dev/`,
+  under the category and name `folder-path` prints, and don't write to the main
+  checkout through the shell. Before creating it, run `git check-ignore -q
+  .claude/dev/` here, and if that fails add the entry to this worktree's
+  `.gitignore`: `status` checks only the main checkout's until the folder exists.
+  End by reminding the user to copy the notes before removing the worktree, with
+  this command, both paths filled in:
+  `mkdir -p <main>/.claude/dev && cp -Ri <worktree>/.claude/dev/. <main>/.claude/dev/`
+  Tell them that if it asks to overwrite a file, they should answer `n` and merge
+  the two by hand, since both may have new entries.
+- **Gitignore & zero-trace separation:** ensure `.claude/dev/` is in the
+  `.gitignore` of the checkout the folder is in (`status` checks it and names
+  the file to fix); never stage or commit task files, and never reference
   `.claude/dev/` paths or dev-tasks IDs in code, comments, commits, or PRs
   (external GitHub `#N` / Jira IDs are fine).
 - **Same-turn decision records (top priority):** whenever a product decision or
@@ -40,9 +60,10 @@ rules to `sharpen` (`AGENTS.md` / `.agents/rules/`).
 
 Categories: `features/`, `fixes/`, `refactors/`, `chores/`, `research/`
 (spikes always go in `research/`). Before creating a task folder, always get
-its path from the bundled script, never by hand: it sets today's UTC date and
-validates the slug and issue number (if `node` is missing, use
-`date -u +%Y-%m-%d`):
+its path from the bundled script, never by hand: it finds the main checkout,
+sets today's UTC date and validates the slug and issue number (if `node` is
+missing, use `date -u +%Y-%m-%d`, and the first path in `git worktree list`, or
+the current checkout if that one is marked `(bare)`):
 
 ```bash
 node <skill-dir>/scripts/dev-tasks.js folder-path --category <category> --slug <slug> [--issue <N>]
@@ -144,8 +165,9 @@ only the phases that merged into a release.
   refused, as in a cloud session, the call is `gh api
   'repos/{owner}/{repo}/pulls?state=all&per_page=100' --jq
   '.[] | {number, state, merged_at, merge_commit_sha, base: .base.ref}'`. To
-  resume a task, glob `.claude/dev/*/*-gh-<N>-*/` or
-  `.claude/dev/*/*<slug>*/`, read all three files, and flag drift vs code.
+  resume a task, find its folder (`*-gh-<N>-*` or `*<slug>*`) in the `status`
+  output, read all three files at the path printed there (an absolute one is in
+  the main checkout), and flag drift vs code.
 - **Session end:** update `tasks.md` (items, release steps, `Status:`), append
   gotchas + UTC Session Log entry to `context.md`, and verify every product
   decision from the conversation has a decision record.

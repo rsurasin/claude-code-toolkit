@@ -41,7 +41,8 @@ function getMainCheckoutForWorktree(dir) {
     if (!rawCommon) return null;
     const commonDir = path.resolve(dir, rawCommon);
     if (path.basename(commonDir) === '.git') {
-      const mainCheckout = path.dirname(commonDir);
+      // As git prints it, with forward slashes on Windows too, to compare with `top`.
+      const mainCheckout = path.dirname(commonDir).split(path.sep).join('/');
       if (mainCheckout && mainCheckout !== top && fs.existsSync(mainCheckout)) {
         return mainCheckout;
       }
@@ -50,6 +51,19 @@ function getMainCheckoutForWorktree(dir) {
     // Not a git worktree or git unavailable
   }
   return null;
+}
+
+/** The checkout new task folders belong in: the main one, so removing a worktree never deletes them. */
+function getTaskCheckout(repoDir, mainCheckout = getMainCheckoutForWorktree(repoDir)) {
+  if (!mainCheckout) return repoDir;
+  // `<dir>` of a bare repo at `<dir>/.git` looks like a main checkout and isn't
+  // one. Folders already there are still read, so only new ones need this check.
+  const isBare = execFileSync('git', ['rev-parse', '--is-bare-repository'], {
+    cwd: mainCheckout,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+  return isBare === 'true' ? repoDir : mainCheckout;
 }
 
 function resolveRepoRoot(explicitRepoDir) {
@@ -206,7 +220,7 @@ function isGitignoredDevTasks(repoDir) {
     .some((l) => l === '.claude/dev/' || l === '.claude/dev' || l === '.claude/' || l === '.claude');
 }
 
-function scanDevRoot(rootDir) {
+function scanDevRoot(rootDir, currentCheckout = rootDir) {
   const devRoot = path.join(rootDir, '.claude', 'dev');
   if (!fs.existsSync(devRoot)) {
     return { exists: false, folders: [] };
@@ -264,6 +278,8 @@ function scanDevRoot(rootDir) {
 
     folders.push({
       relPath,
+      // What to print: a relative path would read as one in the current checkout.
+      location: rootDir === currentCheckout ? relPath : dir.absPath.replace(/\\/g, '/'),
       category: dir.category,
       name: dir.name,
       issueNumber,
@@ -287,11 +303,16 @@ function scanDevRoot(rootDir) {
 function scanDevTasks(repoDir) {
   const primary = scanDevRoot(repoDir);
   const mainCheckout = getMainCheckoutForWorktree(repoDir);
-  const mainScan = mainCheckout ? scanDevRoot(mainCheckout) : { exists: false, folders: [] };
+  const mainScan = mainCheckout ? scanDevRoot(mainCheckout, repoDir) : { exists: false, folders: [] };
 
-  const gitignored = isGitignoredDevTasks(repoDir);
+  // New folders go to `taskCheckout`, which can be on another branch than this
+  // one. A worktree that still holds folders of its own is checked as well.
+  const taskCheckout = getTaskCheckout(repoDir, mainCheckout);
+  const written = primary.exists ? new Set([taskCheckout, repoDir]) : [taskCheckout];
+  const notIgnoredIn = [...written].filter((dir) => !isGitignoredDevTasks(dir));
+  const result = { taskCheckout, gitignored: notIgnoredIn.length === 0, notIgnoredIn };
   if (!primary.exists && !mainScan.exists) {
-    return { exists: false, gitignored, folders: [] };
+    return { exists: false, ...result, folders: [] };
   }
 
   const byRelPath = new Map();
@@ -303,7 +324,7 @@ function scanDevTasks(repoDir) {
   }
 
   const folders = [...byRelPath.values()].sort((a, b) => a.relPath.localeCompare(b.relPath));
-  return { exists: true, gitignored, folders };
+  return { exists: true, ...result, folders };
 }
 
 function getRepoOriginSlug(repoDir) {
@@ -421,7 +442,7 @@ function mapPrsToFolders(repoDir, prs, integrationBranch = null) {
       ambiguousPrs.push({
         number: pr.number,
         title: pr.title || '',
-        folders: matches.map((f) => f.relPath),
+        folders: matches.map((f) => f.location),
       });
     } else {
       const folder = matches[0];
@@ -430,7 +451,7 @@ function mapPrsToFolders(repoDir, prs, integrationBranch = null) {
         prNumber: pr.number,
         title: pr.title || '',
         matchedBy,
-        folder: folder.relPath,
+        folder: folder.location,
         releaseSteps: folder.releaseSteps,
         status: folder.status.raw || 'Status: in progress',
       });
@@ -444,7 +465,7 @@ function mapPrsToFolders(repoDir, prs, integrationBranch = null) {
       return !matchedFolderPaths.has(f.relPath);
     })
     .map((f) => ({
-      folder: f.relPath,
+      folder: f.location,
       status: f.status.raw,
     }));
 
@@ -457,9 +478,10 @@ function mapPrsToFolders(repoDir, prs, integrationBranch = null) {
 }
 
 /**
- * Deterministically build and validate a new dev-tasks folder path.
+ * Deterministically build and validate a new dev-tasks folder path. It is
+ * relative, or absolute when `root` names the checkout it belongs in.
  */
-function buildFolderPath({ category, slug, issue = null, date = null }) {
+function buildFolderPath({ category, slug, issue = null, date = null, root = null }) {
   const errors = [];
   if (!category || !/^[a-z0-9-]+$/.test(category)) {
     errors.push(`Invalid category "${category}" (expected kebab-case, e.g. features, fixes, refactors, chores, research)`);
@@ -485,7 +507,7 @@ function buildFolderPath({ category, slug, issue = null, date = null }) {
   const nonDefaultCategory = !DEFAULT_CATEGORIES.has(category);
   return {
     ok: true,
-    folderPath: `.claude/dev/${category}/${utcDate}-${issueSegment}${slug}/`,
+    folderPath: `${root ? `${root}/` : ''}.claude/dev/${category}/${utcDate}-${issueSegment}${slug}/`,
     nonDefaultCategory,
     errors: [],
   };
@@ -496,6 +518,11 @@ function printHelp() {
   node dev-tasks.js status [--repo <dir>] [--json]
   node dev-tasks.js map-prs --prs-json <path|-> [--repo <dir>] [--integration <branch>] [--json]
   node dev-tasks.js folder-path --category <cat> --slug <slug> [--issue <N>] [--date YYYY-MM-DD] [--json]
+
+In a linked git worktree, folder-path prints an absolute path in the main
+checkout, where task folders live. status and map-prs print a relative path for
+a folder in the current checkout, and an absolute one for a folder in the main
+checkout.
 
 map-prs input JSON format:
   Array of { number, title, headRefName, closesIssues } objects.
@@ -535,7 +562,12 @@ function main(argv) {
     if (json) {
       console.log(JSON.stringify(scan, null, 2));
     } else {
-      console.log(`.claude/dev/ gitignored: ${scan.gitignored ? 'yes' : 'NO (add .claude/dev/ to .gitignore)'}`);
+      const elsewhere = scan.taskCheckout !== repoDir;
+      const fix = scan.notIgnoredIn
+        .map((dir) => (elsewhere ? `${dir}/.gitignore` : '.gitignore'))
+        .join(' and ');
+      console.log(`.claude/dev/ gitignored: ${scan.gitignored ? 'yes' : `NO (add .claude/dev/ to ${fix})`}`);
+      if (elsewhere) console.log(`Main checkout, where task folders live: ${scan.taskCheckout}`);
       if (!scan.exists || scan.folders.length === 0) {
         console.log('Task folders: none');
       } else {
@@ -547,7 +579,7 @@ function main(argv) {
           const steps = f.releaseSteps.length > 0 ? ` | release steps: ${f.releaseSteps.length}` : '';
           const relPr = f.pendingReleasePr ? ` | pending release PR: #${f.pendingReleasePr}` : '';
           const err = !f.status.valid ? ` | INVALID: ${f.status.error}` : '';
-          console.log(`- ${f.relPath}: ${f.status.raw || 'Status: in progress (implicit)'}${steps}${relPr}${err}`);
+          console.log(`- ${f.location}: ${f.status.raw || 'Status: in progress (implicit)'}${steps}${relPr}${err}`);
         }
       }
     }
@@ -630,7 +662,10 @@ function main(argv) {
         return 2;
       }
     }
-    const res = buildFolderPath({ category, slug, issue, date });
+    const here = resolveRepoRoot();
+    const taskCheckout = getTaskCheckout(here);
+    const root = taskCheckout === here ? null : taskCheckout;
+    const res = buildFolderPath({ category, slug, issue, date, root });
     if (json) {
       console.log(JSON.stringify(res, null, 2));
     } else if (res.ok) {
