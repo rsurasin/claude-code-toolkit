@@ -218,6 +218,8 @@ test("scope: the footer a cloud session keeps at the end of the body is no edit"
     assert.deepStrictEqual(now(`${updated}\n${footer}`), { intact: true, entries: [], flags: [] });
     // A session elsewhere appends below the footer.
     assert.deepStrictEqual(now(`${updated}${footer}${log}\n`), { intact: true, entries, flags: [] });
+    // Then a cloud session edits the body again.
+    assert.deepStrictEqual(now(`${updated}${footer}${log}${footer}`), { intact: true, entries, flags: [] });
     // Any other text there is still an edit.
     assert.match(now(`${updated}${footer} and also W`).flags.join('\n'), /outside a "## Scope changes" section/);
     assert.strictEqual(now(`${updated.replace('Do X.', 'Do W.')}${footer}`).intact, false);

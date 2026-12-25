@@ -98,11 +98,10 @@ When the user says to work an accepted plan ("work the tasks", "execute the
 plan"). That covers opening its PRs, never merging them. "Unattended" and "best
 judgment" mean what they do in `commit-push-pr`.
 
-**A best-judgment run with no accepted plan** makes its own: create the task
-folder, write `plan.md`, run `review-plan` on it, and fix the HIGH and CRITICAL
-issues it finds. The plan then counts as accepted: say in the Session Log that
-the user hasn't seen it. If its approach doesn't survive the review and you have
-no better one, stop and report.
+**With no accepted plan, a best-judgment run** makes one after step 1: create the
+task folder, write `plan.md`, run `review-plan` on it and follow its verdict. If
+no approach survives the review, stop and report. Otherwise the plan counts as
+accepted: note in the Session Log that the user hasn't seen it.
 
 1. **Check the base, once:** create the work branch from the freshly fetched
    base branch and run the repo's check command (from `AGENTS.md` or
@@ -116,13 +115,12 @@ no better one, stop and report.
    - move the task to Done in `tasks.md`, and log what the next session needs
      to know in `context.md`;
    - commit it by the repo's commit rules.
-3. **Stop at what isn't yours to decide:** a one-way door (a migration, a
-   public API, an auth change, a new dependency) or product behavior the plan
-   doesn't settle. Ask. Unattended, move the task to Blocked with the question,
-   and go on with the tasks that don't depend on it. A best-judgment run settles
-   product behavior that is easy to change later: write the decision record, with
-   the options you weighed and "decided for the user" under **Chosen and why**,
-   and go on. A one-way door still goes to Blocked.
+3. **Stop at what isn't yours to decide:** a one-way door (the list in
+   `commit-push-pr`, section 2, and any new dependency) or product behavior the
+   plan doesn't settle. Ask. Unattended, move the task to Blocked with the
+   question, and go on with the tasks that don't depend on it. A best-judgment
+   run settles what that mode allows, in a decision record that says "decided for
+   the user" under **Chosen and why**.
 4. **Built-in reviews** (`/code-review`, `/security-review`) are optional, for a
    risky task: CI reviews the PR anyway. Log findings under `## Review Fixes`.
 5. **Ship** with `commit-push-pr` when every task is done or blocked. Put a

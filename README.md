@@ -404,11 +404,10 @@ claude --cloud "Work on #<N>. I'm away, use your best judgment."
   merging is the rule in `AGENTS.md` and the deny rules, which match a command's
   text. That is no guarantee, so look at the PR list after a long run.
 - **You can leave it alone.** Told to use its best judgment, it plans the work,
-  has the plan reviewed, builds it and sees the PR through CI. Read the PR's
-  **Decided for you** entries before you merge: each says how to undo it. A
-  one-way door is left out and asked under Needs human review. Without those
-  words it leaves every open question out and asks it in the PR. Its machine is
-  discarded some time after it goes idle.
+  has the plan reviewed, builds it and sees the PR through CI, as in step 3
+  above. Read the PR's **Decided for you** entries before you merge. Without
+  those words it leaves every open question out and asks it in the PR. Its
+  machine is discarded some time after it goes idle.
 - **Use `claude --cloud`, not a Project thread, and give it this repo only.** The
   deny rules and the hook load in neither a thread nor a session with a second
   repo.

@@ -69,7 +69,8 @@ Record what the verify skill ran with `node ci/scripts/pr-data.js`. -->
 
 ## Needs human review
 <!-- What only you know and the human must look at before merging:
-- every decision still pending, or assumed because nobody could be asked;
+- every decision still pending, or assumed because nobody could be asked (not
+  one listed as "Decided for you");
 - a one-way door (data migration or deletion, a public API, schema or package
   change, auth or permissions, a major dependency upgrade, infrastructure,
   new spend): name it, and record it with `pr-data.js --one-way`;
