@@ -13,6 +13,7 @@ inputs:
     description: Claude subscription token, from `claude setup-token`
     required: true
   app_id:
+    # Passed on as the token action's `client-id`, which takes either ID.
     description: The review App's ID
     required: true
   app_private_key:
