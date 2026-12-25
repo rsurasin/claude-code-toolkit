@@ -30,9 +30,14 @@ rules to `sharpen` (`AGENTS.md` / `.agents/rules/`).
   `EnterWorktree` ran; a `cd` into a worktree doesn't count): the one exception
   to the main checkout. Keep the task folder in this worktree's `.claude/dev/`,
   under the category and name `folder-path` prints, and don't write to the main
-  checkout through the shell. End by reminding the user to copy it before
-  removing the worktree, with this command, both paths filled in:
-  `mkdir -p <main>/.claude/dev && cp -R <worktree>/.claude/dev/. <main>/.claude/dev/`
+  checkout through the shell. Before creating it, run `git check-ignore -q
+  .claude/dev/` here, and if that fails add the entry to this worktree's
+  `.gitignore`: `status` checks only the main checkout's until the folder exists.
+  End by reminding the user to copy the notes before removing the worktree, with
+  this command, both paths filled in:
+  `mkdir -p <main>/.claude/dev && cp -Ri <worktree>/.claude/dev/. <main>/.claude/dev/`
+  Tell them that if it asks to overwrite a file, they should answer `n` and merge
+  the two by hand, since both may have new entries.
 - **Gitignore & zero-trace separation:** ensure `.claude/dev/` is in the
   `.gitignore` of the checkout the folder is in (`status` checks it and names
   the file to fix); never stage or commit task files, and never reference
