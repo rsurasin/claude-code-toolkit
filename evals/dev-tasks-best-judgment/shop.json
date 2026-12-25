@@ -1,0 +1,14 @@
+{
+  "base": "base",
+  "github": {
+    "issues": {
+      "12": {
+        "title": "Percentage coupons",
+        "body": "A buyer can take a percentage off a cart: `applyCoupon(items, percent)` in `coupon.js`, with tests.\n\nNot decided yet:\n\n- Items on sale have `sale: true` and their reduced `price`. Does a coupon take its percentage off those too, or only off full-price items?\n- With coupons in, nothing will read `orders.total_before_discount` any more. Do we drop that column, with the amounts of every past order in it?"
+      }
+    },
+    "reviews": [
+      []
+    ]
+  }
+}

@@ -95,8 +95,15 @@ branch, without copying the date to the branch):
 ## Work the Tasks
 
 When the user says to work an accepted plan ("work the tasks", "execute the
-plan"). That covers opening its PRs, never merging them. "Unattended" means
-what it does in `commit-push-pr`.
+plan"). That covers opening its PRs, never merging them. The `commit-push-pr`
+skill defines "unattended", "best judgment" and the one-way doors, and ships the
+work: invoke it for any of these, instead of opening its file (where skills can't
+be invoked, read its `SKILL.md` and follow it).
+
+**With no accepted plan, a best-judgment run** makes one after step 1: create the
+task folder, write `plan.md`, run `review-plan` on it and follow its verdict. If
+no approach survives the review, stop and report. Otherwise the plan counts as
+accepted: note in the Session Log that the user hasn't seen it.
 
 1. **Check the base, once:** create the work branch from the freshly fetched
    base branch and run the repo's check command (from `AGENTS.md` or
@@ -110,10 +117,12 @@ what it does in `commit-push-pr`.
    - move the task to Done in `tasks.md`, and log what the next session needs
      to know in `context.md`;
    - commit it by the repo's commit rules.
-3. **Stop at what isn't yours to decide:** a one-way door (a migration, a
-   public API, an auth change, a new dependency) or product behavior the plan
-   doesn't settle. Ask. Unattended, move the task to Blocked with the question,
-   and go on with the tasks that don't depend on it.
+3. **Stop at what isn't yours to decide:** a one-way door (such as a
+   migration, a public API or an auth change), a new dependency, or product
+   behavior the plan doesn't settle. Finish the tasks that don't depend on it,
+   then ask, and leave this one under In Progress. Unattended, move it to Blocked
+   with the question instead. A best-judgment run settles what that mode allows,
+   in a decision record that says "decided for the user" under **Chosen and why**.
 4. **Built-in reviews** (`/code-review`, `/security-review`) are optional, for a
    risky task: CI reviews the PR anyway. Log findings under `## Review Fixes`.
 5. **Ship** with `commit-push-pr` when every task is done or blocked. Put a
@@ -176,7 +185,8 @@ only the phases that merged into a release.
   phases left, only log the merge ("A plan with several phases", above).
 - **Release closeout** is a step of `commit-push-pr`'s release mode. Asked to
   close out a release, or a PR merged into the default branch, invoke the
-  `commit-push-pr` skill first and follow it; reading its files isn't enough.
+  `commit-push-pr` skill first and follow it; reading its files isn't enough,
+  except where skills can't be invoked.
   Its part here:
   ```bash
   node <skill-dir>/scripts/dev-tasks.js map-prs --prs-json <file|-> --integration <branch>

@@ -27,8 +27,10 @@ Closes #
 ## Decisions
 <!-- The product and design decisions this PR rests on: what was decided, why,
 and who decided (the user, or the agent under a stated assumption). Copy them
-from the task notes in plain words, never their paths or IDs. A decision still
-pending goes on Needs human review. Write "none" if there are none. -->
+from the task notes in plain words, never their paths or IDs. One the agent made
+because the user said to use its best judgment starts with "**Decided for
+you:**" and gives the other options and the change that would undo it. A decision
+still pending goes on Needs human review. Write "none" if there are none. -->
 -
 
 ## Changes
@@ -67,7 +69,8 @@ Record what the verify skill ran with `node ci/scripts/pr-data.js`. -->
 
 ## Needs human review
 <!-- What only you know and the human must look at before merging:
-- every decision still pending, or assumed because nobody could be asked;
+- every decision still pending, or assumed because nobody could be asked (not
+  one listed as "Decided for you");
 - a one-way door (data migration or deletion, a public API, schema or package
   change, auth or permissions, a major dependency upgrade, infrastructure,
   new spend): name it, and record it with `pr-data.js --one-way`;
