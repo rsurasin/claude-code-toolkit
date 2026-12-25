@@ -521,9 +521,12 @@ claude-code-toolkit/
 ```
 
 The `dev-tasks` skill maintains its own working notes at runtime under a
-gitignored `.claude/dev/` tree, organized by category and date. The tree is
-always in the main checkout, also when you work in a linked git worktree, so
-removing the worktree doesn't delete it:
+gitignored `.claude/dev/` tree, organized by category and date. The tree is in
+the main checkout, also when you work in a worktree made with `git worktree add`,
+so removing the worktree doesn't delete it. The exception is a session that
+Claude Code isolates in a worktree (`claude --worktree`, or its `EnterWorktree`
+tool): it can't edit the main checkout, so its notes stay in that worktree. Copy
+its `.claude/dev/` to the main checkout before you remove it:
 
 ```
 .claude/dev/<category>/<YYYY-MM-DD>-[gh-<N>-]<slug>/   # e.g. refactors/2026-06-28-datetime-package/
