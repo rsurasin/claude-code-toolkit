@@ -426,7 +426,8 @@ claude-code-toolkit/
 │   ├── pull_request_template.md     # The PR format every agent fills in
 │   ├── CODEOWNERS                   # The maintainer owns every path
 │   └── workflows/
-│       └── ci.yml                   # CI: check (consistency + unit tests), pr-body and review jobs
+│       ├── ci.yml                   # CI: check (consistency + unit tests), pr-body and review jobs
+│       └── new-model.yml            # Weekly: opens an issue when there is a newer Opus to review with
 ├── agents/
 │   └── agent-sync.md                # Cross-harness instruction file auditor & rule-pruning checker
 ├── skills/
@@ -478,6 +479,8 @@ claude-code-toolkit/
 ├── scripts/
 │   ├── check-repo.js                # Repo consistency checker (manifests, frontmatter, evals, README)
 │   ├── check-repo.test.js           # Unit tests for check-repo.js
+│   ├── new-model.js                 # Compares the review's model with the newest Opus Anthropic lists
+│   ├── new-model.test.js            # Unit tests for new-model.js
 │   └── stop-hook.test.js            # Unit tests for .claude/hooks/on-stop.js
 ├── templates/
 │   └── ci.yml                       # Starter workflow for a repo that uses the toolkit's CI review

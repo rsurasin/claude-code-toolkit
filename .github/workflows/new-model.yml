@@ -1,0 +1,30 @@
+name: New model
+
+# Opens an issue when there is a newer Opus than the one CI reviews with. It
+# calls no model. GitHub turns a schedule off after 60 days without activity in
+# the repo: turn it on again with `gh workflow enable new-model.yml`.
+
+on:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  new-model:
+    name: new-model
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Look for a newer Opus
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/new-model.js

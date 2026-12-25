@@ -90,6 +90,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
   the last round again without calling the model. Triggers stay on
   `pull_request`: `pull_request_target`, `issue_comment` and `workflow_run`
   would give a fork's PR the secrets.
+- `.github/workflows/new-model.yml` runs `scripts/new-model.js` weekly: it opens
+  an issue when Anthropic's public SDK lists a newer Opus than `ci/action.yml`
+  reviews with. Changing the model stays a normal PR, which that model reviews.
 
 When renaming or changing a component, grep its name across `skills/`,
 `agents/`, `README.md`, `docs/` and `evals/`: `check-repo.js` doesn't check prose.
