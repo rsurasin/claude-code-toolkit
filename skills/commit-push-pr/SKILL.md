@@ -42,9 +42,11 @@ PR is already open.
    (section 4). Never read a missing gate as a pass.
 3. **Branch and commits:** never work on the base or default branch. From one
    of them, create `<type>/gh-<N>-<slug>` (`<type>/<slug>` with no issue).
-   Commit what is outstanding by the repo's commit rules: one logical change
-   per commit, files staged by name, never `.env*`, secrets, build output or
-   `.claude/dev/`. If `git diff <base>...HEAD` is empty, stop and say so.
+   Commit this PR's outstanding work by the repo's commit rules: one logical
+   change per commit, files staged by name, never `.env*`, secrets, build output
+   or `.claude/dev/`. Leave a change that has nothing to do with it uncommitted,
+   and name it in the report. If `git diff <base>...HEAD` is empty, stop and say
+   so.
 4. **Simplify, once:** unless only docs changed, make one cleanup pass over
    the code this branch changed. Run `/simplify` if your harness has it.
    Otherwise do the pass yourself: reuse a helper the repo already has, remove
