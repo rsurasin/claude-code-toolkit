@@ -21,8 +21,8 @@ rules to `sharpen` (`AGENTS.md` / `.agents/rules/`).
 
 - **Task folders live in the main checkout,** never in a linked git worktree:
   removing the worktree would delete them without a warning. Create a folder at
-  the exact path `folder-path` prints, which is absolute when you run it in a
-  worktree. Folders already in a worktree stay usable from there.
+  the exact path `folder-path` prints. Folders already in a worktree stay usable
+  from there.
 - **Gitignore & zero-trace separation:** ensure `.claude/dev/` is in the
   `.gitignore` of the checkout the folder is in (`status` checks it and names
   the file to fix); never stage or commit task files, and never reference
@@ -148,10 +148,9 @@ only the phases that merged into a release.
   refused, as in a cloud session, the call is `gh api
   'repos/{owner}/{repo}/pulls?state=all&per_page=100' --jq
   '.[] | {number, state, merged_at, merge_commit_sha, base: .base.ref}'`. To
-  resume a task, take its folder (`*-gh-<N>-*` or `*<slug>*`) from the `status`
-  output, at the path printed there: a relative one is in this checkout, an
-  absolute one in the main checkout. Read all three files, and flag drift vs
-  code.
+  resume a task, find its folder (`*-gh-<N>-*` or `*<slug>*`) in the `status`
+  output, read all three files at the path printed there (an absolute one is in
+  the main checkout), and flag drift vs code.
 - **Session end:** update `tasks.md` (items, release steps, `Status:`), append
   gotchas + UTC Session Log entry to `context.md`, and verify every product
   decision from the conversation has a decision record.

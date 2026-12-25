@@ -53,10 +53,10 @@ function getMainCheckoutForWorktree(dir) {
 }
 
 /** The checkout new task folders belong in: the main one, so removing a worktree never deletes them. */
-function getTaskCheckout(repoDir) {
-  const mainCheckout = getMainCheckoutForWorktree(repoDir);
+function getTaskCheckout(repoDir, mainCheckout = getMainCheckoutForWorktree(repoDir)) {
   if (!mainCheckout) return repoDir;
-  // A bare repo cloned into `<dir>/.git` looks like a main checkout, but has none.
+  // `<dir>` of a bare repo at `<dir>/.git` looks like a main checkout and isn't
+  // one. Folders already there are still read, so only new ones need this check.
   const isBare = execFileSync('git', ['rev-parse', '--is-bare-repository'], {
     cwd: mainCheckout,
     encoding: 'utf8',
@@ -306,7 +306,7 @@ function scanDevTasks(repoDir) {
 
   // New folders go to `taskCheckout`, which can be on another branch than this
   // one. A worktree that still holds folders of its own is checked as well.
-  const taskCheckout = getTaskCheckout(repoDir);
+  const taskCheckout = getTaskCheckout(repoDir, mainCheckout);
   const written = primary.exists ? new Set([taskCheckout, repoDir]) : [taskCheckout];
   const notIgnoredIn = [...written].filter((dir) => !isGitignoredDevTasks(dir));
   const result = { taskCheckout, gitignored: notIgnoredIn.length === 0, notIgnoredIn };
