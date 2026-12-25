@@ -180,14 +180,14 @@ Local edits don't reach live sessions until committed, pushed, and updated.
 
 ## Behavioral Evals (`evals/`)
 
-Run against the working tree (no push needed) with `claude plugin eval`
-(Claude Code 2.1.269+):
+Run against the working tree, no push needed (Claude Code 2.1.269+):
 
 ```bash
 TMPDIR=$HOME/.cache/eval-tmp claude plugin eval . --case <case> --runs 1 --ablation none --no-publish --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 ```
 
-- Keep every flag, and `TMPDIR` outside `/tmp`: `evals/README.md` says why.
+- Add `--scaffold` for a case whose `case.yaml` has a `scaffold_script`. Keep the
+  other flags, and `TMPDIR` outside `/tmp`: `evals/README.md` says why.
 - Prefer deterministic graders, and give an LLM grader one check.
 - Read `evals/README.md` before running or writing cases, and keep it in sync.
   Change a skill's contract and its eval case in the same commit.
