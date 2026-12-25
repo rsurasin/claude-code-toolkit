@@ -13,13 +13,15 @@ const PIN_RE = /^(\s*(?:- +)?uses: +[\w.-]+\/[\w./-]+@)([0-9a-f]{40})(?: +# *(v?
 /** Is this a PR Dependabot opened? By its author: a maintainer's edit or push changes only the run's actor. */
 const isDependabot = (pr) => pr.user?.login === 'dependabot[bot]';
 
-/** The move from the pin in `before` to the one in `after`; null for any other change. */
+/**
+ * The move from the pin in `before` to the one in `after`; null for any other
+ * change. `relabelled` is false when the version comment no longer fits.
+ */
 function moveOf(before, after) {
   const [, action, from, version, eol] = before.match(PIN_RE) || [];
   const [, newAction, to, newVersion, newEol] = after.match(PIN_RE) || [];
-  const same = action && action === newAction && eol === newEol;
-  const relabelled = !version || (newVersion && version !== newVersion);
-  return same && from !== to && relabelled ? { action: action.match(/uses: +(.+)@$/)[1], from, to } : null;
+  if (!action || action !== newAction || eol !== newEol || from === to) return null;
+  return { action: action.match(/uses: +(.+)@$/)[1], from, to, relabelled: !version || Boolean(newVersion && version !== newVersion) };
 }
 
 /**
@@ -38,7 +40,9 @@ function checkPins(entries, read) {
       else old.forEach((line, i) => {
         if (line === now[i]) return;
         const move = moveOf(line, now[i]);
-        if (move) moved.push({ path, ...move });
+        if (move?.relabelled) moved.push({ path, ...move });
+        // Dependabot leaves a comment it can't match, such as `# v4`, as it is.
+        else if (move) errors.push(`${path}:${i + 1} moves the SHA but not its version comment: label the pin with its full version, such as "# v4.4.0"`);
         else errors.push(`${path}:${i + 1} changes more than an action's SHA and its version comment`);
       });
     }

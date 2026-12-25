@@ -30,6 +30,8 @@ name: CI
 # A fork's PR and a draft fail the review job, on purpose. A Dependabot PR gets
 # no secrets and no model: it passes if all it changes is pinned actions, and
 # fails otherwise (an npm update, say), so make such an update in your own PR.
+# Label each pin with its full version, as below: with only `# v4`, a moved pin
+# keeps its label and fails.
 
 on:
   push:

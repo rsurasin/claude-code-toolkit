@@ -50,8 +50,6 @@ test('any other change to a line fails', () => {
     'a short SHA': { ...NEW, sha: 'b'.repeat(39) },
     'another indentation': { ...NEW, pre: '          uses: ' },
     'a key before it': { ...NEW, pre: '      - run: x; uses: ' },
-    'the old label on a new SHA': { sha: B },
-    'no label where there was one': { sha: B, comment: '' },
     'a new label on the old SHA': { comment: ' # v7.0.1' },
     'words in the comment': { sha: B, comment: ' # v7.0.1 and more' },
     'another line ending': { ...NEW, eol: '\r' },
@@ -60,6 +58,12 @@ test('any other change to a line fails', () => {
   assert.strictEqual(check('        run: a', '        run: b').length, 1);
   assert.strictEqual(check('          fetch-depth: 0', '          fetch-depth: 1').length, 1);
   assert.strictEqual(check(line({ sha: 'v4', comment: '' }), line(NEW)).length, 1, 'the old one was no pin');
+});
+
+test('a moved SHA whose label no longer fits fails, and the reason says how to label it', () => {
+  for (const [old, now] of [['# v4', '# v4'], ['# v4.4.0', '# v4.4.0'], ['# v4.4.0', '']]) {
+    assert.match(check(line({ comment: ` ${old}` }), line({ sha: B, comment: now && ` ${now}` })).join('\n'), /^\S+:2 moves the SHA but not its version comment: label the pin with its full version[^\n]*$/, `${old} to ${now}`);
+  }
 });
 
 test('any other change to a file fails, whatever its lines', () => {
