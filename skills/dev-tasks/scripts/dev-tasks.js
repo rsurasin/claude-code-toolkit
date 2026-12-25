@@ -41,7 +41,8 @@ function getMainCheckoutForWorktree(dir) {
     if (!rawCommon) return null;
     const commonDir = path.resolve(dir, rawCommon);
     if (path.basename(commonDir) === '.git') {
-      const mainCheckout = path.dirname(commonDir);
+      // As git prints it, with forward slashes on Windows too, to compare with `top`.
+      const mainCheckout = path.dirname(commonDir).split(path.sep).join('/');
       if (mainCheckout && mainCheckout !== top && fs.existsSync(mainCheckout)) {
         return mainCheckout;
       }

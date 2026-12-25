@@ -441,3 +441,33 @@ test('status: the gitignore check covers the checkout the folder is written to',
     assert.deepEqual(scanDevTasks(linked).notIgnoredIn, [linked]);
   }, { ignored: false });
 });
+
+test('folder-path: on Windows, relative in the main checkout and with forward slashes from a worktree', (t) => {
+  // Git prints `C:/repo` there, and Node's path functions give `C:\repo`.
+  const childProcess = require('node:child_process');
+  for (const fn of ['resolve', 'dirname', 'basename']) t.mock.method(path, fn, path.win32[fn]);
+  const realSep = path.sep;
+  path.sep = path.win32.sep;
+  t.mock.method(fs, 'existsSync', () => true);
+  let top;
+  let commonDir;
+  t.mock.method(childProcess, 'execFileSync', (_cmd, args) =>
+    ({ '--show-toplevel': top, '--git-common-dir': commonDir, '--is-bare-repository': 'false' })[args[1]]);
+  const printed = [];
+  t.mock.method(console, 'log', (line) => printed.push(line));
+  const id = require.resolve('./dev-tasks');
+  const cached = require.cache[id];
+  delete require.cache[id];
+  try {
+    const { main } = require('./dev-tasks');
+    const args = ['folder-path', '--category', 'features', '--slug', 'coupons', '--issue', '12', '--date', '2026-12-20'];
+    [top, commonDir] = ['C:/repo', 'C:/repo/.git'];
+    main(args);
+    [top, commonDir] = ['C:/wt', 'C:/repo/.git'];
+    main(args);
+  } finally {
+    path.sep = realSep;
+    require.cache[id] = cached;
+  }
+  assert.deepEqual(printed, [NEW_FOLDER, `C:/repo/${NEW_FOLDER}`]);
+});
