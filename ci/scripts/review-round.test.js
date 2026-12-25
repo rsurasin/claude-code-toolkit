@@ -62,6 +62,7 @@ function input(over = {}) {
     comments: [],
     report: report(),
     new_threads: {},
+    private_report: null,
     ...over,
   };
   return { changed_files_total: (i.changed_files || []).length, comments_total: (i.comments || []).length, ...i };
@@ -361,6 +362,18 @@ test('security details stay off a public repo', () => {
   assert.match(bad.comment, /the reviewer's report failed 1 check$/m);
   assert.doesNotMatch(bad.comment, /secret/);
   assert.match(bad.errors.join('\n'), /repo-relative/);
+});
+
+test("the reviewer's gaps stay withheld after the security finding is resolved and left out", () => {
+  const sec = high({ security: true });
+  const talky = { gaps: ['the query in src/a.js:10 has no test'], one_way_door: true, one_way_reason: 'opens src/a.js:10' };
+  const r1 = runRound(input({ public_repo: true, report: report([sec]) }));
+  const second = { public_repo: true, head_sha: SHA[2], comments: [roundPosted(r1, 1)] };
+  const r2 = runRound(input({ ...second, report: report([resolved({ severity: 'HIGH', security: true })]) }));
+  const r3 = runRound(input({ ...second, head_sha: SHA[3], comments: [...second.comments, roundPosted(r2, 2)], report: report([], talky) }));
+  assert.strictEqual(r3.status, 'clean');
+  assert.doesNotMatch(JSON.stringify([r3.comment, r3.overview]), /src\/a\.js/);
+  assert.match(r3.comment, /- 1 noted by the reviewer, withheld with a security finding/);
 });
 
 test('tests and runtime verification: what the check job and the author say, never better', () => {

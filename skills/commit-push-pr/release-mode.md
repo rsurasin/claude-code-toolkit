@@ -53,14 +53,17 @@ Also for a feature PR that merged straight into the default branch.
    <folder>/context.md`, for commands posted after the loop stopped.
 4. **Issues:** check each `Closes #N` with `gh issue view`. Close one that is
    still open only if the user agrees.
-5. **Release steps** change shared environments. Show the exact command and
+5. **Private security reports:** `<loop> close-report --pr <N>` for each PR. If
+   it says one can be closed, show the user its link and ask. Run it again with
+   `--yes` only if they agree (unattended: leave it open and say so).
+6. **Release steps** change shared environments. Show the exact command and
    run a step only with the user's approval for that step. Otherwise hand it
    off as a checklist naming who does it (default: the user).
-6. **Close out the folders:** mark steps `[x]` or `- handed off to <who>,
+7. **Close out the folders:** mark steps `[x]` or `- handed off to <who>,
    <date>`, set `Status: released (#<PR>, <date>)`, and append a Session Log
    entry. A folder whose plan has phases left isn't closed out: mark only the
    released phases' steps, log the release, and set its status to the newest of
    its PRs still open, or to `in progress` if none is.
-7. **Report:** the release PR and merge date, the features, issues closed or
-   still open, steps done or handed off, folders released, and anything that
-   didn't work.
+8. **Report:** the release PR and merge date, the features, issues and private
+   reports closed or still open, steps done or handed off, folders released, and
+   anything that didn't work.

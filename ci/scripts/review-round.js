@@ -23,6 +23,9 @@
  * again could make the run stale after its threads are open, and the next
  * round would open them a second time.
  *
+ * The same goes for the private report (private-report.js): the first run's
+ * `private_report` says what to send, and the second takes what came of it.
+ *
  * With `report: null` it grades the last round again, for an edited PR body
  * or a code owner's command: no model call, and nothing to post when the
  * result is the same (`unchanged`).
@@ -32,6 +35,7 @@ const { FINDING_TEXT, validateReport, checkExistingOnChangedLines } = require('.
 const risk = require('./risk');
 const pub = require('./publish');
 const { cleanText } = require('./untrusted');
+const { nextState } = require('./private-report');
 
 const GAP_LIMIT = 500;
 const RAN_LIMIT = 300;
@@ -46,6 +50,7 @@ const isBool = (v) => typeof v === 'boolean';
 const isCount = (v) => Number.isInteger(v) && v >= 0;
 const isSha = (v) => isText(v) && /^[0-9a-f]{40}$/i.test(v);
 const listOf = (ok) => (v) => Array.isArray(v) && v.every(ok);
+const isPrivateReport = (v) => isObject(v) && (v.pending === true || (isName(v.failed) && (v.id === null || isName(v.id))) || (isName(v.id) && isCount(v.comment) && listOf(isName)(v.findings)));
 const isFile = (v) => isObject(v) && isName(v.filename) && ['patch', 'previous_filename'].every((k) => v[k] === undefined || isText(v[k]));
 const isComment = (v) =>
   isObject(v) && isName(v.id) && isText(v.body) && isName(v.createdAt) &&
@@ -74,6 +79,7 @@ const INPUT = {
   comments_total: [isCount, "the PR's comment count (GraphQL totalCount)"],
   report: [(v) => v === null || isObject(v), "the reviewer's report, or null to grade the last round again (publish.js needsReview)"],
   new_threads: [(v) => isObject(v) && Object.values(v).every(isName), 'the threads this round\'s inline comments opened, { finding ID: thread ID } ({} before they are posted)'],
+  private_report: [(v) => v === null || isPrivateReport(v), 'null when withheld details go nowhere, { pending: true } before they are sent, then { id, comment, findings } with the finding IDs that comment describes, or { id, failed } with the reason (id null when there is no report)'],
 };
 // All a run that never reviewed can know.
 const FAILURE_KEYS = ['head_sha', 'pr_head_sha', 'failure'];
@@ -112,7 +118,8 @@ function failedRound(input, status, reasons, details = []) {
     '',
     ...reasons.map((r) => `- ${cleanText(r)}`),
   ].join('\n');
-  return { stale: false, status, round: null, fix_rounds: null, risk: null, one_way_door: null, comment, inline: [], resolve_threads: [], errors: details };
+  // Nobody knows what a report that failed its check holds: `withheld`.
+  return { stale: false, withheld: true, status, round: null, fix_rounds: null, risk: null, one_way_door: null, comment, inline: [], resolve_threads: [], errors: details };
 }
 
 /**
@@ -205,12 +212,20 @@ function runRound(input, { repoRoot } = {}) {
   const changedPaths = [...new Set(input.changed_files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))];
 
   // The reviewer's free text outside the findings may describe one whose
-  // details are withheld, so it is withheld along with them.
-  const withheld = findings.some((f) => pub.isWithheld(f, { publicRepo }));
+  // details are withheld, so it is withheld along with them, and in every
+  // later round: a finding resolved since may be left out of the report.
+  const withheld = [...findings, ...rounds.flatMap((r) => r.findings)].some((f) => pub.isWithheld(f, { publicRepo }));
   const reviewer = withheld && report.one_way_door ? { ...report, one_way_reason: 'reason withheld with a security finding' } : report;
   const reviewerGaps = withheld && report.gaps.length && !regrade
     ? [`${report.gaps.length} noted by the reviewer, withheld with a security finding`]
     : report.gaps.map((g) => cleanText(g, GAP_LIMIT));
+
+  // Existing findings never open a private report, only join one: each PR
+  // reports them again, and GitHub accepts few reports a day.
+  const hidden = findings.filter((f) => !f.not_re_reported && pub.isWithheld(f, { publicRepo }));
+  const stored = (last && last.private_report) || null;
+  const privateReport = regrade ? stored : nextState(stored, input.private_report, { anyOpen: pub.openWithheld(findings, { publicRepo }).length > 0 });
+  const send = !regrade && input.private_report && ((stored && stored.id) || hidden.some((f) => f.status === 'introduced'));
 
   const door = { changedPaths, reviewMd: input.review_md, reviewer, author: author.data, headSha: input.head_sha };
   const { accepts: accepted, twoWay, ignored } = risk.bindOverrides(overrides, rounds, { findings, doorKeys: risk.oneWayDoor(door).keys });
@@ -233,7 +248,7 @@ function runRound(input, { repoRoot } = {}) {
   const mustSee = [...graded.gaps, ...(author.error ? [author.error] : [])];
   const threads = Object.assign({}, ...rounds.map((r) => r.threads), input.new_threads);
   const needs = pub.needsHumanReview({
-    findings, accepted, oneWay, gaps: mustSee, changedPaths, scope, ignored: [...overrides.ignored, ...ignored, ...confirmed.ignored, ...markers], fixRounds, publicRepo,
+    findings, accepted, oneWay, gaps: mustSee, changedPaths, scope, ignored: [...overrides.ignored, ...ignored, ...confirmed.ignored, ...markers], fixRounds, publicRepo, privateReport,
   });
   // A command newer than the last round gets one that shows it, whatever the
   // grade: until then, no re-run would ask for a fresh review.
@@ -241,7 +256,7 @@ function runRound(input, { repoRoot } = {}) {
   const unchanged = regrade && answered && last.status === status && last.risk === graded.label && last.needs_sha256 === pub.sha256(JSON.stringify(needs));
   const summary = pub.renderSummary({
     round, headSha: input.head_sha, status, risk: graded, oneWay, findings, needs, accepted, publicRepo, threads, scope: snapshot, runtime,
-    baseRef: input.base_ref, reviewedIn: regrade ? last.reviewed_in : round, reviewerGaps: regrade ? last.reviewer_gaps : report.gaps.length,
+    baseRef: input.base_ref, reviewedIn: regrade ? last.reviewed_in : round, reviewerGaps: regrade ? last.reviewer_gaps : report.gaps.length, privateReport,
     gaps: [...mustSee, ...reviewerGaps],
   });
   const known = new Set(rounds.flatMap((r) => r.findings.map((f) => f.id)));
@@ -258,6 +273,9 @@ function runRound(input, { repoRoot } = {}) {
     comment: unchanged ? null : summary.text,
     inline: regrade ? [] : pub.planInline(findings, pub.diffLines(input.changed_files), threads, { publicRepo }).inline,
     resolve_threads: pub.threadsToResolve(threads, findings, rounds),
+    withheld,
+    // What to send to the private report, or null.
+    private_report: send ? { id: privateReport.id, round, findings: hidden, gaps: withheld ? report.gaps : [], oneWayReason: withheld && report.one_way_door ? report.one_way_reason : null } : null,
     // What the overview comment says about this round (overview.js).
     overview: {
       findings: open.filter((f) => !known.has(f.id)).map((f) => ({ id: f.id, line: pub.overviewLine(f, { publicRepo }) })),

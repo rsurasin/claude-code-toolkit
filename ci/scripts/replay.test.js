@@ -21,7 +21,7 @@ const at = (minute) => `2026-12-24T10:0${minute}:00Z`;
 test('PR #71 replayed: two rounds, the maintainer\'s agreement, and a clean check', () => {
   const comments = [...saved.comments];
   const run = (over) => runRound({
-    ...saved, failure: null, bot_login: 'claude-reborn', docs_only: false, only_workflows: false, changed_since: {}, check_result: 'success', new_threads: {},
+    ...saved, failure: null, bot_login: 'claude-reborn', docs_only: false, only_workflows: false, changed_since: {}, check_result: 'success', new_threads: {}, private_report: null,
     pr_body: RAN, comments, comments_total: comments.length, head_sha: commits.round1, pr_head_sha: commits.round1, ...over,
   });
   const post = (type, login, body, minute) => comments.push({ id: `IC_${minute}`, author: { __typename: type, login }, body, createdAt: at(minute), lastEditedAt: null });
@@ -56,20 +56,26 @@ test('PR #71 replayed: two rounds, the maintainer\'s agreement, and a clean chec
   for (const r of [r1, r2, r3]) assert.ok(r.comment.length < pub.COMMENT_LIMIT);
 });
 
-test('every ci-reviewer eval case builds the pull request its prompt describes', () => {
+test('every ci-reviewer eval case builds the pull request its prompt describes', async () => {
   const evals = path.join(__dirname, '../../evals');
   const cases = fs.readdirSync(evals).filter((name) => name.startsWith('ci-reviewer-'));
   assert.ok(cases.length > 0);
   for (const name of cases) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eval-pr-'));
     try {
-      build(path.join(evals, name), dir);
+      await build(path.join(evals, name), dir);
       const read = (file) => fs.readFileSync(path.join(dir, 'review', file), 'utf8');
       assert.match(read('diff.patch'), /^diff --git/, name);
       assert.ok(fs.existsSync(path.join(dir, 'reviewer.md')) && fs.existsSync(path.join(dir, 'pr/.git')), name);
       const second = JSON.parse(read('run.json')).kind === 're-review';
-      assert.strictEqual(second, name === 'ci-reviewer-second-round', name);
+      assert.strictEqual(second, ['ci-reviewer-private-findings', 'ci-reviewer-second-round'].includes(name), name);
       if (second) assert.match(read('previous-rounds.md'), /F1[\s\S]*F2[\s\S]*Findings as stored/);
+      const kept = fs.existsSync(path.join(dir, 'review/private-findings.md'));
+      assert.strictEqual(kept, name === 'ci-reviewer-private-findings', name);
+      if (kept) {
+        assert.match(read('private-findings.md'), /### F1 \[HIGH\][\s\S]*### F2 \[HIGH\]/);
+        assert.doesNotMatch(read('previous-rounds.md'), /lib\//, 'the public round says nothing about them');
+      }
       // The answer is not in what the reviewer reads.
       assert.ok(!fs.existsSync(path.join(dir, 'review/report.json')), name);
     } finally {

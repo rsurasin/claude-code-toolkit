@@ -73,8 +73,12 @@ function fence(text) {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-/** The record as Markdown, for the review comment and the job summary. */
-function render(summary, sha) {
+/**
+ * The record as Markdown, for the review comment and the job summary. With
+ * `countsOnly` it leaves out what each call read, which can point at a
+ * finding whose details are withheld.
+ */
+function render(summary, sha, { countsOnly = false } = {}) {
   const head = `**Session record (${sha})**, written by the workflow from the session transcript, not by the reviewer`;
   if (!summary) return `${head}: no transcript, so what the review ran is unknown.\n`;
   const { calls, refused, failed, complete } = summary;
@@ -84,6 +88,7 @@ function render(summary, sha) {
   const warn = complete ? '' : ' The transcript has no final result, so this list may be incomplete.';
   const line = `${head}: ${n} tool call${n === 1 ? '' : 's'}, ${refused} refused, ${failed} failed.${warn}`;
   if (n === 0) return `${line}\n`;
+  if (countsOnly) return `${line} What they read is withheld with a security finding.\n`;
   const shown = calls.slice(0, MAX_CALLS).map((c) => `${c.status.padEnd(9)} ${c.tool}  ${c.target}`);
   if (n > MAX_CALLS) shown.push(`… ${n - MAX_CALLS} more`);
   const body = shown.join('\n');

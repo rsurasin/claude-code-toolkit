@@ -12,20 +12,23 @@
  *   body, issue   the PR's text
  *   commits       [{ message, files, delete }], `files` being a folder of the
  *                 case copied over the tree. The first commit is the base.
- *   round1        optional { commits, report }: the round posted when the PR
- *                 had that many commits, whose report the scripts render
+ *   round1        optional { commits, report, private }: the round posted when
+ *                 the PR had that many commits, whose report the scripts
+ *                 render. With `private`, the security details it withholds
+ *                 went to a private report, and the reviewer gets them back
  */
 
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { diffShape, writeReviewerFiles } = require('../scripts/ci-review');
+const { diffShape, earlierDetails, writeReviewerFiles } = require('../scripts/ci-review');
 const { runRound } = require('../scripts/review-round');
 const pub = require('../scripts/publish');
+const { send } = require('../scripts/private-report');
 
 const REPO = path.join(__dirname, '..', '..');
 
-function build(caseDir, into) {
+async function build(caseDir, into) {
   const spec = JSON.parse(fs.readFileSync(path.join(caseDir, 'pr.json'), 'utf8'));
   const pr = path.join(into, 'pr');
   const dir = path.join(into, 'review');
@@ -57,21 +60,38 @@ function build(caseDir, into) {
   process.chdir(pr);
   try {
     const comments = [];
+    // The one private report, and its one comment.
+    let reported;
+    const who = { pr: 5, botLogin: 'claude-reborn' };
+    const github = {
+      openReports: async () => [],
+      createReport: async () => ({ ghsa_id: 'GHSA-test-test-test' }),
+      commentOnReport: async (id, body) => {
+        reported = { author: { __typename: 'Bot', login: 'claude-reborn[bot]' }, body, lastEditedAt: null };
+        return { id: 1 };
+      },
+      reportComment: async () => reported,
+    };
     if (spec.round1) {
       const sha = shas[spec.round1.commits - 1];
-      const { errors = [], comment } = runRound({ ...inputAt(sha, []), report: { ...spec.round1.report, range: `${shas[0]}...${sha}` }, new_threads: {} });
-      if (errors.length) throw new Error(`round1's report: ${errors.join('; ')}`);
-      comments.push({ id: 'IC_1', author: { __typename: 'Bot', login: 'claude-reborn' }, body: comment, createdAt: '2026-12-24T10:00:00Z', lastEditedAt: null });
+      const round = { ...inputAt(sha, []), report: { ...spec.round1.report, range: `${shas[0]}...${sha}` }, new_threads: {}, private_report: spec.round1.private ? { pending: true } : null };
+      const plan = runRound(round);
+      if (plan.errors.length) throw new Error(`round1's report: ${plan.errors.join('; ')}`);
+      if (plan.private_report) round.private_report = await send(github, plan.private_report, { ...who, headSha: sha, record: '' });
+      comments.push({ id: 'IC_1', author: { __typename: 'Bot', login: 'claude-reborn' }, body: runRound(round).comment, createdAt: '2026-12-24T10:00:00Z', lastEditedAt: null });
     }
     const headSha = shas[shas.length - 1];
     const { rounds, errors } = pub.readRounds(comments, { botLogin: 'claude-reborn' });
     if (errors.length) throw new Error(errors.join('; '));
-    writeReviewerFiles(dir, { headSha }, { rounds, input: inputAt(headSha, comments) });
+    writeReviewerFiles(dir, { headSha }, { rounds, input: inputAt(headSha, comments), details: await earlierDetails(rounds, who, github) });
   } finally {
     process.chdir(cwd);
   }
 }
 
-if (require.main === module) build(path.resolve(process.argv[2]), path.resolve(process.argv[3] || '.'));
+if (require.main === module) build(path.resolve(process.argv[2]), path.resolve(process.argv[3] || '.')).catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
 
 module.exports = { build };

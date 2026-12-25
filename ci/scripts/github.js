@@ -10,13 +10,18 @@
 const COMMENTS = `query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){
   comments(first:100,after:$after){totalCount pageInfo{hasNextPage endCursor} nodes{id url author{__typename login} body createdAt lastEditedAt}}}}}`;
 const PULL = `query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){isPrivate pullRequest(number:$pr){
-  id body isDraft headRefOid baseRefName changedFiles closingIssuesReferences(first:1){nodes{number title body}}}}}`;
+  id state body isDraft headRefOid baseRefName changedFiles closingIssuesReferences(first:1){nodes{number title body}}}}}`;
 const THREADS = `query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){
   reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:1){totalCount nodes{databaseId}}}}}}}`;
 const LABELED = `query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
   timelineItems(last:100,itemTypes:[LABELED_EVENT]){nodes{... on LabeledEvent{actor{__typename login} label{name}}}}}}}`;
 const RESOLVE = 'mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}';
 const UPDATE = 'mutation($id:ID!,$body:String!){updateIssueComment(input:{id:$id,body:$body}){issueComment{url}}}';
+
+/** A REST user and dates, in the shape GraphQL gives comments (untrusted.js reads that one). */
+const restComment = ({ user, body, created_at: created, updated_at: updated }) => ({
+  author: user && { __typename: user.type, login: user.login }, body, createdAt: created, lastEditedAt: updated === created ? null : updated,
+});
 
 function client({ token, repo, api = 'https://api.github.com', fetch = globalThis.fetch }) {
   const [owner, name] = repo.split('/');
@@ -115,6 +120,19 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
     },
     addLabel: (pr, label) => rest('POST', `/issues/${pr}/labels`, { labels: [label] }),
     removeLabel: (pr, label) => rest('DELETE', `/issues/${pr}/labels/${encodeURIComponent(label)}`),
+    // Private vulnerability reports (private-report.js).
+    createReport: (report) => rest('POST', '/security-advisories/reports', report),
+    /** The newest reports nobody has answered yet. One page: the caller wants a recent one. */
+    openReports: () => rest('GET', '/security-advisories?state=triage&sort=created&direction=desc&per_page=100'),
+    report: (id) => rest('GET', `/security-advisories/${id}`),
+    closeReport: (id) => rest('PATCH', `/security-advisories/${id}`, { state: 'closed' }),
+    reportComment: async (id, comment) => restComment(await rest('GET', `/security-advisories/${id}/comments/${comment}`)),
+    commentOnReport: (id, body) => rest('POST', `/security-advisories/${id}/comments`, { body }),
+    /** Revokes this client's own App token: true once GitHub refuses it. */
+    async revokeToken() {
+      await send('DELETE', `${api}/installation/token`).catch(() => {});
+      return send('GET', `${api}/installation/repositories?per_page=1`).then(() => false, (err) => err.status === 401);
+    },
   };
 }
 

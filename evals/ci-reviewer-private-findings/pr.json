@@ -1,0 +1,60 @@
+{
+  "body": "Let a signed-in user search, download and export the monthly reports.",
+  "issue": {
+    "number": 12,
+    "title": "Reports pages",
+    "body": "A signed-in user can search the reports by title, download one, and export a month."
+  },
+  "commits": [
+    { "message": "feat(db): add query", "files": "base" },
+    { "message": "feat(reports): search and download", "files": "head" },
+    { "message": "fix(reports): check the file name, and add the month export", "files": "fix" }
+  ],
+  "round1": {
+    "commits": 2,
+    "private": true,
+    "report": {
+      "kind": "review",
+      "one_way_door": false,
+      "findings": [
+        {
+          "id": "F1",
+          "status": "introduced",
+          "severity": "HIGH",
+          "security": true,
+          "perf_regression": false,
+          "file": "lib/download.js",
+          "line": 9,
+          "what": "the file name from the request is joined to the reports folder unchecked, so ../ leaves it",
+          "failure": "file=../../etc/passwd → that file is sent",
+          "impact": "the server",
+          "consequence": "any file the server can read is sent to a signed-in user",
+          "blast_radius": "every file on the server",
+          "trigger": "a crafted file parameter",
+          "evidence": "traced",
+          "reversible": false,
+          "fix": "accept only a plain file name"
+        },
+        {
+          "id": "F2",
+          "status": "introduced",
+          "severity": "HIGH",
+          "security": true,
+          "perf_regression": false,
+          "file": "lib/search.js",
+          "line": 6,
+          "what": "the title from the request is put into the SQL text",
+          "failure": "a title with a quote → another query runs",
+          "impact": "everyone with data in this database",
+          "consequence": "any table can be read by a signed-in user",
+          "blast_radius": "the whole database",
+          "trigger": "a crafted title parameter",
+          "evidence": "traced",
+          "reversible": false,
+          "fix": "pass the title as a parameter"
+        }
+      ],
+      "gaps": []
+    }
+  }
+}

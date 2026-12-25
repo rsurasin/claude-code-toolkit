@@ -36,8 +36,9 @@ the ruleset on `main` is what blocks a direct or forced push there.
   `node:test` suites (`*.test.js`):
   - `skills/commit-push-pr/scripts/pr-loop.js` (the PR loop's steps: is the
     review required, does the body pass, wait for the round and say what
-    comes next, copy `/accept` comments into `context.md`; it reads GitHub
-    through `gh` and trusts only what `ci/scripts/` trusts)
+    comes next, copy `/accept` comments into `context.md`, close a merged PR's
+    private report; it goes through `gh`, trusts only what `ci/scripts/`
+    trusts, and writes to GitHub only for `close-report --yes`)
   - `skills/dev-tasks/scripts/dev-tasks.js`
   Skills invoke scripts relative to `<skill-dir>/scripts/<name>.js` so they
   work across plugin caches and harnesses (Claude Code, Antigravity, pi).
@@ -47,10 +48,13 @@ the ruleset on `main` is what blocks a direct or forced push there.
   what the reviewer reads as files, the model follows `reviewer.md` with no
   shell and writes a JSON report, `check` sends a bad report
   back once, and `publish` grades and posts it. `close-threads` closes the
-  threads of resolved findings. The App's two tokens exist only after the
-  model is done: the one that posts can't write the repo's contents, and the
-  one that can, which GitHub requires, only closes threads. `pr-body/` is the
-  PR body check. Zero-dependency `scripts/*.js` with `node:test` suites:
+  threads of resolved findings. The App's tokens that write exist only after
+  the model is done: the one that posts can't write the repo's contents, and
+  the one that can, which GitHub requires, only closes threads. With
+  `private_security_reports` (on here, off by default) two more cover security
+  advisories alone. The one that reads them is the only App token before the
+  model, which doesn't start until it is revoked. `pr-body/` is the PR body
+  check. Zero-dependency `scripts/*.js` with `node:test` suites:
   - `review-round.js` grades a round: all of GitHub's data in, everything to
     post out. It uses `risk.js` (the rubric, one-way doors, and the code
     owners' `/accept`, `/two-way` and `/verified` comments), `publish.js`
@@ -60,6 +64,8 @@ the ruleset on `main` is what blocks a direct or forced push there.
   - `review-report.js` (the report's format, and its findings against the
     diff), `docs-only.js` (is a diff only docs?) and `secrets.js` (the scan of
     everything about to be public)
+  - `private-report.js` (the details a PR withholds, to and from one private
+    vulnerability report per PR)
   - `github.js` (the API client), `transcript.js` (the session record: every
     tool call the review made), `pr-body.js`, and `pr-data.js` (records what
     the verify skill ran in the PR body)
@@ -142,10 +148,18 @@ When renaming or changing a component, grep its name across `skills/`,
   Attended asks; unattended leaves a `[BLOCKED]` draft PR. A hard stop never
   proceeds on its own. Existing problems never block a PR, since that would
   block every ship until they were patched.
-- **Withheld security findings are found again locally.** On a public repo CI
-  says only that there is one, so the loop runs `/security-review` in a
-  subagent to find it, and stops for the user if it can't. The details go in
-  the gitignored `context.md` and nowhere else.
+- **Withheld security findings go to a private report, else are found again
+  locally.** On a public repo CI says on the PR only that there is one. Where
+  `private_security_reports` is on, the details go to a private vulnerability
+  report: the loop reads them through the user's `gh` login, and the next round's
+  reviewer gets them back, so an ID always means one problem. Without them
+  (off, not sent, not readable) the loop runs `/security-review` in a
+  subagent to find it, and stops for the user if it can't. A failed send never
+  changes the review's result. Existing findings join a report but never open
+  one, since every PR reports them again and GitHub allows few reports a day.
+  A person closes the report: `commit-push-pr` offers to after the merge, and
+  does it only on a yes. Beyond the report, the details go in the gitignored
+  `context.md` and nowhere else.
 - **Unattended is defined; doubt means attended.** Only a headless run, or one
   told up front not to stop and ask, is unattended; it never proceeds for the
   user, lowers a severity, or makes a one-way-door change.

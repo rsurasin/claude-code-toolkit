@@ -13,10 +13,12 @@
  *   close-threads   close the review threads of resolved findings
  *
  * The job's own read-only token reads. The review App's tokens only write,
- * and exist only after the model is done: one posts, and one that can also
- * write the repo's contents, which GitHub asks for, only closes threads. A public
- * repo's job log is public, so nothing here prints a finding or an error
- * that quotes one.
+ * and exist only after the model is done: one posts, one sends what the PR
+ * withholds to a private report (private-report.js), and one that can also
+ * write the repo's contents, which GitHub asks for, only closes threads. The
+ * one exception reads that report in `prepare`, which revokes it, and the
+ * model doesn't start unless GitHub confirms that. A public repo's job log is
+ * public, so nothing here prints a finding or an error that quotes one.
  */
 
 const { execFileSync } = require('node:child_process');
@@ -31,6 +33,7 @@ const { runRound } = require('./review-round');
 const { normalizeLogin } = require('./untrusted');
 const { findOverview, renderOverview } = require('./overview');
 const { summarize, render } = require('./transcript');
+const { readDetails, send, withheldIn } = require('./private-report');
 const { parseRawDiff, findMdAsCodeConfigs, isDocsOnlyDiff } = require('./docs-only');
 const { checkReport, validateReport } = require('./review-report');
 const { scanForSecrets } = require('./secrets');
@@ -117,6 +120,7 @@ async function gather(ctx, gh) {
       head_sha: ctx.headSha,
       pr_head_sha: pull.headRefOid,
       failure: null,
+      private_report: null,
       base_ref: pull.baseRefName,
       bot_login: ctx.botLogin,
       public_repo: pull.isPrivate !== true,
@@ -150,8 +154,11 @@ function scopeFile({ pr_body: raw, issue }) {
   ].join('\n');
 }
 
-/** The files the reviewer reads: `dir` is its only view of git and GitHub. */
-function writeReviewerFiles(dir, ctx, { rounds, input }) {
+/**
+ * The files the reviewer reads: `dir` is its only view of git and GitHub.
+ * `details` are the earlier withheld findings that could be read back, by ID.
+ */
+function writeReviewerFiles(dir, ctx, { rounds, input, details }) {
   const base = `origin/${input.base_ref}`;
   const write = (name, text) => fs.writeFileSync(path.join(dir, name), text);
   const mergeBase = git('merge-base', base, ctx.headSha).trim();
@@ -168,6 +175,7 @@ function writeReviewerFiles(dir, ctx, { rounds, input }) {
     '',
     `Findings as stored: ${JSON.stringify(r.findings)}`,
   ].join('\n')).join('\n\n---\n\n'));
+  if (Object.keys(details).length) write('private-findings.md', `${['# Earlier security findings whose details the PR withholds', ...Object.values(details)].join('\n\n')}\n`);
   // The merge base's tree: what the code was before this PR. REVIEW.md comes
   // from the base branch as it is now, like the rules the scripts read.
   const tree = path.join(dir, 'base');
@@ -199,7 +207,35 @@ function output(env, values) {
   fs.appendFileSync(env.GITHUB_OUTPUT, Object.entries(values).map(([k, v]) => `${k}=${v}\n`).join(''));
 }
 
-async function prepare(env, dir, gh) {
+/** The details the last round withheld, by finding ID; none when they can't be read. */
+async function earlierDetails(rounds, ctx, github) {
+  const last = rounds[rounds.length - 1];
+  if (!last || !last.private_report || !withheldIn(last).length) return {};
+  if (!github) {
+    console.log('::warning::the private report was not read: the review App has no access to security advisories');
+    return {};
+  }
+  const { details, problems } = await readDetails(last, { ...ctx, github });
+  for (const [id, problem] of Object.entries(problems)) console.log(`::warning::${id}'s details were not read: ${problem}`);
+  return details;
+}
+
+async function prepare(env, dir, gh, app, advisories) {
+  let saved;
+  try {
+    saved = await prepareFiles(env, dir, gh, advisories);
+  } finally {
+    // Before `mode` is set, which is what starts the model.
+    if (advisories && !(await advisories.revokeToken())) throw new Stop("the token that reads the private report could not be confirmed revoked, so the review didn't start. Re-run the job.");
+  }
+  fs.writeFileSync(path.join(dir, 'saved.json'), JSON.stringify(saved));
+  output(env, { mode: saved.mode });
+  console.log(`mode: ${saved.mode}`);
+  return 0;
+}
+
+/** Decides what this run does, and writes the reviewer's files when it needs one. */
+async function prepareFiles(env, dir, gh, advisories) {
   const ctx = contextOf(env);
   // Never run with secrets on a fork's PR, and fail rather than skip: GitHub
   // counts a skipped required check as passed.
@@ -208,14 +244,8 @@ async function prepare(env, dir, gh) {
   if (env.HAS_APP !== 'true') throw new Stop("the review App's ID or private key secret is missing, so nothing can be posted.");
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  const save = (saved) => {
-    fs.writeFileSync(path.join(dir, 'saved.json'), JSON.stringify(saved));
-    output(env, { mode: saved.mode });
-    console.log(`mode: ${saved.mode}`);
-  };
   if (env.HAS_CLAUDE_TOKEN !== 'true') {
-    save({ mode: 'failed', failure: { status: 'guard-failed', reason: 'the CLAUDE_CODE_OAUTH_TOKEN secret is missing: run `claude setup-token` and add it' } });
-    return 0;
+    return { mode: 'failed', failure: { status: 'guard-failed', reason: 'the CLAUDE_CODE_OAUTH_TOKEN secret is missing: run `claude setup-token` and add it' } };
   }
   const { rounds, input } = await gather(ctx, gh);
   if (pub.isStale(ctx.headSha, input.pr_head_sha)) throw new Stop('the PR has a newer commit; its own run reviews it.');
@@ -229,10 +259,9 @@ async function prepare(env, dir, gh) {
   const commands = risk.commandTimes(risk.parseOverrides(input.comments, risk.parseCodeowners(input.codeowners)));
   // Rounds that can't be trusted fail the run whatever the model says.
   const review = !errors.length && pub.needsReview(rounds, { headSha: ctx.headSha, baseRef: input.base_ref, rerun: ctx.rerun, commands });
-  if (review) writeReviewerFiles(dir, ctx, { rounds, input });
+  if (review) writeReviewerFiles(dir, ctx, { rounds, input, details: await earlierDetails(rounds, ctx, advisories) });
   // The scope is what the reviewer is about to read, not a later edit.
-  save({ mode: review ? 'review' : 'regrade', pr_body: input.pr_body, issue: input.issue });
-  return 0;
+  return { mode: review ? 'review' : 'regrade', pr_body: input.pr_body, issue: input.issue };
 }
 
 const reportPath = (dir) => path.join(dir, 'report.json');
@@ -284,11 +313,11 @@ async function check(env, dir, gh) {
   return 0;
 }
 
-/** The session record of each attempt; '' when no model ran. */
-function sessionRecord(dir, sha) {
+/** The session record of each attempt. */
+function sessionRecord(dir, sha, options) {
   const records = sessionFiles(dir).map((f) => {
     try {
-      return render(summarize(readJson(f)), sha);
+      return render(summarize(readJson(f)), sha, options);
     } catch {
       return render(null, sha);
     }
@@ -315,6 +344,13 @@ async function postInline(app, pr, sha, inline, opened) {
   return Object.fromEntries([...opened].filter(([, n]) => threads.has(n)).map(([id, n]) => [id, threads.get(n)]));
 }
 
+/** Sends what the PR withholds. A failure never changes the review's result: the log and the PR say so. */
+async function sendPrivately(github, plan, who) {
+  const out = github ? await send(github, plan, who) : { id: plan.id, failed: 'the review App has no access to security advisories' };
+  if (out.failed) console.log(`::warning::the withheld details were not sent to a private report: ${out.failed}`);
+  return out;
+}
+
 /** Housekeeping: it never fails the round. */
 async function attempt(what, call) {
   try {
@@ -324,18 +360,17 @@ async function attempt(what, call) {
   }
 }
 
-async function publish(env, dir, gh, app) {
+async function publish(env, dir, gh, app, advisories) {
   const ctx = contextOf(env);
   const saved = readJson(path.join(dir, 'saved.json'));
   const sha7 = ctx.headSha.slice(0, 7);
   const { input } = await gather(ctx, gh);
-  Object.assign(input, { report: null, new_threads: {} });
+  const sendsPrivately = env.PRIVATE_SECURITY_REPORTS === 'true';
+  Object.assign(input, { report: null, new_threads: {}, private_report: sendsPrivately ? { pending: true } : null });
   if (saved.failure) input.failure = saved.failure;
   else Object.assign(input, { pr_body: saved.pr_body, issue: saved.issue });
-  let record = '';
   if (saved.mode === 'review') {
     keepSession(env, dir);
-    record = sessionRecord(dir, sha7);
     const errors = fs.existsSync(path.join(dir, 'errors.txt')) ? fs.readFileSync(path.join(dir, 'errors.txt'), 'utf8').split('\n').filter(Boolean).length : null;
     if (!fs.existsSync(reportPath(dir))) input.failure = { status: 'review-failed', reason: `the review session left no report. ${TOKEN_HELP}` };
     else if (errors !== 0) input.failure = { status: 'review-failed', reason: errors ? `the reviewer's report failed ${errors} check${errors === 1 ? '' : 's'}, and a retry didn't fix it` : 'the report was never checked' };
@@ -344,6 +379,8 @@ async function publish(env, dir, gh, app) {
 
   const plan = runRound(input, { repoRoot: process.cwd() });
   if (plan.stale) throw new Stop('the PR has a newer commit; nothing is posted for this one.');
+  const countsOnly = sendsPrivately && plan.withheld;
+  const record = saved.mode === 'review' ? sessionRecord(dir, sha7, { countsOnly }) : '';
   if (plan.round === null) {
     await app.comment(ctx.pr, record ? `${plan.comment}\n\n${record}` : plan.comment);
     return done(plan);
@@ -355,6 +392,8 @@ async function publish(env, dir, gh, app) {
   let url;
   try {
     const threads = await postInline(app, ctx.pr, ctx.headSha, plan.inline, opened);
+    // Last before the round comment, the only place that records it.
+    if (plan.private_report) input.private_report = await sendPrivately(advisories, plan.private_report, { ...ctx, record: sessionRecord(dir, sha7) });
     result = runRound({ ...input, new_threads: threads }, { repoRoot: process.cwd() });
     ({ html_url: url } = await app.comment(ctx.pr, result.comment));
   } catch (err) {
@@ -410,7 +449,7 @@ async function main([command], env = process.env) {
   }
   try {
     const make = (token) => client({ token, repo: env.GITHUB_REPOSITORY, api: env.GITHUB_API_URL });
-    return await COMMANDS[command](env, env.REVIEW_DIR, make(env.GITHUB_TOKEN), env.APP_TOKEN && make(env.APP_TOKEN));
+    return await COMMANDS[command](env, env.REVIEW_DIR, make(env.GITHUB_TOKEN), env.APP_TOKEN && make(env.APP_TOKEN), env.ADVISORIES_TOKEN && make(env.ADVISORIES_TOKEN));
   } catch (err) {
     console.log(`::error::${err instanceof Stop ? '' : 'the review could not run: '}${String(err.message).split('\n')[0]}`);
     return 1;
@@ -419,4 +458,4 @@ async function main([command], env = process.env) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { COMMANDS, RESTORED, diffShape, main, writeReviewerFiles };
+module.exports = { COMMANDS, RESTORED, diffShape, earlierDetails, main, writeReviewerFiles };

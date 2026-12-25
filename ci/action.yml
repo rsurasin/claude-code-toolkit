@@ -24,6 +24,12 @@ inputs:
   bot_login:
     description: The review App's login
     default: claude-reborn
+  private_security_reports:
+    description: >-
+      'true' sends the security details the PR withholds to a private
+      vulnerability report. Needs private vulnerability reporting turned on
+      and the review App's "Repository security advisories" permission
+    default: 'false'
   model:
     # The full ID: the CLI's `opus` alias can lag behind a new model.
     description: The model that reviews
@@ -32,6 +38,24 @@ inputs:
 runs:
   using: composite
   steps:
+    # The only App token that exists before the model runs. It can read the
+    # repo's private reports and nothing else, and `prepare` revokes it: no
+    # `mode` is set, so no model starts, until GitHub refuses it. The step
+    # fails when the App lacks the permission; the review then runs without
+    # the earlier details.
+    - name: Get a token to read the private report
+      id: advisories-read
+      if: inputs.private_security_reports == 'true'
+      continue-on-error: true
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        app-id: ${{ inputs.app_id }}
+        private-key: ${{ inputs.app_private_key }}
+        permission-metadata: read
+        # Not in the action's list of inputs, so the runner warns about it,
+        # but the action passes every permission-* on.
+        permission-repository-advisories: read
+
     - name: Prepare the review
       id: prepare
       shell: bash
@@ -42,6 +66,7 @@ runs:
         CHECK_RESULT: ${{ inputs.check_result }}
         HAS_APP: ${{ inputs.app_id != '' && inputs.app_private_key != '' }}
         HAS_CLAUDE_TOKEN: ${{ inputs.claude_code_oauth_token != '' }}
+        ADVISORIES_TOKEN: ${{ steps.advisories-read.outputs.token }}
       run: node "$GITHUB_ACTION_PATH/scripts/ci-review.js" prepare
 
     # The reviewer reads text the PR's author wrote, so it gets no shell, no
@@ -113,7 +138,7 @@ runs:
       run: node "$GITHUB_ACTION_PATH/scripts/ci-review.js" check
 
     # Only now, after the model is done, does a token that can write exist.
-    # The App makes one for this run, and it is revoked when the job ends.
+    # The App makes them for this run, and they are revoked when the job ends.
     - name: Get the review App's token
       id: app
       if: always() && steps.prepare.outputs.mode != ''
@@ -125,6 +150,18 @@ runs:
         permission-pull-requests: write
         permission-contents: read
 
+    # Without it the round says that the details were not sent.
+    - name: Get a token to write the private report
+      id: advisories-write
+      if: always() && inputs.private_security_reports == 'true' && steps.prepare.outputs.mode == 'review'
+      continue-on-error: true
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        app-id: ${{ inputs.app_id }}
+        private-key: ${{ inputs.app_private_key }}
+        permission-metadata: read
+        permission-repository-advisories: write
+
     - name: Grade and post the round
       id: publish
       if: always() && steps.app.outcome == 'success'
@@ -132,6 +169,8 @@ runs:
       env:
         GITHUB_TOKEN: ${{ github.token }}
         APP_TOKEN: ${{ steps.app.outputs.token }}
+        ADVISORIES_TOKEN: ${{ steps.advisories-write.outputs.token }}
+        PRIVATE_SECURITY_REPORTS: ${{ inputs.private_security_reports }}
         REVIEW_DIR: ${{ runner.temp }}/review
         BOT_LOGIN: ${{ inputs.bot_login }}
         CHECK_RESULT: ${{ inputs.check_result }}

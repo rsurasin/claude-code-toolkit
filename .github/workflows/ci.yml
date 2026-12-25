@@ -97,3 +97,4 @@ jobs:
           app_id: ${{ secrets.CLAUDE_REBORN_APP_ID }}
           app_private_key: ${{ secrets.CLAUDE_REBORN_APP_PRIVATE_KEY }}
           check_result: ${{ needs.check.result }}
+          private_security_reports: 'true'

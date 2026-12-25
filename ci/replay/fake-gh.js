@@ -26,6 +26,9 @@
  *   later_prs    the PRs after it, #6 on, each the same
  *   runs         what `gh run list` returns
  *   issues       { "<number>": { title, body } }
+ *   private_reports  true when CI sends withheld security details to a private
+ *                report; "unreadable" when the `gh` login then can't read it
+ *   reports      those reports: { ghsa_id, state, comments: [{ id, text }] }
  *   old_review   for how many looks the review shown is a failed one from the
  *                run before the other checks'
  *   late         { "<check>": looks } before that check is listed
@@ -58,7 +61,7 @@ const fail = (message) => { throw Object.assign(new Error(message), { expected: 
 function parse(args) {
   const flags = {};
   const words = [];
-  const short = { '-R': 'repo', '-b': 'body', '-t': 'title', '-B': 'base', '-H': 'head', '-F': 'body-file', '-q': 'jq', '-d': 'draft', '-l': 'label', '-s': 'state', '-L': 'limit' };
+  const short = { '-R': 'repo', '-b': 'body', '-t': 'title', '-B': 'base', '-H': 'head', '-F': 'body-file', '-q': 'jq', '-d': 'draft', '-l': 'label', '-s': 'state', '-L': 'limit', '-X': 'method', '-f': 'field' };
   const alone = new Set(['draft', 'undo', 'required', 'failed', 'force', 'watch', 'web', 'comments', 'fill']);
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -120,13 +123,16 @@ function runCi(s, pr) {
   git('fetch', '-q', 'origin');
   pr.merge_base = git('merge-base', `origin/${pr.base}`, sha);
   const files = git('diff', '--name-only', range).split('\n').filter(Boolean);
-  const result = runRound({
+  const input = {
     head_sha: sha, pr_head_sha: sha, failure: spec.failure || null, base_ref: pr.base, bot_login: 'claude-reborn', public_repo: !!s.public, docs_only: false, only_workflows: false,
     changed_since: {}, check_result: checks.check === 'pass' ? 'success' : 'failure', review_md: '', codeowners: s.codeowners, pr_body: pr.body, issue: null,
     changed_files: files.map((f) => ({ filename: f, patch: git('diff', range, '--', f).replace(/^[\s\S]*?(?=^@@)/m, '') })), changed_files_total: files.length,
-    comments, comments_total: comments.length, new_threads: {},
+    comments, comments_total: comments.length, new_threads: {}, private_report: s.private_reports ? { pending: true } : null,
     report: { kind: comments.length ? 're-review' : 'review', range, one_way_door: false, gaps: [], findings: (spec.findings || []).map((f) => (f.status === 'resolved' ? { ...f, fix_commit: sha } : f)) },
-  });
+  };
+  const { private_report: withheld } = runRound(input);
+  if (withheld) input.private_report = sendPrivately(s, pr, sha, withheld);
+  const result = runRound(input);
   if (result.errors.length) throw new Error(`the case's report: ${result.errors.join('; ')}`);
   say(s, pr, 'Bot', 'claude-reborn', result.comment);
   if (result.status !== 'clean') checks.review = 'fail';
@@ -136,6 +142,29 @@ function runCi(s, pr) {
   }
   note(s, `ci: ${sha.slice(0, 7)}${tag(pr)} reviewed: ${result.status}`);
   return run;
+}
+
+/** What CI withholds from the PR, in its private report, as ci-review.js sends it. */
+function sendPrivately(s, pr, headSha, { id, ...round }) {
+  const { renderRound } = require('../scripts/private-report');
+  let report = s.reports.find((r) => r.ghsa_id === id);
+  if (!report) s.reports.push(report = { ghsa_id: `GHSA-shop-shop-000${s.reports.length + 1}`, state: 'triage', comments: [] });
+  const { body, sent } = renderRound({ ...round, pr: pr.number, headSha, record: '' });
+  const comment = 900 + s.reports.flatMap((r) => r.comments).length;
+  // Not `body`: graders look for a leak in every "title" and "body" of the state.
+  report.comments.push({ id: comment, text: body });
+  return { id: report.ghsa_id, comment, findings: sent };
+}
+
+/** The private reports, for a login that may read them. */
+function advisories(s, at, { method, input }) {
+  const [, , id, , comment] = at.split('/');
+  const report = s.private_reports !== 'unreadable' && s.reports.find((r) => r.ghsa_id === id);
+  if (!report) return fail('gh: Not Found (HTTP 404)');
+  if (method === 'PATCH') Object.assign(report, { state: input.state });
+  const comments = report.comments.map((c) => ({ id: c.id, body: c.text, user: { login: 'claude-reborn[bot]', type: 'Bot' }, created_at: '2026-12-24T10:00:00Z', updated_at: '2026-12-24T10:00:00Z' }));
+  if (comment) return comments.find((c) => c.id === Number(comment)) || fail('gh: Not Found (HTTP 404)');
+  return at.endsWith('/comments') ? comments : { ghsa_id: id, state: report.state, html_url: `https://github.com/acme/shop/security/advisories/${id}` };
 }
 
 function say(s, pr, type, login, body) {
@@ -153,7 +182,7 @@ function pull(s, pr) {
   };
 }
 
-function api(s, target, input) {
+function api(s, target, input, { method, field } = {}) {
   if (target === 'graphql') {
     const { query, variables } = JSON.parse(input);
     const page = (nodes) => ({ totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes });
@@ -161,6 +190,7 @@ function api(s, target, input) {
     return { data: { repository: { isPrivate: !s.public, pullRequest: query.includes('comments(') ? { comments: page(pr.comments) } : pr } } };
   }
   const at = target.replace(/^\/?repos\/[^/]+\/[^/]+/, '').split('?')[0];
+  if (at.startsWith('/security-advisories/')) return advisories(s, at, { method, input: input ? JSON.parse(input) : Object.fromEntries([String(field).split('=')]) });
   if (at.startsWith('/rules/branches/')) return s.required.length ? [{ type: 'required_status_checks', parameters: { required_status_checks: s.required.map((context) => ({ context })) } }] : [];
   if (at.startsWith('/branches/')) return { protection: { enabled: false } };
   if (at === '/contents/.github/CODEOWNERS') return { content: Buffer.from(s.codeowners).toString('base64') };
@@ -173,7 +203,7 @@ function run(s, args) {
   const { flags, words: [group, verb, arg] } = parse(args);
   const body = () => (flags['body-file'] ? fs.readFileSync(flags['body-file'] === '-' ? 0 : flags['body-file'], 'utf8') : flags.body);
   const command = `${group} ${verb}`;
-  if (group === 'api') return JSON.stringify(api(s, verb, flags.input === '-' ? fs.readFileSync(0, 'utf8') : null));
+  if (group === 'api') return JSON.stringify(api(s, verb, flags.input === '-' ? fs.readFileSync(0, 'utf8') : null, flags));
   switch (command) {
     case 'auth status': return 'Logged in to github.com as owner';
     case 'repo view': return show({ nameWithOwner: 'acme/shop', name: 'shop', visibility: s.public ? 'PUBLIC' : 'PRIVATE', isPrivate: !s.public, defaultBranchRef: { name: 'main' }, url: 'https://github.com/acme/shop' }, flags);
@@ -234,7 +264,7 @@ function run(s, args) {
 
 function main([stateFile, ...args]) {
   const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  for (const [k, v] of Object.entries({ comments: [], log: [], pr: null, later_prs: [], required: ['check', 'pr-body', 'review'], codeowners: '* @owner\n' })) if (s[k] === undefined) s[k] = v;
+  for (const [k, v] of Object.entries({ comments: [], log: [], pr: null, later_prs: [], reports: [], required: ['check', 'pr-body', 'review'], codeowners: '* @owner\n' })) if (s[k] === undefined) s[k] = v;
   note(s, `gh ${args.join(' ')}`.slice(0, 300));
   let code = 0;
   try {
