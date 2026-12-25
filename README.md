@@ -36,7 +36,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 | `/batch` | Large-scale refactors across many files — parallelizes into 5–30 units |
 | `/btw` | Provide additional input while Claude is working |
 | `/code-review` | Correctness review of the diff or branch with caller tracing and removed-behavior audit — run it yourself when you want a second opinion before CI's review |
-| `/security-review` | Diff-scoped security review with strict false-positive filtering — `commit-push-pr` runs it to find a security finding whose details CI withholds on a public repo |
+| `/security-review` | Diff-scoped security review with strict false-positive filtering — `commit-push-pr` runs it to find a security finding whose details CI withholds on a public repo, when no [private report](#both-setups) has them |
 | `/doctor prompt-audit` | Audit instruction files and prompts for bloated or hobbling rules (referenced by `sharpen` and `agent-sync`) |
 | `/run` | Launch and drive the project's app to confirm a change works — build repo-local verify skills on top of it |
 | `/init` | Generate a `CLAUDE.md` for a repo (in an `AGENTS.md` repo, merge into `AGENTS.md` so `CLAUDE.md` doesn't hide it) |
@@ -187,6 +187,23 @@ read the files.
 - **Set up the CI review.** `commit-push-pr` stops on a base branch that
   doesn't require it. Copy [`templates/ci.yml`](templates/ci.yml) and follow
   the steps at its top.
+- **Keep withheld security details, on a public repo (optional).** The review
+  withholds a security finding's details from the PR. With
+  `private_security_reports: 'true'` in the review step's `with:`, it sends
+  them to a private vulnerability report, one per PR, that only the repo's
+  admins and security managers can read. The agent fixes the finding from
+  there, and the next round knows what each ID meant. It needs:
+  - private vulnerability reporting turned on (Settings → Advanced Security),
+    which also puts a public "Report a vulnerability" button on the repo;
+  - "Repository security advisories: Read and write" on the review App,
+    approved on its installation too: until then GitHub refuses the App's
+    token;
+  - for an email per report, watching the repo's security alerts (Watch →
+    Custom).
+
+  A report that can't be sent never changes the review: the round says so, and
+  the agent looks for the finding with a local security review. After the merge
+  `commit-push-pr` offers to close the report.
 - **Write the check command in the instruction file.** `commit-push-pr` runs
   it before every push, and only falls back to the package scripts when the
   file names none. A nested `AGENTS.md` (a nested `CLAUDE.md` in a Claude
@@ -447,6 +464,7 @@ claude-code-toolkit/
 │       ├── overview.js              # The one comment that follows a PR across its rounds
 │       ├── pr-body.js               # The pr-body job
 │       ├── pr-data.js               # Records in the PR body what the verify skill ran
+│       ├── private-report.js        # Withheld security details as a private vulnerability report, there and back
 │       ├── publish.js               # Round comment + hidden state, scope log, threads, withheld security details
 │       ├── review-report.js         # The reviewer's report: its format, and its findings against the diff
 │       ├── review-round.js          # Grades a round: its input checked once, everything to post out

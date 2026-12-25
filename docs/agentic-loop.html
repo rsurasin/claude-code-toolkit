@@ -349,9 +349,11 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
     <div>
       <h3>Security details on a public repo</h3>
       <ul class="tight">
-        <li>CI says only that there is a finding, and how severe</li>
-        <li>The agent runs <code>/security-review</code> locally, in a subagent, to find it and fix it, and stops for you if it can't</li>
-        <li>Nothing in a commit, PR or issue says what it was; the details stay in the gitignored task notes</li>
+        <li>On the pull request, CI says only that there is a finding, and how severe</li>
+        <li>With <code>private_security_reports</code> on, the details go to a private vulnerability report. The agent fixes the finding from there, and the next review round reads it too</li>
+        <li>Without a report it can read, the agent runs <code>/security-review</code> locally, in a subagent, to find it and fix it, and stops for you if it can't</li>
+        <li>Nothing in a commit, PR or issue says what it was; beyond the report, the details stay in the gitignored task notes</li>
+        <li>After the merge, the agent offers to close the report, and does it only on your yes</li>
       </ul>
     </div>
   </div>
@@ -454,7 +456,7 @@ footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--li
       <dl>
         <dt>verify skills</dt><dd>Defined in each repo; the toolkit ships no generic test agent on purpose</dd>
         <dt>/code-review</dt><dd>A second opinion on request; <code>ultra</code> is never run automatically</dd>
-        <dt>/security-review</dt><dd>Finds locally what CI withholds on a public repo</dd>
+        <dt>/security-review</dt><dd>Finds locally what CI withholds on a public repo, when no private report has it</dd>
         <dt>/doctor prompt-audit</dt><dd>Audits prompts and rules for bloat or hobbling instructions</dd>
       </dl>
     </div>
