@@ -8,9 +8,12 @@ and the "Never" list are as in `SKILL.md`.
 numbers from PRs, commits and issues. Release steps come from task folders or
 the user.
 
-Where `gh pr` is refused (a cloud session, see `SKILL.md`), list and read PRs
-with `gh api 'repos/{owner}/{repo}/pulls?state=closed&base=<default>'` and
-`…/pulls/<N>` (`merged_at`, `head.sha`), and issues with `…/issues/<N>`.
+Where `gh pr` is refused (a cloud session, see `SKILL.md`), list the merged PRs
+into a branch with `gh api --paginate
+'repos/{owner}/{repo}/pulls?state=closed&base=<branch>&per_page=100' --jq '.[] |
+select(.merged_at) | {number, title, merged_at, head: .head.ref, sha: .head.sha}'`.
+The last release PR is the newest whose `head` is `<integration>`. Read one PR
+with `…/pulls/<N>` and an issue with `…/issues/<N>`.
 
 ## Open the release PR
 
