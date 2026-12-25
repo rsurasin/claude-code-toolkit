@@ -425,6 +425,7 @@ claude-code-toolkit/
 ├── .github/
 │   ├── pull_request_template.md     # The PR format every agent fills in
 │   ├── CODEOWNERS                   # The maintainer owns every path
+│   ├── dependabot.yml               # Weekly PRs that move the pinned actions to new versions
 │   └── workflows/
 │       └── ci.yml                   # CI: check (consistency + unit tests), pr-body and review jobs
 ├── agents/
