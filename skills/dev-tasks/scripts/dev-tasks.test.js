@@ -326,3 +326,118 @@ test('scanDevTasks & status CLI: falls back to main checkout .claude/dev/ from a
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+const SCRIPT = path.join(__dirname, 'dev-tasks.js');
+
+/** `main-repo/` with one commit and `linked-wt/`, a worktree of it. `ignored` puts the entry in that commit. */
+function withWorktree(run, { ignored = true } = {}) {
+  // git prints real paths, and macOS's temp folder is a symlink.
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dev-tasks-wt-')));
+  const main = path.join(tmp, 'main-repo');
+  const linked = path.join(tmp, 'linked-wt');
+  const git = (args, cwd = main) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+  try {
+    fs.mkdirSync(main);
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(main, '.gitignore'), ignored ? '.claude/dev/\n' : 'node_modules/\n');
+    git(['add', '.']);
+    git(['commit', '-m', 'chore: init']);
+    git(['worktree', 'add', '-b', 'feat/wt', linked]);
+    run({ tmp, main, linked, git });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+const cli = (cwd, ...args) => execFileSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8' });
+const newFolder = (cwd) =>
+  cli(cwd, 'folder-path', '--category', 'features', '--slug', 'coupons', '--issue', '12', '--date', '2026-12-20').trim();
+const NEW_FOLDER = '.claude/dev/features/2026-12-20-gh-12-coupons/';
+
+function writeTask(checkout, relPath, status) {
+  const dir = path.join(checkout, relPath);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plan.md'), '# Plan\n');
+  fs.writeFileSync(path.join(dir, 'context.md'), '## Session Log\n');
+  fs.writeFileSync(path.join(dir, 'tasks.md'), `${status}\n`);
+}
+
+test('folder-path: absolute in the main checkout from a linked worktree, relative in the main checkout', () => {
+  withWorktree(({ main, linked, git }) => {
+    assert.equal(newFolder(main), NEW_FOLDER);
+    assert.equal(newFolder(linked), `${main}/${NEW_FOLDER}`);
+    const sub = path.join(linked, 'src');
+    fs.mkdirSync(sub);
+    assert.equal(newFolder(sub), `${main}/${NEW_FOLDER}`);
+
+    // The bug: a folder made from the worktree went away with it.
+    writeTask(linked, path.relative(linked, newFolder(linked)), 'Status: in progress');
+    assert.match(cli(main, 'status'), new RegExp(`^- ${NEW_FOLDER.slice(0, -1)}: Status: in progress$`, 'm'));
+    fs.rmdirSync(sub);
+    git(['worktree', 'remove', linked]);
+    assert.ok(fs.existsSync(path.join(main, NEW_FOLDER, 'plan.md')));
+  });
+});
+
+test("folder-path: relative outside a git repo, and in a bare repo's worktree, which has no main checkout", () => {
+  withWorktree(({ tmp, main, git }) => {
+    assert.equal(newFolder(tmp), NEW_FOLDER);
+    // `proj/.git` is the layout where the folder above the git dir looks like a checkout.
+    for (const bare of ['repo.git', 'proj/.git']) {
+      const wt = path.join(tmp, `wt-of-${path.basename(bare)}`);
+      git(['clone', '--bare', main, path.join(tmp, bare)], tmp);
+      git(['worktree', 'add', wt, 'main'], path.join(tmp, bare));
+      assert.equal(newFolder(wt), NEW_FOLDER, bare);
+      assert.equal(scanDevTasks(wt).taskCheckout, wt, bare);
+    }
+  });
+});
+
+test('status and map-prs: from a linked worktree, say which checkout each folder is in', () => {
+  withWorktree(({ tmp, main, linked }) => {
+    const inMain = '.claude/dev/features/2026-12-05-gh-34-scripts';
+    const inLinked = '.claude/dev/fixes/2026-12-06-gh-99-wt-fix';
+    const orphan = '.claude/dev/chores/2026-12-07-orphan';
+    writeTask(main, inMain, 'Status: PR open (#38)');
+    writeTask(main, orphan, 'Status: merged to dev (1234abc), not released');
+    writeTask(linked, inLinked, 'Status: in progress');
+
+    const status = cli(linked, 'status');
+    assert.ok(status.includes(`\nMain checkout, where task folders live: ${main}\n`), status);
+    assert.ok(status.includes(`\n- ${main}/${inMain}: Status: PR open (#38)\n`), status);
+    assert.ok(status.includes(`\n- ${inLinked}: Status: in progress\n`), status);
+    assert.ok(cli(main, 'status').includes(`\n- ${inMain}: Status: PR open (#38)\n`));
+
+    const prs = path.join(tmp, 'prs.json');
+    fs.writeFileSync(prs, JSON.stringify([
+      { number: 38, title: 'Scripts', headRefName: 'feat/gh-34-scripts' },
+      { number: 100, title: 'Fix', headRefName: 'fix/gh-99-wt-fix' },
+    ]));
+    const mapped = JSON.parse(cli(linked, 'map-prs', '--prs-json', prs, '--json'));
+    assert.deepEqual(mapped.mapped.map((m) => m.folder), [`${main}/${inMain}`, inLinked]);
+    assert.deepEqual(mapped.unmappedUnreleasedFolders.map((f) => f.folder), [`${main}/${orphan}`]);
+
+    writeTask(linked, '.claude/dev/fixes/2026-12-08-gh-34-more', 'Status: in progress');
+    const ambiguous = JSON.parse(cli(linked, 'map-prs', '--prs-json', prs, '--json')).ambiguousPrs;
+    assert.deepEqual(ambiguous[0].folders, [`${main}/${inMain}`, '.claude/dev/fixes/2026-12-08-gh-34-more']);
+  });
+});
+
+test('status: the gitignore check covers the checkout the folder is written to', () => {
+  withWorktree(({ main, linked }) => {
+    // The entry is on the worktree's branch only, so a folder in the main checkout could be committed.
+    fs.writeFileSync(path.join(linked, '.gitignore'), '.claude/dev/\n');
+    assert.deepEqual(scanDevTasks(linked).notIgnoredIn, [main]);
+    assert.ok(cli(linked, 'status').startsWith(`.claude/dev/ gitignored: NO (add .claude/dev/ to ${main}/.gitignore)\n`));
+    assert.ok(cli(main, 'status').startsWith('.claude/dev/ gitignored: NO (add .claude/dev/ to .gitignore)\n'));
+
+    // The other way round, the worktree matters only while it still holds folders.
+    fs.writeFileSync(path.join(main, '.gitignore'), '.claude/dev/\n');
+    fs.writeFileSync(path.join(linked, '.gitignore'), '');
+    assert.equal(scanDevTasks(linked).gitignored, true);
+    writeTask(linked, '.claude/dev/fixes/2026-12-06-old', 'Status: in progress');
+    assert.deepEqual(scanDevTasks(linked).notIgnoredIn, [linked]);
+  }, { ignored: false });
+});
