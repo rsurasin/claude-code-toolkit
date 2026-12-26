@@ -16,7 +16,7 @@ const { detailLines, openWithheld, whereSpan } = require('./publish');
 const { scanForSecrets } = require('./secrets');
 const { cleanText, distrust, normalizeLogin } = require('./untrusted');
 
-const MARKER = 'claude-code-toolkit:private-report';
+const MARKER = 'agentic-loop-toolkit:private-report';
 // GitHub allows 65,535 in a report; its limit for a comment isn't documented.
 const LIMIT = 65000;
 const RECORD_CUT = '_The session record is cut: it did not fit._';

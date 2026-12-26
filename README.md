@@ -1,4 +1,4 @@
-# claude-code-toolkit
+# agentic-loop-toolkit
 
 Universal Claude Code plugin with agents and skills for development
 workflow automation. Works across any language, framework, or
@@ -16,7 +16,7 @@ project type — Go, Python, Rust, TypeScript, Java, Ruby, C#, PHP, and more.
 
 > Test running and app verification are intentionally **not** shipped as
 > generic agents — define a qa/verify skill in each repo's `.claude/`
-> directory instead. See [Migrating from v2](#migrating-from-v2).
+> directory instead. See [Example qa and verify skills](#example-qa-and-verify-skills).
 
 ### Skills (5) — auto-loaded by Claude when context matches
 
@@ -73,20 +73,20 @@ Monorepos with multiple sub-projects are supported via nested `AGENTS.md` (or `C
 In Claude Code:
 
 ```
-/plugin install claude-code-toolkit@rahul-claude-code-toolkit
+/plugin install agentic-loop-toolkit@rahul-agentic-loop-toolkit
 ```
 
 Choose **"Install for you (user scope)"** for global availability across all projects.
 
 > **First time?** Register the marketplace first:
 > ```
-> /plugin marketplace add https://github.com/rsurasin/claude-code-toolkit
+> /plugin marketplace add https://github.com/rsurasin/agentic-loop-toolkit
 > ```
 
 ### Option 2: Local (for development/testing)
 
 ```bash
-claude --plugin-dir /path/to/claude-code-toolkit
+claude --plugin-dir /path/to/agentic-loop-toolkit
 ```
 
 ### NixOS Notes
@@ -182,6 +182,17 @@ A repo with no `AGENTS.md` is a Claude project. Its instructions are in
 This works with every toolkit component, but other agent tools won't
 read the files.
 
+To move an existing Claude project to an `AGENTS.md` project:
+- `git mv CLAUDE.md AGENTS.md` (or `git mv .claude/CLAUDE.md AGENTS.md`);
+- `mkdir -p .agents && git mv .claude/rules .agents/rules` (if
+  `.agents/rules/` already exists, move the files into it and remove
+  the empty `.claude/rules` folder instead);
+- add a `trigger:` header to each rule (`always_on`, or `glob` with
+  `globs:`) for Antigravity;
+- link the old folder back:
+  `mkdir -p .claude && ln -s ../.agents/rules .claude/rules`,
+  then `git add .claude/rules`.
+
 ### Both setups
 
 - **Set up the CI review.** `commit-push-pr` stops on a base branch that
@@ -212,7 +223,7 @@ read the files.
 - **Add a verify skill** in `.claude/skills/` that proves a change works in
   the running app. Its result goes in the PR body, and without one a change
   of behavior reads HIGH (unverified). See
-  [Migrating from v2](#migrating-from-v2) for an example.
+  [Example qa and verify skills](#example-qa-and-verify-skills).
 - **Add a PR template** (`.github/pull_request_template.md`). The `pr-body`
   job checks that every section is filled in.
 - **Say where issues go,** if you use `create-gh-issues`: the related repos and
@@ -223,8 +234,27 @@ read the files.
   missing or unlinked `.claude/rules`, a rule without `trigger:`, a
   broken link, and facts that no longer match the code.
 
-To move an existing Claude project over, see
-[Upgrading to v4](#upgrading-to-v4).
+### Example qa and verify skills
+
+Name the test command in `AGENTS.md` (or `CLAUDE.md`): `/commit-push-pr` runs
+it before every push, and falls back to the package scripts. It doesn't look
+for a qa skill, but one is still useful when you ask for the tests yourself,
+such as `.claude/skills/qa/SKILL.md`:
+
+```markdown
+---
+name: qa
+description: Run this project's test suite and report failures.
+---
+
+Run `make test` (unit + integration). On failure, report the failing test
+names and the relevant output. Never edit tests to make them pass.
+```
+
+And `.claude/skills/verify/SKILL.md` with the project's real build/run/smoke
+steps. `/commit-push-pr` runs the verify skill and records its result in the
+PR body. Without one, runtime verification is recorded `NOT RUN`, which raises
+the risk level of a PR that changes behavior.
 
 ---
 
@@ -313,7 +343,7 @@ for configuration details.
 ```
 
 For "run the tests" or "verify the app works", define qa/verify skills in
-each repo's `.claude/` directory — see [Migrating from v2](#migrating-from-v2).
+each repo's `.claude/` directory — see [Example qa and verify skills](#example-qa-and-verify-skills).
 
 ### Skills activate automatically
 
@@ -448,7 +478,7 @@ for it.
 ## Directory Structure
 
 ```
-claude-code-toolkit/
+agentic-loop-toolkit/
 ├── .claude/
 │   ├── settings.json                # This repo's Stop hook and deny rules for agent sessions
 │   ├── hooks/
@@ -576,184 +606,24 @@ This plugin is built on three principles observed across staff-level engineers:
 
 ---
 
-## Upgrading to v5
+## Coming from claude-code-toolkit
 
-- **CI's review is the only gate.** `/commit-push-pr` no longer runs
-  `/code-review`, `/security-review` or `code-reviewer` before a PR opens. It
-  waits for the `review` check and fixes what it found. Set that up first, with
-  [`templates/ci.yml`](templates/ci.yml): the skill stops on a base branch that
-  doesn't require the `review` check.
-- **`code-reviewer` and `pr-description` are gone.** For a review before you
-  open a PR, run Claude Code's `/code-review` and `/security-review`. A PR's
-  text follows the repo's PR template.
-- **Commit mode is gone.** "Commit this" follows your repo's own commit rules;
-  the skill is only for PRs and releases.
-- **The test command comes from `AGENTS.md`** (or `CLAUDE.md`), else the package
-  scripts. A `qa` skill isn't looked for any more.
-- **The PR body follows your PR template**, and carries no risk level or
-  findings. CI's comment on the PR does.
+This repository, plugin, and marketplace were renamed from
+`claude-code-toolkit` (`rahul-claude-code-toolkit`) to
+`agentic-loop-toolkit` (`rahul-agentic-loop-toolkit`), with versioning
+restarting toward `1.0.0`.
 
-## Upgrading to v4
-
-What this section and the older ones say about ship mode describes those
-versions; v5 replaced it.
-
-- **Minimal harness (~84% prompt reduction, 8 agents → 2).** Removed
-  `security-auditor`, `perf-audit`, `debugger`, `cross-repo-audit`, `doc-sync`,
-  and `finding-triage`, along with `code-reviewer`'s nested 5-subagent fan-out,
-  the mandatory `/simplify` pre-pass, and `validate-triage.js`. Ship mode now
-  uses a 5-row Risk Assessment table (`Tests`, `Runtime verification`,
-  `Code review`, `Code review (built-in)`, `Security (built-in)`): the single
-  fresh-context `code-reviewer` audits bugs, security (including installed
-  scanners and planted instructions), perf, and docs/harness factual drift,
-  verifies `/code-review` & `/security-review` reports, and grades findings in
-  one pass. Ship reports now include a `Friction:` line for unattended
-  environment/tooling blockers, and `sharpen` + `agent-sync` support
-  bidirectional rule pruning (pointing to `/doctor prompt-audit`).
-- **`claude-sync` is now `agent-sync`.** It audits every agent
-  harness's instruction files (`AGENTS.md`, `GEMINI.md`, Cursor and
-  Copilot rules, as well as `CLAUDE.md` and `.claude/`) and reports
-  where they contradict each other. Rename any `claude-sync` reference
-  in your own prompts, hooks, or docs.
-- **`AGENTS.md` and `.agents/rules/` are the source of truth.** The
-  reviewers and other components that load project rules read
-  `AGENTS.md` and `.agents/rules/` as well as `CLAUDE.md`,
-  `.claude/CLAUDE.md` and `.claude/rules/`, and `sharpen` writes new
-  rules to `AGENTS.md` and `.agents/rules/`. A repo with no `AGENTS.md`
-  is treated as a Claude project and keeps using `CLAUDE.md` and
-  `.claude/rules/`. To move a repo over:
-  - `git mv CLAUDE.md AGENTS.md` (or `git mv .claude/CLAUDE.md AGENTS.md`);
-  - `mkdir -p .agents && git mv .claude/rules .agents/rules` (if
-    `.agents/rules/` already exists, move the files into it and remove
-    the empty `.claude/rules` folder instead);
-  - add a `trigger:` header to each rule (`always_on`, or `glob` with
-    `globs:`) for Antigravity;
-  - link the old folder back:
-    `mkdir -p .claude && ln -s ../.agents/rules .claude/rules`,
-    then `git add .claude/rules`.
-
-  Claude Code ignores `AGENTS.md` while a `CLAUDE.md`,
-  `.claude/CLAUDE.md` or `CLAUDE.local.md` exists, unless that file is
-  a link to `AGENTS.md` or imports it (`@AGENTS.md` from the root,
-  `@../AGENTS.md` from `.claude/CLAUDE.md`); `agent-sync`
-  reports any other one. [Setting Up a Project](#setting-up-a-project) has the
-  full setup.
-- **Review reports and PR bodies are data.** In ship and release mode
-  `code-reviewer` writes its findings as JSON (`code-review/v1`) instead
-  of a markdown report, to a file in the task folder that ship mode names
-  and never edits, and ship mode checks it with `review-report.js check`, which also derives the Verdict,
-  the Fix loop and every must-fix call. `pr-description` takes an input JSON
-  of prose and gate results, and `render-pr-body.js` renders the whole PR
-  body from it and the reports. `ship-context.js review-check` is gone, and
-  `check-pr-body.js` checks only the prose. Anything that read the
-  reviewer's markdown report in ship mode, or called those two commands,
-  needs the new ones.
-- **More PRs get the `needs-human-review` label.** Ship mode's Needs
-  human review line now names every harness file a PR changes
-  (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, anything under `.agents/`,
-  `.claude/`, `.gemini/` or `.cursor/`, `.cursorrules`, the Copilot,
-  Windsurf and Cline rule files, and lint config), so any PR that touches one gets the
-  label, even when every gate passes.
-- **The fix loop can correct facts in instruction files.** `code-reviewer`
-  reports instruction-file claims that no longer match the code as findings
-  with `harness` set in its JSON report, and the fix loop may correct them: facts only (a command, a path, a
-  version), never a rule, decision or workflow. Each such edit is marked
-  `(fix loop)` on the Needs human review line.
-- **`plan.md` no longer changes after planning.** `dev-tasks` records
-  later decisions, and scope additions the user accepts, in
-  `context.md` only, as decision records with no Key Decisions link;
-  scope creep and unplanned work the task doesn't take on, and review
-  findings marked not contained, go under a new `## Plan Changes`
-  section there. `code-reviewer` reads the
-  decision records made before ship mode's review started as scope.
-- **Out-of-scope MEDIUM findings are no longer fixed automatically.**
-  With two or more introduced MEDIUMs, a MEDIUM that asks for behavior the
-  issue never captured is `not contained: scope`, listed in the PR for you to
-  decide, and doesn't count toward the two. CRITICAL and HIGH findings are
-  still fixed regardless.
-
-## Upgrading to v3.1
-
-v3.1.0 removed nothing and renamed nothing, so no setup changes were
-required. It changed how ship mode reviews a branch and opens a PR. v4
-keeps these behaviors but removes the agents v3.1 used for them: the
-review agents and `finding-triage` became the single `code-reviewer`
-pass (see [Upgrading to v4](#upgrading-to-v4)).
-
-- **Two more gates.** Ship mode runs the built-in `/code-review` and
-  `/security-review` beside the toolkit's own review (in v3.1, its
-  review agents; in v4, `code-reviewer`), because each side catches
-  what the other misses. A Claude Code version that lacks either one
-  records the gate `N/A`, and the PR's risk stays above LOW.
-- **An independent grader.** v3.1 added a `finding-triage` agent so
-  that every gate's findings were graded cold, not by the session that
-  wrote the code: it merged duplicates and tagged each finding
-  introduced (the branch caused it) or existing. v4 removed it:
-  `code-reviewer` does that grading in the same fresh-context pass, and
-  a script checks each report.
-- **A bounded fix loop.** Ship mode fixes introduced findings in at most
-  two fix rounds, then one cleanup pass for LOW findings. Whatever is
-  left goes into the PR's Unresolved findings list with a reason. A test
-  the branch broke, or an introduced CRITICAL or HIGH finding, that is
-  still open after the rounds stops the run. An attended run asks you
-  what to do; an unattended run opens a draft PR titled `[BLOCKED]`.
-  Existing problems, such as a vulnerable dependency the branch didn't
-  touch, don't block the PR.
-- **Unattended means said up front.** A run counts as unattended only
-  when it is headless or you said at the start to work without stopping
-  to ask. Otherwise ship mode asks at each point that needs a decision.
-- **What to look at.** Every PR carries a Needs human review line, and
-  gets the `needs-human-review` label (created if the repo lacks it)
-  unless that line reads "nothing beyond a normal review". The ship
-  report opens with a one-line Status.
-- **PR descriptions** state the behavior before and after the change,
-  show runtime output as evidence for non-UI changes, and link the issue
-  the PR closes.
-- **Issue numbers in names.** Work that comes from GitHub issue #N gets
-  a branch named `<type>/gh-<N>-<slug>` and a task folder named
-  `<YYYY-MM-DD>-gh-<N>-<slug>`.
-- **Release mode** (`commit-push-pr`) builds the PR that promotes an
-  integration branch such as `dev` to the default branch, and closes the
-  work out after it merges. `dev-tasks` keeps a status line in each task
-  folder until the work is released, and records every product decision
-  with its options and trade-offs.
-
----
-
-## Migrating from v2
-
-v3.0.0 removed the generic `qa-runner` and `verify-app` agents. They
-auto-detected ecosystems to guess test/verify commands; a small skill in
-each repo that knows the *actual* commands is more reliable.
-
-Name the test command in `AGENTS.md` (or `CLAUDE.md`): `/commit-push-pr` runs
-it before every push, and falls back to the package scripts. It doesn't look
-for a qa skill, but one is still useful when you ask for the tests yourself, such as
-`.claude/skills/qa/SKILL.md`:
-
-```markdown
----
-name: qa
-description: Run this project's test suite and report failures.
----
-
-Run `make test` (unit + integration). On failure, report the failing test
-names and the relevant output. Never edit tests to make them pass.
-```
-
-And `.claude/skills/verify/SKILL.md` with the project's real build/run/smoke
-steps. `/commit-push-pr` runs the verify skill and records its result in the
-PR body. Without one, runtime verification is recorded `NOT RUN`, which raises
-the risk level of a PR that changes behavior.
-
-Also in v3.0.0: all three commands — `commit-push-pr`, `sharpen`, and
-`review-plan` — moved from `commands/` to `skills/` (the `commands/`
-directory is gone; the `/commit-push-pr`, `/sharpen`, and `/review-plan`
-invocations still work). `sharpen` now also fires proactively on detected
-mistakes or inefficiencies, proposing harness improvements that are
-applied only with explicit user consent. And `review-plan` rates plans
-LOW/MEDIUM/HIGH/CRITICAL on the same scale as the PR risk
-assessment, running its critique in a fresh-context subagent.
+- **Claude Code:** register the new marketplace
+  (`https://github.com/rsurasin/agentic-loop-toolkit`), install
+  `agentic-loop-toolkit@rahul-agentic-loop-toolkit`, and uninstall the old
+  `claude-code-toolkit` plugin so no skill is loaded twice.
+- **Shared CI workflow:** update `uses: rsurasin/claude-code-toolkit/...` to
+  `uses: rsurasin/agentic-loop-toolkit/...` (GitHub Actions `uses:` does not
+  follow repository redirects).
+- **Workflow and setup:** CI's `review` check (`templates/ci.yml`) is the
+  single PR gate, `agent-sync` replaced `claude-sync`, and `AGENTS.md` with
+  `.agents/rules/` is the source of truth for multi-agent repos (see
+  [Setting Up a Project](#setting-up-a-project)).
 
 ---
 
@@ -773,8 +643,8 @@ marketplace clone (`"source": "./"`), so refreshing that clone is what
 actually fetches the new version:
 
 ```bash
-claude plugin marketplace update rahul-claude-code-toolkit
-claude plugin update claude-code-toolkit@rahul-claude-code-toolkit
+claude plugin marketplace update rahul-agentic-loop-toolkit
+claude plugin update agentic-loop-toolkit@rahul-agentic-loop-toolkit
 ```
 
 (Restart Claude Code to apply.)
@@ -782,7 +652,7 @@ claude plugin update claude-code-toolkit@rahul-claude-code-toolkit
 Or from inside Claude Code:
 
 ```
-/plugin → "Manage and uninstall plugins" → claude-code-toolkit → "Update now"
+/plugin → "Manage and uninstall plugins" → agentic-loop-toolkit → "Update now"
 ```
 
 If installed via marketplace with auto-update enabled, Claude Code pulls

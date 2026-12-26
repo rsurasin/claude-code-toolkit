@@ -12,7 +12,7 @@
 const { distrust, normalizeLogin } = require('./untrusted');
 const { COMMENT_LIMIT } = require('./publish');
 
-const OVERVIEW_MARKER = '<!-- claude-code-toolkit:review-overview -->';
+const OVERVIEW_MARKER = '<!-- agentic-loop-toolkit:review-overview -->';
 const RECORD_CUT = '_Session record cut to make room._';
 
 /** The App's latest overview comment, edited or not, or null. */
