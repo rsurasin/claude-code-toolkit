@@ -617,9 +617,20 @@ restarting toward `1.0.0`.
   (`https://github.com/rsurasin/agentic-loop-toolkit`), install
   `agentic-loop-toolkit@rahul-agentic-loop-toolkit`, and uninstall the old
   `claude-code-toolkit` plugin so no skill is loaded twice.
-- **Shared CI workflow:** update `uses: rsurasin/claude-code-toolkit/...` to
+- **Shared CI workflow and marker switch:** update
+  `uses: rsurasin/claude-code-toolkit/...` to
   `uses: rsurasin/agentic-loop-toolkit/...` (GitHub Actions `uses:` does not
-  follow repository redirects).
+  follow repository redirects). Merge or close any open PRs reviewed under
+  `claude-code-toolkit` (and close their private vulnerability reports) before
+  switching, and update the installed plugin and pinned CI workflow together:
+  each version reads only its own hidden marker prefix
+  (`agentic-loop-toolkit:` vs `claude-code-toolkit:`), so mismatched versions
+  or PRs spanning the rename will not see earlier review state or private
+  reports.
+- **Removed from 4.0.0:** `code-reviewer`, `pr-description`, and commit mode
+  are gone (use `/code-review` and `/security-review`, the repo's PR template,
+  and the repo's own commit rules), and the test command comes from `AGENTS.md`
+  or `CLAUDE.md`, not a `qa` skill.
 - **Workflow and setup:** CI's `review` check (`templates/ci.yml`) is the
   single PR gate, `agent-sync` replaced `claude-sync`, and `AGENTS.md` with
   `.agents/rules/` is the source of truth for multi-agent repos (see
