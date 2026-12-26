@@ -33,7 +33,7 @@ function client({ token, repo, api = 'https://api.github.com', fetch = globalThi
     for (let attempt = 1; ; attempt++) {
       const res = await fetch(url, {
         method,
-        headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'claude-code-toolkit-ci' },
+        headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'agentic-loop-toolkit-ci' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       if (res.ok) return res.status === 204 ? null : res.json();

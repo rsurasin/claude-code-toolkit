@@ -22,7 +22,7 @@ claude plugin eval . --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 claude plugin eval . --case pr-loop-opens-pr --scaffold --runs 1 --ablation none --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 
 # Against the installed plugin instead of the working tree
-claude plugin eval claude-code-toolkit@rahul-claude-code-toolkit --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
+claude plugin eval agentic-loop-toolkit@rahul-agentic-loop-toolkit --judge-model claude-opus-5-5 --allow-tools Bash Write Edit
 ```
 
 `--allow-tools Bash Write Edit` is required: every case builds a scratch

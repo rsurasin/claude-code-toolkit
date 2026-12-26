@@ -4,7 +4,7 @@ description: >-
   round as the review App. The job passes only on a clean review.
 
 # Used by the `review` job: `uses: ./ci` in this repo, and
-# `uses: rsurasin/claude-code-toolkit/ci@<commit SHA>` in every other
+# `uses: rsurasin/agentic-loop-toolkit/ci@<commit SHA>` in every other
 # (templates/ci.yml), so a PR there can't change its own reviewer. The job
 # checks out the PR's head commit with full history first.
 #

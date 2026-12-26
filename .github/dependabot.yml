@@ -14,7 +14,7 @@ updates:
       prefix: ci
     ignore:
       # templates/ci.yml has <TOOLKIT_SHA> there, for the repo that copies it.
-      - dependency-name: "rsurasin/claude-code-toolkit*"
+      - dependency-name: "rsurasin/agentic-loop-toolkit*"
     groups:
       minor-and-patch:
         patterns: ["*"]

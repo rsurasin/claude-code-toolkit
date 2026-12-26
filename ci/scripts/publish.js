@@ -19,8 +19,8 @@ const crypto = require('node:crypto');
 const { RANK } = require('./risk');
 const { normalizeLogin, loginOf, distrust, cleanText, codeSpan } = require('./untrusted');
 
-const MARKER = 'claude-code-toolkit:review-round';
-const PR_BODY_MARKER = 'claude-code-toolkit:pr-body';
+const MARKER = 'agentic-loop-toolkit:review-round';
+const PR_BODY_MARKER = 'agentic-loop-toolkit:pr-body';
 const COMMENT_LIMIT = 65536;
 const SCOPE_TEXT_LIMIT = 500;
 /**

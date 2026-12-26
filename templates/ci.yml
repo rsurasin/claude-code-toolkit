@@ -1,6 +1,6 @@
 name: CI
 
-# Starter workflow for a repo that uses claude-code-toolkit. Copy it to
+# Starter workflow for a repo that uses agentic-loop-toolkit. Copy it to
 # .github/workflows/ci.yml, then:
 # 1. Replace <TOOLKIT_SHA> (twice) with the full commit SHA of a toolkit
 #    release, and `main` with your base branch.
@@ -75,7 +75,7 @@ jobs:
       pull-requests: read
       issues: read
     steps:
-      - uses: rsurasin/claude-code-toolkit/ci/pr-body@<TOOLKIT_SHA>
+      - uses: rsurasin/agentic-loop-toolkit/ci/pr-body@<TOOLKIT_SHA>
 
   review:
     name: review
@@ -94,7 +94,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: rsurasin/claude-code-toolkit/ci@<TOOLKIT_SHA>
+      - uses: rsurasin/agentic-loop-toolkit/ci@<TOOLKIT_SHA>
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           client_id: ${{ vars.CLAUDE_REBORN_CLIENT_ID }}
